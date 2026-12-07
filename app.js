@@ -53,45 +53,101 @@
   }
 
   var nav = document.getElementById("nav");
-  var PAGES = [["home", "홈"], ["tasks", "테스크 정의"], ["products", "제품별 순서"], ["board", "배치판"]];
-  var manual = null, member = null, userId = null;
-  function page() { var h = location.hash.slice(1); return PAGES.some(function (p) { return p[0] === h; }) ? h : "home"; }
+  // 화면은 셋: 처음(두 버튼) · orders/ (주문 취합) · manual/ (업무 매뉴얼). 어느 화면인지는 body 의 data-page 가 알려 준다.
+  var PAGE = document.body.getAttribute("data-page") || "home";
+  var HOME = document.body.getAttribute("data-home") || "./";
+  var TABS = [["tasks", "테스크 정의"], ["products", "제품별 순서"], ["board", "배치판"]];
+  var manual = null, orders = null, member = null, userId = null;
+  function tab() { var h = location.hash.slice(1); return TABS.some(function (p) { return p[0] === h; }) ? h : "tasks"; }
 
   function drawNav() {
-    nav.textContent = ""; nav.hidden = !member;
-    if (!member) return;
-    var cur = page();
-    PAGES.forEach(function (p) {
+    nav.textContent = ""; nav.hidden = !member || PAGE === "home";
+    if (nav.hidden) return;
+    nav.appendChild(el("a", { href: HOME, text: "처음으로" }));
+    if (PAGE !== "manual") return;
+    var cur = tab();
+    TABS.forEach(function (p) {
       nav.appendChild(el("a", { href: "#" + p[0], text: p[1], "aria-current": cur === p[0] ? "page" : null }));
     });
   }
   function homeView() {
-    var cards = el("div", { class: "cards" });
-    show([el("section", { class: "panel" }, [
-      el("h2", { text: "연결 확인" }),
-      el("p", { class: "hint", text: member.name + " 님, 연결되었습니다. 역할: " + (member.role === "owner" ? "관리자" : "구성원") }),
-      cards
+    show([el("div", { class: "doors" }, [
+      el("a", { class: "door", href: "orders/" }, [
+        el("span", { class: "door-no", text: "1" }), el("span", { class: "door-name", text: "주문 취합" }),
+        el("span", { class: "hint", text: "주문을 택배 양식 하나로 모으고, 송장번호를 다시 나눠 줍니다." })]),
+      el("a", { class: "door", href: "manual/" }, [
+        el("span", { class: "door-no", text: "2" }), el("span", { class: "door-name", text: "업무 매뉴얼" }),
+        el("span", { class: "hint", text: "테스크, 제품별 순서, 누가 언제 하는지 놓는 배치판." })])
     ])]);
-    [["batches", "발송 묶음"], ["orders", "주문"], ["items", "판매 단위"], ["manual_tasks", "업무 테스크"]].forEach(function (t) {
-      var num = el("span", { class: "num", text: "…" });
-      cards.appendChild(el("div", { class: "panel" }, [el("span", { class: "hint", text: t[1] }), num]));
-      db.from(t[0]).select("*", { count: "exact", head: true }).then(function (c) { num.textContent = c.error ? "오류" : String(c.count); });
+  }
+  // 제품 자료는 로그인한 구성원만 서버에서 받는다(사이트 파일에 두지 않는다).
+  // 꼴: items[{label, kg, parts}] · names{부르는 이름 → 판매 단위} · aliases{naver, idus}{상품명 → 판매 단위} · boxes[[박스, 최대무게, 부피, 크기, 택배사]]
+  function loadProductData() {
+    return Promise.all([
+      db.from("items").select("id, label, weight_kg").eq("active", true).order("id"),
+      db.from("products").select("id, name"),
+      db.from("item_components").select("item_id, product_id, qty"),
+      db.from("channel_aliases").select("channel, source_text, item_id"),
+      db.from("box_rules").select("box, max_weight_kg, volume, size_label, carrier").order("max_weight_kg")
+    ]).then(function (r) {
+      var bad = r.filter(function (x) { return x.error; })[0];
+      if (bad) throw new Error(bad.error.message);
+      var pname = {}, label = {}, parts = {};
+      r[1].data.forEach(function (p) { pname[p.id] = p.name; });
+      r[0].data.forEach(function (i) { label[i.id] = i.label; });
+      r[2].data.forEach(function (c) { if (pname[c.product_id]) { (parts[c.item_id] = parts[c.item_id] || {})[pname[c.product_id]] = c.qty; } });
+      var data = { items: [], names: {}, aliases: { naver: {}, idus: {} }, boxes: [] };
+      r[0].data.forEach(function (i) {
+        data.items.push({ label: i.label, kg: parseFloat(i.weight_kg), parts: parts[i.id] || null });
+        [i.label, i.label.replace(/ /g, ""), i.label.replace(/-/g, "")].forEach(function (n) { if (n && !data.names[n]) data.names[n] = i.label; });
+      });
+      r[3].data.forEach(function (a) {
+        var to = label[a.item_id]; if (!to) return;
+        if (a.channel === "naver" || a.channel === "idus") data.aliases[a.channel][a.source_text.split(/\s+/).filter(Boolean).join(" ")] = to;
+        else if (!data.names[a.source_text]) data.names[a.source_text] = to;
+      });
+      r[4].data.forEach(function (b) { data.boxes.push([b.box, parseFloat(b.max_weight_kg), b.volume, b.size_label, b.carrier === "post" ? "우체국" : "CJ"]); });
+      return data;
     });
   }
   function draw() {
     if (!member) return;
     drawNav();
-    var p = page();
-    if (p === "home") { homeView(); return; }
+    if (PAGE === "home") { homeView(); return; }
+    if (PAGE === "orders") {
+      // 붙여 넣은 내용은 이 화면 안에서만 계산한다. 서버로 보내거나 저장하지 않는다.
+      if (!orders) {
+        var box = el("div", { class: "orders" }, [el("p", { class: "hint", role: "status", text: "제품 목록을 불러오는 중입니다." })]);
+        orders = el("div", { style: "display:flex;flex-direction:column;gap:16px" }, [
+          el("div", { class: "notice" }, [el("span", { text: "아직 시험 단계입니다. 지어낸 주문으로만 써 주세요. 붙여 넣은 내용은 이 화면 안에서만 계산되고 서버에 저장되거나 보내지지 않습니다. 창을 닫거나 다른 화면으로 가면 사라집니다." })]),
+          box
+        ]);
+        loadProductData().then(function (data) {
+          box.textContent = "";
+          if (!data.items.length) {
+            box.appendChild(el("section", { class: "panel" }, [
+              el("h2", { text: "제품 목록이 아직 서버에 없습니다" }),
+              el("p", { class: "hint", text: "제품과 무게, 사이트별 상품명을 서버에 한 번 넣어야 이 화면을 쓸 수 있습니다. 관리자에게 알려 주세요." })]));
+            return;
+          }
+          window.HanetteOrders(box, data);
+        }, function (e) {
+          box.textContent = "";
+          box.appendChild(el("p", { class: "warn", role: "alert", text: "제품 목록을 불러오지 못했습니다: " + (e && e.message ? e.message : e) }));
+        });
+      }
+      if (!orders.isConnected) show([orders]);
+      return;
+    }
     if (!manual) { manual = window.HanetteManual(db, { isOwner: member.role === "owner" }); manual.load(); }
-    manual.setRoute(p);
+    manual.setRoute(tab());
     if (!manual.node.isConnected) show([manual.node]);
   }
   window.addEventListener("hashchange", draw);
 
   function signedIn(session) {
     if (userId === session.user.id && member) return; // 토큰 갱신 때마다 화면을 다시 그리지 않는다
-    userId = session.user.id; member = null; manual = null;
+    userId = session.user.id; member = null; manual = null; orders = null;
     who.textContent = "";
     who.appendChild(el("span", { class: "hint", text: session.user.email }));
     who.appendChild(el("button", { type: "button", text: "로그아웃", onclick: function () { db.auth.signOut(); } }));
@@ -104,7 +160,7 @@
       member = r.data; draw();
     });
   }
-  function signedOut() { userId = null; member = null; manual = null; drawNav(); loginView(); }
+  function signedOut() { userId = null; member = null; manual = null; orders = null; drawNav(); loginView(); }
 
   db.auth.onAuthStateChange(function (event, session) {
     // 콜백 안에서 바로 다른 요청을 보내면 멈출 수 있어 한 박자 늦춘다

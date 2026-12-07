@@ -1,0 +1,466 @@
+// tools/build_product_seed.py 가 prototypes/paste-order/src.html 에서 만든다. 직접 고치지 않는다.
+window.HanetteOrders = function (app, DATA) {
+  "use strict";
+  var SAMPLE = "받는분: 시험-홍길동\n010-0000-0000\n(00000) 경기도 시험시 시험구 시험로 12, 101동 202호\n우유1000 2개, 플대 1, 그릭 2병\n스트링 3\n문 앞에 놓아 주세요";
+  var SAMPLE_NAVER = ["상품주문번호\t주문번호\t수취인명\t상품명\t옵션정보\t수량\t상품별 총 주문금액\t배송지\t수취인연락처1\t배송메세지\t우편번호",
+    "900000001\t800000001\t시험-가나\t하네뜨목장 1000ml 아침에 목장에서 바로짠 무항생제 우유\t\t2\t0\t서울특별시 시험구 시험로 1\t010-0000-0000\t\t00000",
+    "900000002\t800000001\t시험-가나\t하네뜨목장 아낌없이 듬뿍담은 과일요거트 330ml 딸기 블루베리 망고 치아씨드 수제요플레\t과일종류: 수제 딸기 요거트\t1\t0\t서울특별시 시험구 시험로 1\t010-0000-0000\t\t00000",
+    "900000003\t800000002\t시험-다라\t하네뜨목장 짜지않은 스트링 치즈 110g, 손으로 만드는 우유치즈, 아이들 안심간식\t\t3\t0\t부산광역시 시험구 시험길 2\t010-0000-0000\t=부재 시 문 앞\t00000",
+    "900000004\t800000003\t시험-마바\t지어낸 새 상품 이름\t\t1\t0\t대전광역시 시험구 시험로 3\t010-0000-0000\t\t00000"].join("\n");
+
+  function el(tag, attrs, kids) {
+    var n = document.createElement(tag);
+    if (attrs) Object.keys(attrs).forEach(function (k) {
+      var v = attrs[k];
+      if (k === "text") n.textContent = v;
+      else if (k === "class") n.className = v;
+      else if (k.slice(0, 2) === "on") n.addEventListener(k.slice(2), v);
+      else if (v !== false && v != null) n.setAttribute(k, v === true ? "" : v);
+    });
+    (kids || []).forEach(function (c) { if (c) n.appendChild(c); });
+    return n;
+  }
+  var itemByLabel = {};
+  DATA.items.forEach(function (i) { itemByLabel[i.label] = i; });
+  var nameKeys = Object.keys(DATA.names).sort(function (a, b) { return b.length - a.length; });
+  var REGION = /(특별시|광역시|특별자치|경기|강원|충북|충남|충청|전북|전남|전라|경북|경남|경상|제주|서울|부산|대구|인천|광주|대전|울산|세종)/;
+  var CH = { naver: "네이버", idus: "아이디어스", phone: "전화·카톡" }, PREFIX = { naver: "N", idus: "I", phone: "P" };
+  function esc(s) { return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); }
+  function norm(s) { return String(s == null ? "" : s).replace(/\s+/g, " ").trim(); }
+
+  /* ---------- 한 건짜리 글 읽기 (전화·카톡) ---------- */
+  function parse(text) {
+    var out = { name: "", phone: "", zip: "", addr: "", memo: "", lines: [], left: [] };
+    var rows = text.split(/\r?\n/).map(function (r) { return r.trim(); }).filter(Boolean);
+    rows.forEach(function (row) {
+      var rest = row, used = false, m;
+      m = rest.match(/0\d{1,2}[-\s.]?\d{3,4}[-\s.]?\d{4}/);
+      if (m && !out.phone) {
+        var d = m[0].replace(/\D/g, "");
+        out.phone = d.length === 11 ? d.slice(0, 3) + "-" + d.slice(3, 7) + "-" + d.slice(7) : d.length === 10 && d.slice(0, 2) !== "02" ? d.slice(0, 3) + "-" + d.slice(3, 6) + "-" + d.slice(6) : m[0].replace(/[\s.]/g, "-");
+        rest = rest.replace(m[0], " "); used = true;
+      }
+      if (!out.addr && REGION.test(rest) && /(로|길|동|읍|면|리)\s*\d/.test(rest)) {
+        m = rest.match(/\(?\b(\d{5})\b\)?/);
+        if (m) { out.zip = m[1]; rest = rest.replace(m[0], " "); }
+        rest = rest.replace(/^(주소|배송지)\s*[:：]?\s*/, "");
+        // 한 줄에 이름·주소·품목이 다 있을 때: 지역 이름 앞은 이름, 번지 뒤에 나오는 아는 품목부터는 품목으로 본다
+        var at = rest.search(REGION), pre = rest.slice(0, at).trim();
+        if (pre && !out.name && /^[가-힣a-zA-Z\-]{2,12}$/.test(pre)) { out.name = pre; rest = rest.slice(at); }
+        var num = rest.match(/(로|길|동|읍|면|리)\s*\d[\d\-]*/), cut = -1;
+        if (num) {
+          var from = num.index + num[0].length;
+          nameKeys.forEach(function (key) { var i = rest.indexOf(key, from); if (i >= 0 && (cut < 0 || i < cut)) cut = i; });
+        }
+        var tail = cut >= 0 ? rest.slice(cut) : "";
+        out.addr = (cut >= 0 ? rest.slice(0, cut) : rest).replace(/\s+/g, " ").trim();
+        if (!tail) return;
+        rest = tail;
+      }
+      m = rest.match(/^(받는\s*분|받으시는\s*분|수령인|이름|성함)\s*[:：]?\s*(.+)$/);
+      if (m && !out.name) { out.name = m[2].trim(); return; }
+      m = rest.match(/^(배송\s*메모|배송\s*메세지|배송\s*메시지|요청\s*사항|요청|메모)\s*[:：]?\s*(.+)$/);
+      if (m) { out.memo = (out.memo ? out.memo + " " : "") + m[2].trim(); return; }
+      var found = false;
+      nameKeys.forEach(function (key) {
+        var re = new RegExp(esc(key) + "\\s*(?:[x×*]\\s*)?(\\d{1,3})?\\s*(?:개|병|통|팩|봉|세트)?", "g");
+        rest = rest.replace(re, function (all, qty) {
+          found = true;
+          out.lines.push({ label: DATA.names[key], src: key, qty: qty ? parseInt(qty, 10) : 1 });
+          return " ";
+        });
+      });
+      rest = rest.replace(/[,，/·\s]+/g, " ").trim();
+      if (found) { if (rest) out.left.push(rest); return; }
+      if (used && !rest) return;
+      if (!out.name && /^[가-힣a-zA-Z\-\s]{2,12}$/.test(rest) && !/\s.*\s/.test(rest)) { out.name = rest; return; }
+      if (rest) { if (!out.memo && /(주세요|부탁|놓아|문\s*앞|경비실|연락)/.test(rest)) out.memo = rest; else out.left.push(rest); }
+    });
+    out.lines = mergeLines(out.lines);
+    return out;
+  }
+  function mergeLines(lines) {
+    var merged = [];
+    lines.forEach(function (l) {
+      var same = l.label ? merged.filter(function (x) { return x.label === l.label; })[0] : null;
+      if (same) same.qty += l.qty; else merged.push({ label: l.label, src: l.src, qty: l.qty });
+    });
+    return merged;
+  }
+
+  /* ---------- 표 읽기 (네이버 · 아이디어스에서 복사한 표) ---------- */
+  // 엑셀·시트에서 복사한 글: 칸은 탭, 줄바꿈이 든 칸은 따옴표로 싸여 있다
+  function parseTSV(text) {
+    var rows = [], row = [], cell = "", q = false, i = 0, c;
+    for (; i < text.length; i++) {
+      c = text[i];
+      if (q) {
+        if (c === '"') { if (text[i + 1] === '"') { cell += '"'; i++; } else q = false; }
+        else cell += c;
+      } else if (c === '"' && cell === "") q = true;
+      else if (c === "\t") { row.push(cell); cell = ""; }
+      else if (c === "\n" || c === "\r") {
+        if (c === "\r" && text[i + 1] === "\n") i++;
+        row.push(cell); cell = ""; rows.push(row); row = [];
+      } else cell += c;
+    }
+    row.push(cell); rows.push(row);
+    return rows.filter(function (r) { return r.some(function (x) { return norm(x) !== ""; }); });
+  }
+  // 머리줄 이름으로 칸을 찾는다. 칸 순서가 바뀌어도 된다.
+  function detectTable(text) {
+    if (text.indexOf("\t") < 0) return null;
+    var rows = parseTSV(text), h, i, ch = null;
+    for (i = 0; i < Math.min(rows.length, 6); i++) {
+      h = rows[i].map(norm);
+      if (h.indexOf("운송장번호") >= 0 && h.indexOf("받는분명") >= 0) { ch = "cjout"; break; }
+      if (h.indexOf("등기번호") >= 0 && h.indexOf("수취인명") >= 0) { ch = "postout"; break; }
+      if (h.indexOf("운송장") >= 0 && h.indexOf("주문번호") >= 0 && h.indexOf("받는분") >= 0) { ch = "idusform"; break; }
+      if (h.indexOf("상품주문번호") >= 0 && h.indexOf("수취인명") >= 0) { ch = "naver"; break; }
+      if (h.indexOf("작품명") >= 0 && h.indexOf("받는분") >= 0) { ch = "idus"; break; }
+    }
+    if (!ch) return null;
+    var col = {}; h.forEach(function (name, idx) { if (name && !(name in col)) col[name] = idx; });
+    return { channel: ch, col: col, head: rows[i], rows: rows.slice(i + 1) };
+  }
+  function findItem(channel, texts) {
+    for (var i = 0; i < texts.length; i++) {
+      var t = norm(texts[i]); if (!t) continue;
+      var hit = extraAlias[channel + "|" + t] || (DATA.aliases[channel] || {})[t];
+      if (hit && itemByLabel[hit]) return hit;
+    }
+    return null;
+  }
+  function readTable(tb) {
+    var col = tb.col, ch = tb.channel, byNo = {}, order = [], skipped = 0;
+    function get(r, names) { for (var i = 0; i < names.length; i++) if (names[i] in col) { var v = norm(r[col[names[i]]]); if (v) return v; } return ""; }
+    tb.rows.forEach(function (r) {
+      var no = get(r, ["주문번호"]); if (!no) { skipped++; return; }
+      var o = byNo[no];
+      if (!o) {
+        o = byNo[no] = { channel: ch, orderNo: no, lines: [], left: [],
+          name: get(r, ch === "naver" ? ["수취인명"] : ["받는분"]),
+          zip: get(r, ["우편번호", "(우편번호)"]),
+          addr: ch === "naver" ? (get(r, ["배송지", "기본+상세 배송지"]) || norm(get(r, ["기본배송지"]) + " " + get(r, ["상세배송지"]))) : get(r, ["주소"]),
+          phone: get(r, ch === "naver" ? ["수취인연락처1"] : ["전화번호"]),
+          memo: get(r, ch === "naver" ? ["배송메세지"] : ["요청사항"]) };
+        order.push(o);
+      }
+      var product = get(r, ch === "naver" ? ["상품명"] : ["작품명"]), option = get(r, ch === "naver" ? ["옵션정보"] : ["옵션"]);
+      var qty = parseInt(get(r, ["수량"]), 10); if (!(qty > 0)) qty = 1;
+      // 옵션에 이름이 있으면 옵션이 먼저다(과일 요거트처럼 옵션이 실제 제품인 경우)
+      o.lines.push({ label: findItem(ch, [option, product]), src: option || product, qty: qty });
+    });
+    order.forEach(function (o) { o.lines = mergeLines(o.lines); });
+    return { orders: order, skipped: skipped };
+  }
+
+  /* ---------- 무게 · 박스 ---------- */
+  function calc(order) {
+    var kg = 0, unknown = [];
+    order.lines.forEach(function (l) {
+      var it = l.label ? itemByLabel[l.label] : null;
+      if (!it || it.kg == null) unknown.push(l.label || l.src); else kg += it.kg * l.qty;
+    });
+    kg = Math.round(kg * 100) / 100;
+    var box = null;
+    if (order.lines.length && !unknown.length) {
+      for (var i = 0; i < DATA.boxes.length; i++) if (kg <= DATA.boxes[i][1]) { box = DATA.boxes[i]; break; }
+    }
+    return { kg: kg, unknown: unknown, box: box };
+  }
+  function problems(o) {
+    var c = calc(o), p = [];
+    if (!o.name) p.push("받는 분 없음");
+    if (!o.phone) p.push("전화 없음");
+    if (!o.addr) p.push("주소 없음");
+    if (!o.lines.length) p.push("품목 없음");
+    o.lines.forEach(function (l) {
+      if (!l.label) p.push("모르는 상품");
+      else if (itemByLabel[l.label].kg == null) p.push("무게 없는 제품: " + l.label);
+    });
+    return p;
+  }
+  function itemText(order) { return order.lines.map(function (l) { return (l.label || "?") + " " + l.qty; }).join(" / "); }
+  // 엑셀에 붙였을 때 수식으로 읽히지 않게 막는다
+  function safe(v) { v = String(v == null ? "" : v).replace(/[\t\r\n]+/g, " "); return /^[=+\-@]/.test(v) ? "'" + v : v; }
+
+  /* ---------- 화면 ---------- */
+  var raw = "", cur = parse(""), tables = [], singles = [], extraAlias = {}, seq = 0, lastNote = "";
+  var trackings = [], idusForms = [], shipDate = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+  var CARRIER = { cj: "CJ대한통운", post: "우체국택배" };
+  function digits(v) { return String(v || "").replace(/\D/g, ""); }
+
+  /* ---------- 후처리: 송장번호를 주문에 맞춘다 ---------- */
+  function readCarrier(tb) {
+    var col = tb.col, cj = tb.channel === "cjout", added = 0, dup = 0, empty = 0;
+    function cell(r, name) { return name in col ? norm(r[col[name]]) : ""; }
+    tb.rows.forEach(function (r) {
+      var no = digits(cell(r, cj ? "운송장번호" : "등기번호")); if (!no) { empty++; return; }
+      if (trackings.some(function (t) { return t.no === no; })) { dup++; return; }
+      trackings.push({ carrier: cj ? "cj" : "post", no: no, key: cell(r, cj ? "고객주문번호" : "주문번호"),
+        name: cell(r, cj ? "받는분명" : "수취인명"), phone: digits(cell(r, "받는분전화번호")) });
+      added++;
+    });
+    return (cj ? "CJ" : "우체국") + " 결과 표를 읽었습니다. 송장번호 " + added + "개를 담았습니다." + (dup ? " 이미 담긴 " + dup + "개는 건너뛰었습니다." : "") + (empty ? " 송장번호가 빈 줄 " + empty + "줄은 건너뛰었습니다." : "");
+  }
+  // 주문 하나에 맞는 송장을 찾는다. ① 고객주문번호 ② 없으면 이름(과 전화)이 양쪽에서 하나뿐일 때만
+  function findTracking(key, name, phone, nameCount) {
+    var byKey = trackings.filter(function (t) { return t.key && t.key === key; });
+    if (byKey.length === 1) return { t: byKey[0], how: "번호" };
+    if (byKey.length > 1) return { t: null, how: "같은 주문번호에 송장 여러 개" };
+    var cand = trackings.filter(function (t) { return !/^[NIP]-/.test(t.key) && t.name && t.name === name && (!t.phone || !phone || t.phone === digits(phone)); });
+    if (!cand.length) return { t: null, how: "송장 없음" };
+    if (cand.length > 1 || nameCount > 1) return { t: null, how: "이름이 겹쳐 정하지 못함" };
+    return { t: cand[0], how: "이름" };
+  }
+  function fillTable(tb, kind) {
+    var head = tb.head.slice(), col = {}, names = {}, st = { byKey: 0, byName: 0, none: 0, clash: 0, orders: 0 }, seen = {};
+    Object.keys(tb.col).forEach(function (k) { col[k] = tb.col[k]; });
+    // 채울 칸이 표에 없으면 끝에 더한다
+    (kind === "naver" ? ["배송방법", "택배사", "송장번호", "발송일"] : ["운송장"]).forEach(function (k) { if (!(k in col)) { col[k] = head.length; head.push(k); } });
+    var cNo = col["주문번호"], cName = col[kind === "naver" ? "수취인명" : "받는분"], cPhone = col[kind === "naver" ? "수취인연락처1" : "받는분전화번호"];
+    tb.rows.forEach(function (r) { var k = norm(r[cNo]); if (k && !seen[k]) { seen[k] = 1; var n = norm(r[cName]); names[n] = (names[n] || 0) + 1; } });
+    seen = {};
+    var out = tb.rows.map(function (r) {
+      r = r.slice(); while (r.length < head.length) r.push("");
+      var no = norm(r[cNo]); if (!no) return r;
+      var f = findTracking(PREFIX[kind] + "-" + no, norm(r[cName]), cPhone != null ? r[cPhone] : "", names[norm(r[cName])]);
+      if (!seen[no]) { seen[no] = 1; st.orders++; if (!f.t) { if (f.how === "송장 없음") st.none++; else st.clash++; } else if (f.how === "번호") st.byKey++; else st.byName++; }
+      if (!f.t) return r;
+      if (kind === "naver") {
+        r[col["배송방법"]] = "택배,등기,소포";
+        r[col["택배사"]] = CARRIER[f.t.carrier];
+        r[col["송장번호"]] = f.t.no;
+        r[col["발송일"]] = shipDate;
+      } else {
+        var cd = Object.keys(col).filter(function (k) { return k.indexOf("발송일") === 0; })[0], cm = Object.keys(col).filter(function (k) { return k.indexOf("배송방법") === 0; })[0], cc = Object.keys(col).filter(function (k) { return k.indexOf("택배사") === 0; })[0];
+        if (cd) r[col[cd]] = shipDate;
+        if (cm) r[col[cm]] = "택배";
+        if (cc) r[col[cc]] = CARRIER[f.t.carrier];
+        r[col["운송장"]] = f.t.no;
+      }
+      return r;
+    });
+    return { st: st, text: [head].concat(out).map(function (r) { return r.map(safe).join("\t"); }).join("\n") };
+  }
+
+  function allOrders() {
+    var out = [];
+    tables.forEach(function (tb) { out = out.concat(readTable(tb).orders); });
+    return out.concat(singles);
+  }
+  function read() {
+    var tb = detectTable(raw);
+    if (tb && (tb.channel === "cjout" || tb.channel === "postout")) { lastNote = readCarrier(tb); raw = ""; cur = parse(""); render(); return; }
+    if (tb && tb.channel === "idusform") { idusForms = [tb]; lastNote = "아이디어스 발송 양식을 읽었습니다. " + tb.rows.length + "줄입니다."; raw = ""; cur = parse(""); render(); return; }
+    if (tb) {
+      var r = readTable(tb), have = {};
+      allOrders().forEach(function (o) { have[o.channel + "|" + o.orderNo] = 1; });
+      var dup = r.orders.filter(function (o) { return have[o.channel + "|" + o.orderNo]; }).length;
+      if (dup) tb.rows = tb.rows.filter(function (row) { return !have[tb.channel + "|" + norm(row[tb.col["주문번호"]])]; });
+      tables.push(tb);
+      lastNote = CH[tb.channel] + " 표를 읽었습니다. 주문 " + (r.orders.length - dup) + "건을 담았습니다." + (dup ? " 이미 담긴 주문 " + dup + "건은 건너뛰었습니다." : "") + (r.skipped ? " 주문번호가 없는 줄 " + r.skipped + "줄은 건너뛰었습니다." : "");
+      raw = ""; cur = parse("");
+    } else { cur = parse(raw); lastNote = ""; }
+    render();
+  }
+
+  function field(key, label, need, started) {
+    var input = el("input", { type: "text", id: "f-" + key });
+    input.value = cur[key] || "";
+    input.addEventListener("input", function () { cur[key] = input.value; });
+    input.addEventListener("change", function () { cur[key] = input.value.trim(); render(); });
+    return el("div", { class: "field" + (need && !cur[key] && started ? " miss" : "") }, [el("label", { for: "f-" + key, text: label }), input]);
+  }
+  function itemSelect(current, label, onpick, withBlank) {
+    var sel = el("select", { "aria-label": label });
+    if (withBlank) sel.appendChild(el("option", { value: "", text: "고르기" }));
+    DATA.items.forEach(function (i) { var o = el("option", { value: i.label, text: i.label + (i.kg == null ? " (무게 없음)" : "") }); if (i.label === current) o.selected = true; sel.appendChild(o); });
+    sel.addEventListener("change", function () { onpick(sel.value); });
+    return sel;
+  }
+
+  function render() {
+    var keepFocus = document.activeElement && document.activeElement.id;
+    app.textContent = "";
+    var ta = el("textarea", { id: "raw", rows: "11", "aria-label": "주문 글 또는 표", placeholder: "여기에 붙여 넣으세요" });
+    ta.value = raw;
+    ta.addEventListener("input", function () { raw = ta.value; });
+    var left = el("section", { class: "panel" }, [
+      el("h2", { text: "1. 붙여넣기" }),
+      el("p", { class: "hint", text: "네이버나 아이디어스에서 내려받은 표는 머리줄까지 함께 복사해 붙여 넣습니다. 어느 곳 표인지는 머리줄을 보고 알아냅니다. 카톡·전화 주문 글은 한 번에 한 건씩 넣습니다. 송장이 나온 뒤에는 CJ·우체국 결과 표도 여기에 붙여 넣습니다." }),
+      ta,
+      el("div", { class: "row" }, [
+        el("button", { type: "button", class: "primary", text: "읽기", onclick: function () { raw = ta.value; read(); } }),
+        el("button", { type: "button", text: "지어낸 카톡 글 넣기", onclick: function () { raw = SAMPLE; read(); } }),
+        el("button", { type: "button", text: "지어낸 네이버 표 넣기", onclick: function () { raw = SAMPLE_NAVER; read(); } })
+      ]),
+      lastNote ? el("p", { class: "hint", role: "status", text: lastNote }) : null
+    ]);
+
+    var c = calc(cur);
+    var started = !!(cur.name || cur.phone || cur.addr || cur.lines.length || cur.left.length);
+    var lines = el("div", { class: "lines" });
+    cur.lines.forEach(function (l, idx) {
+      var qty = el("input", { type: "number", min: "1", step: "1", "aria-label": l.label + " 수량" });
+      qty.value = l.qty;
+      qty.addEventListener("change", function () { var v = parseInt(qty.value, 10); l.qty = v > 0 ? v : 1; render(); });
+      lines.appendChild(el("div", { class: "line" }, [itemSelect(l.label, "품목 " + (idx + 1), function (v) { l.label = v; render(); }), qty,
+        el("button", { type: "button", class: "quiet", text: "×", title: "이 품목 빼기", "aria-label": l.label + " 빼기", onclick: function () { cur.lines.splice(idx, 1); render(); } })]));
+    });
+    if (!cur.lines.length) lines.appendChild(el("p", { class: "hint", text: "아직 읽어 낸 품목이 없습니다." }));
+    var missing = [];
+    if (!cur.name) missing.push("받는 분");
+    if (!cur.phone) missing.push("전화");
+    if (!cur.addr) missing.push("주소");
+    if (!cur.lines.length) missing.push("품목");
+    var ok = !missing.length && !c.unknown.length && !cur.left.length;
+    var right = el("section", { class: "panel" }, [
+      el("h2", { text: "2. 카톡·전화 주문 한 건 확인" }),
+      field("name", "받는 분", true, started), field("phone", "전화", true, started), field("zip", "우편번호", false), field("addr", "주소", true, started), field("memo", "배송 메모", false),
+      el("h2", { text: "품목" }), lines,
+      el("div", { class: "row" }, [el("button", { type: "button", text: "품목 추가", onclick: function () { cur.lines.push({ label: DATA.items[0].label, qty: 1 }); render(); } })]),
+      cur.left.length ? el("div", {}, [
+        el("p", { class: "warn", text: "읽지 못하고 남은 글입니다. 위 칸에 옮겨 적었으면 「남은 글 지우기」를 누르세요." }),
+        el("div", { class: "left", text: cur.left.join("\n") }),
+        el("div", { class: "row", style: "margin-top:6px" }, [el("button", { type: "button", text: "남은 글 지우기", onclick: function () { cur.left = []; render(); } })])
+      ]) : null,
+      c.unknown.length ? el("p", { class: "warn", text: "무게를 모르는 품목이 있어 박스를 정하지 못했습니다: " + c.unknown.join(", ") }) : null,
+      missing.length && started ? el("p", { class: "warn", text: "비어 있는 칸: " + missing.join(", ") }) : null,
+      el("div", { class: "sum" }, [
+        el("span", {}, [el("span", { text: "총무게 " }), el("b", { text: c.kg.toFixed(2) + " kg" })]),
+        el("span", {}, [el("span", { text: "박스 " }), el("b", { text: c.box ? c.box[0] : "-" })]),
+        el("span", {}, [el("span", { text: "택배 " }), el("b", { text: c.box ? c.box[4] : "-" })])
+      ]),
+      el("div", { class: "row" }, [el("button", { type: "button", class: "primary", text: "이번 묶음에 담기", disabled: !ok, onclick: function () {
+        seq++;
+        singles.push({ channel: "phone", orderNo: String(seq), name: cur.name, zip: cur.zip, addr: cur.addr, phone: cur.phone, memo: cur.memo, lines: cur.lines.slice(), left: [] });
+        raw = ""; cur = parse(""); lastNote = "카톡·전화 주문 1건을 담았습니다."; render();
+      } })])
+    ]);
+
+    /* 모은 주문 */
+    var orders = allOrders(), good = [], hold = [], unknownSrc = {};
+    orders.forEach(function (o) {
+      o.c = calc(o); o.p = problems(o);
+      (o.p.length ? hold : good).push(o);
+      o.lines.forEach(function (l) { if (!l.label) { var k = o.channel + "|" + l.src; unknownSrc[k] = (unknownSrc[k] || 0) + 1; } });
+    });
+    var byCh = {}; orders.forEach(function (o) { byCh[o.channel] = (byCh[o.channel] || 0) + 1; });
+    var cj = good.filter(function (o) { return o.c.box[4] === "CJ"; }), post = good.filter(function (o) { return o.c.box[4] !== "CJ"; });
+
+    var mapPanel = null, keys = Object.keys(unknownSrc);
+    if (keys.length) {
+      var mapList = el("div", {});
+      keys.forEach(function (k) {
+        var ch = k.split("|")[0], src = k.slice(ch.length + 1);
+        mapList.appendChild(el("div", { class: "maprow" }, [
+          el("span", { text: CH[ch] + " " + unknownSrc[k] + "줄" }), el("span", { text: src }),
+          itemSelect("", src + " 의 제품", function (v) { if (v) { extraAlias[k] = v; lastNote = "이름 하나를 이어 주었습니다. 같은 이름은 모두 다시 계산했습니다."; render(); } }, true)
+        ]));
+      });
+      mapPanel = el("section", { class: "panel" }, [
+        el("h2", { class: "bad", text: "모르는 상품 이름 " + keys.length + "가지" }),
+        el("p", { class: "hint", text: "변환표에 없는 이름입니다. 무게 0으로 넘기지 않고 여기서 멈춰 세웁니다. 오른쪽에서 제품을 골라 이어 주면 그 주문이 택배 양식으로 넘어갑니다." }),
+        mapList
+      ]);
+    }
+
+    var head = ["곳", "주문번호", "받는 분", "주소", "택배", "박스", "무게", "품목", "확인할 것", ""];
+    var table = el("table", {}, [el("thead", {}, [el("tr", {}, head.map(function (h) { return el("th", { text: h }); }))])]);
+    var tbody = el("tbody");
+    hold.concat(good).forEach(function (o) {
+      tbody.appendChild(el("tr", { class: o.p.length ? "hold" : "" }, [
+        el("td", { text: CH[o.channel] }), el("td", { text: PREFIX[o.channel] + "-" + o.orderNo }), el("td", { text: o.name }), el("td", { class: "wide", text: o.addr }),
+        el("td", { text: o.c.box ? o.c.box[4] : "-" }), el("td", { text: o.c.box ? o.c.box[0] : "-" }), el("td", { text: o.c.kg.toFixed(2) }),
+        el("td", { class: "wide", text: itemText(o) }), el("td", { class: "wide" + (o.p.length ? " bad" : ""), text: o.p.join(", ") }),
+        el("td", {}, [o.channel === "phone" ? el("button", { type: "button", class: "quiet", text: "빼기", "aria-label": o.name + " 주문 빼기", onclick: function () { singles.splice(singles.indexOf(o), 1); render(); } }) : null])
+      ]));
+    });
+    table.appendChild(tbody);
+
+    var counts = {};
+    good.forEach(function (o) { o.lines.forEach(function (l) {
+      var parts = itemByLabel[l.label].parts || {};
+      Object.keys(parts).forEach(function (p) { counts[p] = (counts[p] || 0) + parts[p] * l.qty; });
+    }); });
+    var boxCount = {}; good.forEach(function (o) { boxCount[o.c.box[0]] = (boxCount[o.c.box[0]] || 0) + 1; });
+    function pairs(obj) { return Object.keys(obj).map(function (k) { return k + " " + obj[k]; }).join(" · ") || "-"; }
+
+    var cjHead = ["받는분성함", "받는분우편번호", "받는분주소(전체, 분할)", "받는분전화번호", "박스타입(국)", "품목코드", "품목명", "박스수량", "기본운임", "운임구분", "배송메세지1", "고객주문번호"];
+    var cjText = [cjHead].concat(cj.map(function (o) { return [o.name, o.zip, o.addr, o.phone, o.c.box[3], "", itemText(o), 1, "", "", o.memo, PREFIX[o.channel] + "-" + o.orderNo]; }))
+      .map(function (r) { return r.map(safe).join("\t"); }).join("\n");
+    var postHead = ["받는분성함", "받는분우편번호", "받는분주소(전체, 분할)", "받는분전화번호", "박스타입", "부피", "품목명", "고객주문번호"];
+    var postText = [postHead].concat(post.map(function (o) { return [o.name, o.zip, o.addr, o.phone, o.c.box[0], o.c.box[2], itemText(o), PREFIX[o.channel] + "-" + o.orderNo]; }))
+      .map(function (r) { return r.map(safe).join("\t"); }).join("\n");
+    function outBox(id, label, text, n) {
+      var t = el("textarea", { id: id, class: "out", rows: String(Math.min(8, n + 2)), readonly: true, "aria-label": label });
+      t.value = text; t.addEventListener("focus", function () { t.select(); });
+      return el("div", {}, [el("p", { class: "hint", text: label + " " + n + "건. 칸을 누르면 전체가 선택됩니다. 복사해 엑셀에 붙여 넣으세요." }), t]);
+    }
+
+    var bottom = el("section", { class: "panel" }, [
+      el("div", { class: "row", style: "justify-content:space-between" }, [
+        el("h2", { text: "3. 이번 묶음 " + orders.length + "건" }),
+        orders.length ? el("button", { type: "button", text: "모두 비우기", onclick: function () { tables = []; singles = []; extraAlias = {}; trackings = []; idusForms = []; lastNote = "모두 비웠습니다."; render(); } }) : null
+      ]),
+      orders.length ? el("div", { class: "stats" }, [
+        el("span", { text: "곳별: " + Object.keys(byCh).map(function (k) { return CH[k] + " " + byCh[k]; }).join(" · ") }),
+        el("span", { text: "택배 양식으로 넘어감 " + good.length + "건 (CJ " + cj.length + " · 우체국 " + post.length + ")" }),
+        hold.length ? el("span", { class: "bad", text: "확인 필요 " + hold.length + "건" }) : null
+      ]) : el("p", { class: "hint", text: "담은 주문이 없습니다." }),
+      orders.length ? el("div", { class: "tablewrap" }, [table]) : null,
+      good.length ? el("p", { class: "hint", text: "낱개 수량 합계(묶음은 풀어서 셈, 확인 필요 주문은 빠짐): " + pairs(counts) }) : null,
+      good.length ? el("p", { class: "hint", text: "박스 수: " + pairs(boxCount) }) : null
+    ]);
+    var outPanel = good.length ? el("section", { class: "panel" }, [
+      el("h2", { text: "4. 택배 양식" }),
+      el("p", { class: "hint", text: "맨 끝 칸 「고객주문번호」에 우리 주문번호를 실었습니다. 송장번호가 나오면 이 번호로 주문을 찾아 이름이 같은 사람끼리 섞이지 않습니다." }),
+      cj.length ? outBox("out-cj", "CJ 양식", cjText, cj.length) : null,
+      post.length ? outBox("out-post", "우체국 양식", postText, post.length) : null
+    ]) : null;
+
+    /* 후처리 */
+    var postPanel = null;
+    if (trackings.length) {
+      var dateIn = el("input", { type: "text", id: "ship-date", "aria-label": "발송일", style: "width:130px" });
+      dateIn.value = shipDate;
+      dateIn.addEventListener("change", function () { shipDate = dateIn.value.trim(); render(); });
+      var kids = [
+        el("h2", { text: "5. 후처리: 송장번호 " + trackings.length + "개 (CJ " + trackings.filter(function (t) { return t.carrier === "cj"; }).length + " · 우체국 " + trackings.filter(function (t) { return t.carrier === "post"; }).length + ")" }),
+        el("p", { class: "hint", text: "택배사 결과 표의 고객주문번호로 주문을 찾습니다. 그 칸이 비어 있으면 받는 분 이름으로 찾되, 같은 이름이 둘 이상이면 넣지 않고 세어만 둡니다." }),
+        el("div", { class: "row" }, [el("label", { for: "ship-date", text: "발송일" }), dateIn])
+      ];
+      function statLine(st) {
+        return el("div", { class: "stats" }, [
+          el("span", { text: "주문 " + st.orders + "건 중 번호로 맞춤 " + st.byKey + " · 이름으로 맞춤 " + st.byName }),
+          st.none ? el("span", { class: "bad", text: "송장 없음 " + st.none + "건" }) : null,
+          st.clash ? el("span", { class: "bad", text: "이름이 겹쳐 못 정함 " + st.clash + "건" }) : null
+        ]);
+      }
+      var naverTables = tables.filter(function (t) { return t.channel === "naver"; });
+      if (naverTables.length) {
+        var merged = { head: naverTables[0].head, col: naverTables[0].col, rows: [] };
+        naverTables.forEach(function (t) { if (t.head.join("\t") === merged.head.join("\t")) merged.rows = merged.rows.concat(t.rows); });
+        var fn = fillTable(merged, "naver");
+        kids.push(el("h2", { text: "네이버 발송 처리용" }), statLine(fn.st), outBox("out-naver", "네이버 표(택배사·송장번호·발송일을 채움)", fn.text, merged.rows.length));
+      } else kids.push(el("p", { class: "hint", text: "네이버: 주문 표를 위 칸에 붙여 넣으면 송장번호를 채운 표가 여기에 나옵니다." }));
+      if (idusForms.length) {
+        var fi = fillTable(idusForms[0], "idus");
+        kids.push(el("h2", { text: "아이디어스 발송 처리용" }), statLine(fi.st), outBox("out-idus", "아이디어스 발송 양식(발송일·택배사·운송장을 채움)", fi.text, idusForms[0].rows.length));
+      } else kids.push(el("p", { class: "hint", text: "아이디어스: 발송 양식(id, 주문번호, 운송장 칸이 있는 표)을 위 칸에 붙여 넣으면 채운 표가 여기에 나옵니다." }));
+      postPanel = el("section", { class: "panel" }, kids);
+    }
+
+    app.appendChild(el("div", { class: "two" }, [left, right]));
+    if (mapPanel) app.appendChild(mapPanel);
+    app.appendChild(bottom);
+    if (outPanel) app.appendChild(outPanel);
+    if (postPanel) app.appendChild(postPanel);
+    if (keepFocus) { var f = document.getElementById(keepFocus); if (f) f.focus(); }
+  }
+  window.__parse = parse; window.__calc = calc;
+  window.__state = function () { return allOrders().map(function (o) { return { ch: o.channel, no: o.orderNo, name: o.name, lines: o.lines, p: problems(o), c: calc(o) }; }); };
+  render();
+};
