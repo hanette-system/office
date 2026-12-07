@@ -1,3 +1,6 @@
+/* 글꼴: G마켓 산스(무료 배포 글꼴). 파일을 사이트 안에 둔다(밖에서 받아 오지 않는다). */
+@font-face { font-family: "Gmarket Sans"; src: url("fonts/GmarketSansMedium.woff") format("woff"); font-weight: 100 500; font-style: normal; font-display: swap; }
+@font-face { font-family: "Gmarket Sans"; src: url("fonts/GmarketSansBold.woff") format("woff"); font-weight: 600 900; font-style: normal; font-display: swap; }
 /* 하네뜨 백오피스 공통 모양. 업무 매뉴얼 시안(prototypes/manual-board)에서 옮겨 왔다. */
 /* 배치: 위에 이름과 두 화면 전환, 아래에 작업 면. 배치판은 왼쪽 테스크 목록 + 오른쪽 (시간·조건 × 담당자) 격자. */
 :root {
@@ -11,8 +14,8 @@
   --cond: #8a5a12;
   --cond-soft: #f3e6cf;
   --danger: #a3372d;
-  --font-display: "Hahmlet", "Noto Serif KR", serif;
-  --font-body: "IBM Plex Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+  --font-display: "Gmarket Sans", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+  --font-body: "Gmarket Sans", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
