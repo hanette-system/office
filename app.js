@@ -110,6 +110,40 @@
       return data;
     });
   }
+  // 주문을 서버에 남기고 읽는 길. 쓰기는 서버 함수 둘(save_orders · save_tracking)로만 한다: 한 묶음이 통째로 들어가거나 통째로 안 들어간다.
+  function ordersApi() {
+    function ok(r) {
+      if (r.error) {
+        // 서버 함수가 아직 없을 때(관리자가 SQL 을 넣기 전)의 안내
+        if (r.error.code === "PGRST202" || /Could not find the function/i.test(r.error.message || "")) throw new Error("서버에 저장 기능이 아직 준비되지 않았습니다. 관리자가 준비를 마친 뒤에 쓸 수 있습니다.");
+        throw new Error(r.error.message);
+      }
+      return r.data;
+    }
+    return {
+      save: function (shipDate, rows) { return db.rpc("save_orders", { p_ship_date: shipDate, p_orders: rows }).then(ok); },
+      saveTracking: function (rows) { return db.rpc("save_tracking", { p_rows: rows }).then(ok); },
+      pending: function () {
+        return db.from("orders").select("channel, channel_order_no, recipient_name, phone").is("tracking_no", null).order("id").limit(2000).then(ok)
+          .then(function (d) { return d.map(function (r) { return { channel: r.channel, order_no: r.channel_order_no, name: r.recipient_name, phone: r.phone || "" }; }); });
+      },
+      batches: function () {
+        return db.from("batches").select("id, ship_date").order("ship_date", { ascending: false }).limit(60).then(ok).then(function (bs) {
+          if (!bs.length) return [];
+          return db.from("orders").select("batch_id, tracking_no").in("batch_id", bs.map(function (b) { return b.id; })).limit(10000).then(ok).then(function (os) {
+            return bs.map(function (b) {
+              var mine = os.filter(function (o) { return o.batch_id === b.id; });
+              return { id: b.id, ship_date: b.ship_date, orders: mine.length, tracked: mine.filter(function (o) { return o.tracking_no; }).length };
+            });
+          });
+        });
+      },
+      orders: function (batchId) {
+        return db.from("orders").select("channel, channel_order_no, recipient_name, label_text, box, carrier, tracking_no").eq("batch_id", batchId).order("id").limit(2000).then(ok)
+          .then(function (d) { return d.map(function (r) { return { channel: r.channel, order_no: r.channel_order_no, name: r.recipient_name, label: r.label_text, box: r.box, carrier: r.carrier, tracking_no: r.tracking_no }; }); });
+      }
+    };
+  }
   function draw() {
     if (!member) return;
     drawNav();
@@ -119,7 +153,7 @@
       if (!orders) {
         var box = el("div", { class: "orders" }, [el("p", { class: "hint", role: "status", text: "제품 목록을 불러오는 중입니다." })]);
         orders = el("div", { style: "display:flex;flex-direction:column;gap:16px" }, [
-          el("div", { class: "notice" }, [el("span", { text: "아직 시험 단계입니다. 지어낸 주문으로만 써 주세요. 붙여 넣은 내용은 이 화면 안에서만 계산되고 서버에 저장되거나 보내지지 않습니다. 창을 닫거나 다른 화면으로 가면 사라집니다." })]),
+          el("div", { class: "notice" }, [el("span", { text: "붙여 넣은 주문은 이 화면 안에서만 계산됩니다. 「서버에 저장」을 눌러야 서버에 남고, 누르지 않으면 창을 닫을 때 사라집니다." })]),
           box
         ]);
         loadProductData().then(function (data) {
@@ -130,7 +164,7 @@
               el("p", { class: "hint", text: "제품과 무게, 사이트별 상품명을 서버에 한 번 넣어야 이 화면을 쓸 수 있습니다. 관리자에게 알려 주세요." })]));
             return;
           }
-          window.HanetteOrders(box, data);
+          window.HanetteOrders(box, data, ordersApi());
         }, function (e) {
           box.textContent = "";
           box.appendChild(el("p", { class: "warn", role: "alert", text: "제품 목록을 불러오지 못했습니다: " + (e && e.message ? e.message : e) }));

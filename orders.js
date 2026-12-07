@@ -1,5 +1,5 @@
 // tools/build_product_seed.py 가 prototypes/paste-order/src.html 에서 만든다. 직접 고치지 않는다.
-window.HanetteOrders = function (app, DATA) {
+window.HanetteOrders = function (app, DATA, API) {
   "use strict";
   var SAMPLE = "받는분: 시험-홍길동\n010-0000-0000\n(00000) 경기도 시험시 시험구 시험로 12, 101동 202호\n우유1000 2개, 플대 1, 그릭 2병\n스트링 3\n문 앞에 놓아 주세요";
   var SAMPLE_NAVER = ["상품주문번호\t주문번호\t수취인명\t상품명\t옵션정보\t수량\t상품별 총 주문금액\t배송지\t수취인연락처1\t배송메세지\t우편번호",
@@ -189,6 +189,10 @@ window.HanetteOrders = function (app, DATA) {
   var raw = "", cur = parse(""), tables = [], singles = [], extraAlias = {}, seq = 0, lastNote = "";
   var trackings = [], idusForms = [], shipDate = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
   var CARRIER = { cj: "CJ대한통운", post: "우체국택배" };
+  // 카톡·전화 주문의 우리 번호: 담은 때(연월일-시분초) + 차례. 날이 달라도, 창을 새로 열어도 겹치지 않는다.
+  function stamp() { var d = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString(); return d.slice(2, 10).replace(/-/g, "") + "-" + d.slice(11, 19).replace(/:/g, ""); }
+  var saveNote = "", saveBad = false, trackNote = "", busy = false, past = null, pastOpen = null, pastNote = "";
+  function fail(e) { return e && e.message ? e.message : String(e); }
   function digits(v) { return String(v || "").replace(/\D/g, ""); }
 
   /* ---------- 후처리: 송장번호를 주문에 맞춘다 ---------- */
@@ -335,7 +339,7 @@ window.HanetteOrders = function (app, DATA) {
       ]),
       el("div", { class: "row" }, [el("button", { type: "button", class: "primary", text: "이번 묶음에 담기", disabled: !ok, onclick: function () {
         seq++;
-        singles.push({ channel: "phone", orderNo: String(seq), name: cur.name, zip: cur.zip, addr: cur.addr, phone: cur.phone, memo: cur.memo, lines: cur.lines.slice(), left: [] });
+        singles.push({ channel: "phone", orderNo: stamp() + "-" + seq, name: cur.name, zip: cur.zip, addr: cur.addr, phone: cur.phone, memo: cur.memo, lines: cur.lines.slice(), left: [] });
         raw = ""; cur = parse(""); lastNote = "카톡·전화 주문 1건을 담았습니다."; render();
       } })])
     ]);
@@ -412,7 +416,9 @@ window.HanetteOrders = function (app, DATA) {
       ]) : el("p", { class: "hint", text: "담은 주문이 없습니다." }),
       orders.length ? el("div", { class: "tablewrap" }, [table]) : null,
       good.length ? el("p", { class: "hint", text: "낱개 수량 합계(묶음은 풀어서 셈, 확인 필요 주문은 빠짐): " + pairs(counts) }) : null,
-      good.length ? el("p", { class: "hint", text: "박스 수: " + pairs(boxCount) }) : null
+      good.length ? el("p", { class: "hint", text: "박스 수: " + pairs(boxCount) }) : null,
+      API && good.length ? saveRow(good, hold) : null,
+      API && saveNote ? el("p", { class: saveBad ? "warn" : "hint", role: "status", text: saveNote }) : null
     ]);
     var outPanel = good.length ? el("section", { class: "panel" }, [
       el("h2", { text: "4. 택배 양식" }),
@@ -420,6 +426,70 @@ window.HanetteOrders = function (app, DATA) {
       cj.length ? outBox("out-cj", "CJ 양식", cjText, cj.length) : null,
       post.length ? outBox("out-post", "우체국 양식", postText, post.length) : null
     ]) : null;
+
+    /* 서버에 남기기 */
+    function saveRow(good, hold) {
+      var d = el("input", { type: "date", id: "save-date", "aria-label": "발송일" });
+      d.value = shipDate;
+      d.addEventListener("change", function () { if (d.value) shipDate = d.value; });
+      return el("div", { class: "row" }, [
+        el("label", { for: "save-date", text: "발송일" }), d,
+        el("button", { type: "button", class: "primary", disabled: busy, text: "서버에 저장 (" + good.length + "건)", onclick: function () {
+          if (!/^\d{4}-\d{2}-\d{2}$/.test(shipDate)) { saveNote = "발송일을 골라 주세요."; saveBad = true; render(); return; }
+          busy = true; saveNote = "저장하는 중입니다."; saveBad = false; render();
+          API.save(shipDate, good.map(function (o) {
+            return { channel: o.channel, order_no: o.orderNo, name: o.name, phone: o.phone || "", zip: o.zip || "", address: o.addr, memo: o.memo || "",
+              kg: o.c.kg, box: o.c.box[0], carrier: o.c.box[4] === "CJ" ? "cj" : "post", label: itemText(o),
+              lines: o.lines.map(function (l) { return { src: l.src || l.label, label: l.label, qty: l.qty }; }) };
+          })).then(function (r) {
+            busy = false; saveBad = false; past = null;
+            saveNote = shipDate + " 묶음에 새로 " + r["new"] + "건을 저장했습니다." + (r.dup ? " 이미 저장되어 있던 " + r.dup + "건은 건너뛰었습니다." : "") + (hold.length ? " 확인이 필요한 " + hold.length + "건은 저장하지 않았습니다." : "");
+            render();
+          }, function (e) { busy = false; saveBad = true; saveNote = "저장하지 못했습니다: " + fail(e); render(); });
+        } })
+      ]);
+    }
+    // 지난 묶음: 서버에 남은 것을 읽어 보여 주기만 한다
+    var pastPanel = null;
+    if (API) {
+      var pk = [el("div", { class: "row", style: "justify-content:space-between" }, [
+        el("h2", { text: "6. 서버에 남은 묶음" }),
+        el("button", { type: "button", disabled: busy, text: past ? "새로 고침" : "불러오기", onclick: function () {
+          pastNote = "불러오는 중입니다."; render();
+          API.batches().then(function (b) { past = b; pastOpen = null; pastNote = b.length ? "" : "서버에 남은 묶음이 아직 없습니다."; render(); },
+            function (e) { pastNote = "불러오지 못했습니다: " + fail(e); render(); });
+        } })
+      ])];
+      if (pastNote) pk.push(el("p", { class: "hint", role: "status", text: pastNote }));
+      if (past && past.length) {
+        var pt = el("table", {}, [el("thead", {}, [el("tr", {}, ["발송일", "주문", "송장번호 붙음", "남은 것", ""].map(function (h) { return el("th", { text: h }); }))])]);
+        var pb = el("tbody"); pt.appendChild(pb);
+        past.forEach(function (b) {
+          pb.appendChild(el("tr", {}, [
+            el("td", { text: b.ship_date }), el("td", { text: b.orders + "건" }), el("td", { text: b.tracked + "건" }),
+            el("td", { class: b.orders - b.tracked ? "bad" : "", text: b.orders - b.tracked ? (b.orders - b.tracked) + "건" : "없음" }),
+            el("td", {}, [el("button", { type: "button", text: pastOpen && pastOpen.id === b.id ? "닫기" : "주문 보기", onclick: function () {
+              if (pastOpen && pastOpen.id === b.id) { pastOpen = null; render(); return; }
+              API.orders(b.id).then(function (rows) { pastOpen = { id: b.id, date: b.ship_date, rows: rows }; render(); }, function (e) { pastNote = "불러오지 못했습니다: " + fail(e); render(); });
+            } })])
+          ]));
+        });
+        pk.push(el("div", { class: "tablewrap" }, [pt]));
+      }
+      if (pastOpen) {
+        var ot = el("table", {}, [el("thead", {}, [el("tr", {}, ["곳", "주문번호", "받는 분", "품목", "박스", "택배", "송장번호"].map(function (h) { return el("th", { text: h }); }))])]);
+        var ob = el("tbody"); ot.appendChild(ob);
+        pastOpen.rows.forEach(function (r) {
+          ob.appendChild(el("tr", {}, [
+            el("td", { text: CH[r.channel] || r.channel }), el("td", { text: r.order_no }), el("td", { text: r.name }), el("td", { class: "wide", text: r.label || "" }),
+            el("td", { text: r.box || "" }), el("td", { text: r.carrier === "cj" ? "CJ" : r.carrier === "post" ? "우체국" : "" }),
+            el("td", { class: r.tracking_no ? "" : "bad", text: r.tracking_no || "아직 없음" })
+          ]));
+        });
+        pk.push(el("h2", { text: pastOpen.date + " 묶음 " + pastOpen.rows.length + "건" }), el("div", { class: "tablewrap" }, [ot]));
+      }
+      pastPanel = el("section", { class: "panel" }, pk);
+    }
 
     /* 후처리 */
     var postPanel = null;
@@ -450,6 +520,28 @@ window.HanetteOrders = function (app, DATA) {
         var fi = fillTable(idusForms[0], "idus");
         kids.push(el("h2", { text: "아이디어스 발송 처리용" }), statLine(fi.st), outBox("out-idus", "아이디어스 발송 양식(발송일·택배사·운송장을 채움)", fi.text, idusForms[0].rows.length));
       } else kids.push(el("p", { class: "hint", text: "아이디어스: 발송 양식(id, 주문번호, 운송장 칸이 있는 표)을 위 칸에 붙여 넣으면 채운 표가 여기에 나옵니다." }));
+      if (API) {
+        kids.push(el("h2", { text: "서버에 남기기" }),
+          el("p", { class: "hint", text: "서버에 저장해 둔 주문 가운데 아직 송장번호가 없는 것에, 위에서 읽은 송장번호를 같은 방법(번호 먼저, 없으면 하나뿐인 이름)으로 맞춰 남깁니다." }),
+          el("div", { class: "row" }, [el("button", { type: "button", class: "primary", disabled: busy, text: "송장번호를 서버에 남기기", onclick: function () {
+            busy = true; trackNote = "맞추는 중입니다."; render();
+            API.pending().then(function (rows) {
+              var names = {}, out = [], miss = 0;
+              rows.forEach(function (r) { names[r.name] = (names[r.name] || 0) + 1; });
+              rows.forEach(function (r) {
+                var f = findTracking(PREFIX[r.channel] + "-" + r.order_no, r.name, r.phone, names[r.name]);
+                if (f.t) out.push({ channel: r.channel, order_no: r.order_no, carrier: f.t.carrier, tracking_no: f.t.no }); else miss++;
+              });
+              if (!out.length) return { updated: 0, miss: miss };
+              return API.saveTracking(out).then(function (res) { return { updated: res.updated, miss: miss }; });
+            }).then(function (res) {
+              busy = false; past = null; pastOpen = null;
+              trackNote = "주문 " + res.updated + "건에 송장번호를 남겼습니다." + (res.miss ? " 맞는 송장번호를 찾지 못한 주문이 " + res.miss + "건 남아 있습니다." : " 송장번호가 없는 주문은 이제 없습니다.");
+              render();
+            }, function (e) { busy = false; trackNote = "남기지 못했습니다: " + fail(e); render(); });
+          } })]));
+        if (trackNote) kids.push(el("p", { class: "hint", role: "status", text: trackNote }));
+      }
       postPanel = el("section", { class: "panel" }, kids);
     }
 
@@ -458,6 +550,7 @@ window.HanetteOrders = function (app, DATA) {
     app.appendChild(bottom);
     if (outPanel) app.appendChild(outPanel);
     if (postPanel) app.appendChild(postPanel);
+    if (pastPanel) app.appendChild(pastPanel);
     if (keepFocus) { var f = document.getElementById(keepFocus); if (f) f.focus(); }
   }
   window.__parse = parse; window.__calc = calc;
