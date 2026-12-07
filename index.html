@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src https://xhyisbqxntbrtcumiabn.supabase.co; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+<meta name="robots" content="noindex">
+<title>하네뜨 백오피스</title>
+<link rel="stylesheet" href="site.css">
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>하네뜨 백오피스</h1>
+      <p class="sub">주문 취합과 업무 매뉴얼</p>
+    </div>
+    <div class="row">
+      <nav id="nav" aria-label="화면" hidden></nav>
+      <div id="who" class="row"></div>
+    </div>
+  </header>
+  <div id="app"></div>
+</div>
+<script src="vendor/supabase-2.120.0.js"></script>
+<script src="config.js"></script>
+<script src="manual.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,572 @@
+// 하네뜨 백오피스 · 업무 매뉴얼 (테스크 정의 · 제품별 순서 · 배치판)
+// 시안(prototypes/manual-board)의 화면을 그대로 옮기고, 저장만 이 브라우저 대신 Supabase 로 바꿨다.
+// 저장 방식: 화면은 먼저 고치고, 고친 뒤의 모습과 서버에 마지막으로 맞춘 모습을 견주어 달라진 줄만 보낸다.
+// 화면 글자는 모두 textContent 로 넣는다.
+window.HanetteManual = function (db, opts) {
+  "use strict";
+  opts = opts || {};
+  var isOwner = !!opts.isOwner;
+
+  // 부모 표가 먼저 온다(넣을 때는 이 순서, 지울 때는 거꾸로).
+  var TABLES = [
+    { key: "tasks", table: "manual_tasks", pre: "t", refs: {},
+      from: function (r) { return { name: r.name, desc: r.description || "" }; },
+      to: function (o) { return { name: o.name, description: o.desc || null }; } },
+    { key: "products", table: "manual_products", pre: "g", refs: {},
+      from: function (r) { return { name: r.name }; },
+      to: function (o) { return { name: o.name }; } },
+    { key: "people", table: "manual_people", pre: "p", refs: {},
+      from: function (r) { return { name: r.name, person: r.person_name || "" }; },
+      to: function (o) { return { name: o.name, person_name: o.person || null }; } },
+    { key: "slots", table: "manual_slots", pre: "s", refs: {},
+      from: function (r) { return { name: r.name, kind: r.kind }; },
+      to: function (o) { return { name: o.name, kind: o.kind }; } },
+    { key: "steps", table: "manual_steps", pre: "k", child: true, refs: { product_id: "products", task_id: "tasks" },
+      from: function (r) { return { productId: "g" + r.product_id, taskId: "t" + r.task_id, note: r.note || "", parallel: !!r.parallel, hours: parseFloat(r.hours) || 0 }; },
+      to: function (o) { return { product_id: o.productId, task_id: o.taskId, note: o.note || null, parallel: !!o.parallel, hours: o.hours || 0 }; } },
+    { key: "placements", table: "manual_placements", pre: "x", child: true, noOrder: true,
+      refs: { task_id: "tasks", person_id: "people", slot_id: "slots", product_id: "products" },
+      from: function (r) { return { taskId: "t" + r.task_id, personId: "p" + r.person_id, slotId: "s" + r.slot_id, productId: r.product_id == null ? null : "g" + r.product_id }; },
+      to: function (o) { return { task_id: o.taskId, person_id: o.personId, slot_id: o.slotId, product_id: o.productId || null }; } }
+  ];
+
+  var state = { tasks: [], products: [], steps: [], people: [], slots: [], placements: [] };
+  var ids = {};     // 표마다: 화면 안의 id → 서버 id
+  var synced = {};  // 표마다: 화면 안의 id → 서버에 마지막으로 맞춘 줄
+  var loaded = false, syncing = false, dirty = false, sayTimer = null;
+  var route = "tasks";
+  var selected = null; // { type: "task" | "place", id }
+  var boardProduct = "";   // 배치판에서 고른 제품("" = 전체)
+  var currentProduct = ""; // 제품별 순서 화면에서 보고 있는 제품
+
+  var statusEl = el("p", { class: "status", role: "status", text: "불러오는 중입니다." });
+  var view = el("main", {});
+  var root = el("div", { style: "display:flex;flex-direction:column;gap:12px" }, [
+    el("div", { class: "row", style: "justify-content:space-between" }, [
+      statusEl,
+      el("button", { type: "button", text: "다시 불러오기", onclick: function () { if (!syncing && !dirty) reload(); } })
+    ]),
+    view
+  ]);
+  function setStatus(text, warn) { statusEl.textContent = text; statusEl.className = "status" + (warn ? " warn" : ""); }
+  // 잠깐 보여 주는 안내(같은 이름이 있을 때 등)
+  function say(text) {
+    setStatus(text, true); clearTimeout(sayTimer);
+    sayTimer = setTimeout(function () { if (!syncing && !dirty) setStatus("저장되어 있습니다."); }, 4000);
+  }
+  function taken(list, name, except) { return list.some(function (z) { return z !== except && z.name === name; }); }
+
+  // 지금 화면의 모습을 서버 줄 꼴로 옮긴다. 순서는 목록에 놓인 차례이고, 차례가 어긋난 줄만 번호를 새로 받는다.
+  function snap() {
+    var out = {};
+    TABLES.forEach(function (T) {
+      var m = {}, prev = -1;
+      state[T.key].forEach(function (o) {
+        var row = T.to(o);
+        if (!T.noOrder) {
+          if (typeof o._ord !== "number" || o._ord <= prev) o._ord = prev + 1;
+          prev = o._ord; row.sort_order = o._ord;
+        }
+        m[o.id] = row;
+      });
+      out[T.key] = m;
+    });
+    return out;
+  }
+  // 다른 표를 가리키는 칸을 서버 id 로 바꾼다
+  function wire(T, row) {
+    var out = {};
+    Object.keys(row).forEach(function (c) {
+      var v = row[c];
+      if (T.refs[c] && v != null) { v = ids[T.refs[c]][v]; if (v == null) throw new Error("가리키는 줄이 서버에 없습니다."); }
+      out[c] = v;
+    });
+    return out;
+  }
+  async function pushDiff() {
+    var cur = snap(), i, T, id, r;
+    for (i = 0; i < TABLES.length; i++) {
+      T = TABLES[i];
+      for (id in cur[T.key]) {
+        var want = cur[T.key][id], have = synced[T.key][id];
+        if (!have) {
+          r = await db.from(T.table).insert(wire(T, want)).select("id").single();
+          if (r.error) throw new Error(r.error.message);
+          ids[T.key][id] = r.data.id; synced[T.key][id] = want;
+        } else {
+          var patch = {}, n = 0;
+          Object.keys(want).forEach(function (c) { if (want[c] !== have[c]) { patch[c] = want[c]; n++; } });
+          if (!n) continue;
+          r = await db.from(T.table).update(wire(T, patch)).eq("id", ids[T.key][id]).select("id");
+          if (r.error) throw new Error(r.error.message);
+          if (!r.data || !r.data.length) throw new Error("고치려는 줄이 서버에 없습니다. 다른 사람이 지웠을 수 있습니다.");
+          synced[T.key][id] = want;
+        }
+      }
+    }
+    for (i = TABLES.length - 1; i >= 0; i--) {
+      T = TABLES[i];
+      for (id in synced[T.key]) {
+        if (cur[T.key][id]) continue;
+        r = await db.from(T.table).delete().eq("id", ids[T.key][id]).select("id");
+        if (r.error) throw new Error(r.error.message);
+        // 자식 줄은 부모와 함께 이미 지워졌을 수 있다. 부모 줄이 0줄이면 권한이 없거나 이미 없는 것이다.
+        if ((!r.data || !r.data.length) && !T.child) throw new Error("지우지 못했습니다. 지우기는 관리자만 할 수 있습니다.");
+        delete synced[T.key][id]; delete ids[T.key][id];
+      }
+    }
+  }
+  function save() {
+    if (!loaded) return;
+    dirty = true; clearTimeout(sayTimer); setStatus("저장하는 중입니다.");
+    if (!syncing) run();
+  }
+  async function run() {
+    syncing = true;
+    try {
+      while (dirty) { dirty = false; await pushDiff(); }
+      setStatus("저장되어 있습니다.");
+    } catch (e) {
+      dirty = false;
+      var msg = "저장하지 못했습니다: " + (e && e.message ? e.message : e) + " 서버에 있는 내용으로 다시 불러왔습니다.";
+      try { await fetchAll(); render(); setStatus(msg, true); }
+      catch (e2) { setStatus("저장하지 못했고 다시 불러오지도 못했습니다. 인터넷 연결을 확인한 뒤 「다시 불러오기」를 눌러 주세요.", true); }
+    }
+    syncing = false;
+  }
+  async function fetchAll() {
+    var results = await Promise.all(TABLES.map(function (T) {
+      var q = db.from(T.table).select("*");
+      if (!T.noOrder) q = q.order("sort_order");
+      return q.order("id");
+    }));
+    var bad = results.filter(function (r) { return r.error; })[0];
+    if (bad) throw new Error(bad.error.message);
+    // 이번에 새로 만든 줄은 화면 안의 id 가 임시 id 다. 보고 있던 제품을 놓치지 않게 서버 id 로 옮겨 둔다.
+    function keep(v) { var d = v && ids.products ? ids.products[v] : null; return d == null ? "" : "g" + d; }
+    currentProduct = keep(currentProduct); boardProduct = keep(boardProduct); selected = null;
+    var next = {}, nextIds = {};
+    TABLES.forEach(function (T, i) {
+      nextIds[T.key] = {};
+      next[T.key] = results[i].data.map(function (r) {
+        var o = T.from(r); o.id = T.pre + r.id;
+        if (!T.noOrder) o._ord = r.sort_order;
+        nextIds[T.key][o.id] = r.id;
+        return o;
+      });
+    });
+    state = next; ids = nextIds; loaded = true;
+    synced = snapClean();
+  }
+  // 불러온 직후에는 서버 번호를 그대로 둔 모습이 기준이다(snap 이 번호를 고치기 전의 값)
+  function snapClean() {
+    var out = {};
+    TABLES.forEach(function (T) {
+      var m = {};
+      state[T.key].forEach(function (o) { var row = T.to(o); if (!T.noOrder) row.sort_order = o._ord; m[o.id] = row; });
+      out[T.key] = m;
+    });
+    return out;
+  }
+  async function reload() {
+    setStatus("불러오는 중입니다.");
+    try { await fetchAll(); render(); setStatus("저장되어 있습니다."); }
+    catch (e) { setStatus("불러오지 못했습니다: " + (e && e.message ? e.message : e), true); }
+  }
+  function uid(p) { return p + "n" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
+  function byId(list, id) { for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i]; return null; }
+
+  // 화면 글자는 모두 textContent로 넣는다(붙여넣은 글이 코드로 실행되지 않게).
+  function el(tag, attrs, kids) {
+    var n = document.createElement(tag);
+    if (attrs) Object.keys(attrs).forEach(function (k) {
+      var v = attrs[k];
+      if (k === "text") n.textContent = v;
+      else if (k === "class") n.className = v;
+      else if (k.slice(0, 2) === "on") n.addEventListener(k.slice(2), v);
+      else if (v !== false && v != null) n.setAttribute(k, v === true ? "" : v);
+    });
+    (kids || []).forEach(function (c) { if (c) n.appendChild(c); });
+    return n;
+  }
+
+  // 두 번 눌러야 지워지는 버튼
+  function dangerButton(label, armedLabel, action, cls) {
+    var b = el("button", { type: "button", class: cls || "quiet", text: label });
+    var armed = false, timer = null;
+    b.addEventListener("click", function (e) {
+      e.stopPropagation();
+      if (!armed) {
+        armed = true; b.textContent = armedLabel; b.classList.add("armed");
+        timer = setTimeout(function () { armed = false; b.textContent = label; b.classList.remove("armed"); }, 3000);
+      } else { clearTimeout(timer); action(); }
+    });
+    return b;
+  }
+
+  function placementsOf(taskId) { return state.placements.filter(function (x) { return x.taskId === taskId; }); }
+
+  function stepsOf(productId) { return state.steps.filter(function (k) { return k.productId === productId; }); }
+  function productsOfTask(taskId) {
+    return state.products.filter(function (g) { return state.steps.some(function (k) { return k.productId === g.id && k.taskId === taskId; }); });
+  }
+  function same(a, b) { return (a || null) === (b || null); }
+  function place(taskId, personId, slotId, productId) {
+    var dup = state.placements.some(function (x) { return x.taskId === taskId && x.personId === personId && x.slotId === slotId && same(x.productId, productId); });
+    if (!dup) state.placements.push({ id: uid("x"), taskId: taskId, personId: personId, slotId: slotId, productId: productId || null });
+  }
+  function movePlacement(id, personId, slotId) {
+    var p = byId(state.placements, id);
+    if (!p) return;
+    var dup = state.placements.some(function (x) { return x.id !== id && x.taskId === p.taskId && x.personId === personId && x.slotId === slotId && same(x.productId, p.productId); });
+    if (dup) state.placements = state.placements.filter(function (x) { return x.id !== id; });
+    else { p.personId = personId; p.slotId = slotId; }
+  }
+  function removePlacement(id) { state.placements = state.placements.filter(function (x) { return x.id !== id; }); }
+  function applyTo(personId, slotId, what) {
+    if (!what) return;
+    if (what.type === "task") place(what.id, personId, slotId, boardProduct || null);
+    else movePlacement(what.id, personId, slotId);
+    selected = null; save(); render();
+  }
+  function placeLabel(x) {
+    var person = byId(state.people, x.personId), slot = byId(state.slots, x.slotId), g = x.productId ? byId(state.products, x.productId) : null;
+    if (!person || !slot) return null;
+    return { text: (g ? g.name + " · " : "") + who(person) + " · " + slot.name, cond: slot.kind === "condition" };
+  }
+  function parseDrag(e) {
+    var d = ""; try { d = e.dataTransfer.getData("text/plain"); } catch (err) {}
+    var m = /^(task|place):(.+)$/.exec(d || "");
+    return m ? { type: m[1], id: m[2] } : null;
+  }
+
+  /* ---------- 테스크 정의 ---------- */
+  function viewTasks() {
+    var nameIn = el("input", { type: "text", id: "new-name", placeholder: "테스크 이름", class: "grow", "aria-label": "테스크 이름" });
+    var descIn = el("input", { type: "text", id: "new-desc", placeholder: "설명: 무엇을 어떻게 한다", class: "grow", style: "flex-basis:320px", "aria-label": "설명" });
+    var addForm = el("form", { class: "row", onsubmit: function (e) {
+      e.preventDefault();
+      var name = nameIn.value.trim(); if (!name) { nameIn.focus(); return; }
+      state.tasks.push({ id: uid("t"), name: name, desc: descIn.value.trim() });
+      save(); render(); document.getElementById("new-name").focus();
+    } }, [nameIn, descIn, el("button", { type: "submit", class: "primary", text: "추가" })]);
+
+    var bulk = el("textarea", { id: "bulk", rows: "4", placeholder: "호스 물 빼기: 압이 차 있는 호스의 물을 빼낸다.\n착유실 바닥 물청소: 착유가 끝나면 바닥을 물로 씻어 낸다.", "aria-label": "여러 줄 붙여넣기" });
+    var bulkBtn = el("button", { type: "button", text: "붙여넣은 줄 모두 추가", onclick: function () {
+      var added = 0;
+      bulk.value.split(/\r?\n/).forEach(function (line) {
+        line = line.trim(); if (!line) return;
+        var i = line.search(/[:：\t]/);
+        var name = (i < 0 ? line : line.slice(0, i)).trim();
+        var desc = i < 0 ? "" : line.slice(i + 1).trim();
+        if (name) { state.tasks.push({ id: uid("t"), name: name, desc: desc }); added++; }
+      });
+      if (added) { save(); render(); }
+    } });
+
+    var list = el("div", { class: "tasklist" }, [
+      el("div", { class: "task head" }, [
+        el("span", { text: "테스크" }), el("span", { text: "설명" }), el("span", { text: "들어가는 제품 / 배치 (제품 · 누가 · 언제)" }), el("span", { text: "" })
+      ])
+    ]);
+    state.tasks.forEach(function (t) {
+      var n = el("input", { type: "text", value: t.name, "aria-label": "테스크 이름", id: "name-" + t.id });
+      n.value = t.name;
+      n.addEventListener("change", function () { var v = n.value.trim(); if (v) { t.name = v; save(); } else n.value = t.name; });
+      var d = el("input", { type: "text", "aria-label": "설명", id: "desc-" + t.id });
+      d.value = t.desc || "";
+      d.addEventListener("change", function () { t.desc = d.value.trim(); save(); });
+
+      var where = el("div", { class: "where" });
+      productsOfTask(t.id).forEach(function (g) { where.appendChild(el("span", { class: "tag prod", text: g.name })); });
+      var ps = placementsOf(t.id);
+      if (!ps.length) where.appendChild(el("span", { class: "none", text: "아직 놓지 않음" }));
+      ps.forEach(function (x) {
+        var l = placeLabel(x); if (!l) return;
+        where.appendChild(el("span", { class: "tag" + (l.cond ? " cond" : ""), text: l.text }));
+      });
+
+      var del = !isOwner ? null : dangerButton("지우기", ps.length ? "배치 " + ps.length + "곳도 함께 지우기" : "정말 지우기", function () {
+        state.tasks = state.tasks.filter(function (z) { return z.id !== t.id; });
+        state.placements = state.placements.filter(function (z) { return z.taskId !== t.id; });
+        state.steps = state.steps.filter(function (z) { return z.taskId !== t.id; });
+        save(); render();
+      });
+      list.appendChild(el("div", { class: "task" }, [n, d, where, del]));
+    });
+
+    return el("div", { style: "display:flex;flex-direction:column;gap:16px" }, [
+      el("section", { class: "panel" }, [
+        el("h2", { text: "테스크 추가" }), addForm,
+        el("p", { class: "hint", text: "정리해 둔 목록이 있으면 한 줄에 하나씩 「이름: 설명」 꼴로 붙여넣으세요." }),
+        bulk, el("div", { class: "row" }, [bulkBtn])
+      ]),
+      el("section", { class: "panel" }, [
+        el("h2", { text: "테스크 " + state.tasks.length + "개" }),
+        el("p", { class: "hint", text: "이름과 설명은 칸에서 바로 고칩니다. 제품은 제품별 순서에서, 배치는 배치판에서 바꿉니다." }),
+        list
+      ])
+    ]);
+  }
+
+  /* ---------- 제품별 순서 ---------- */
+  function viewProducts() {
+    if (!byId(state.products, currentProduct)) currentProduct = state.products.length ? state.products[0].id : "";
+    var tabs = el("div", { class: "tabs" });
+    state.products.forEach(function (g) {
+      tabs.appendChild(el("button", { type: "button", "aria-pressed": g.id === currentProduct ? "true" : "false", text: g.name + " " + stepsOf(g.id).length,
+        onclick: function () { currentProduct = g.id; render(); } }));
+    });
+    var gIn = el("input", { type: "text", id: "new-product", placeholder: "제품 이름", "aria-label": "제품 이름" });
+    var gForm = el("form", { class: "row", onsubmit: function (e) {
+      e.preventDefault(); var v = gIn.value.trim(); if (!v) return;
+      if (taken(state.products, v)) { say("같은 이름의 제품이 이미 있습니다."); return; }
+      var g = { id: uid("g"), name: v }; state.products.push(g); currentProduct = g.id; save(); render();
+    } }, [gIn, el("button", { type: "submit", text: "제품 추가" })]);
+
+    var top = el("section", { class: "panel" }, [
+      el("h2", { text: "제품" }),
+      el("p", { class: "hint", text: "같은 테스크를 여러 제품의 순서에 넣을 수 있습니다. 제품마다 다른 점은 그 줄에 적습니다." }),
+      tabs, gForm
+    ]);
+    var g = byId(state.products, currentProduct);
+    if (!g) return el("div", { style: "display:flex;flex-direction:column;gap:16px" }, [top]);
+
+    var list = el("div", {}, [el("div", { class: "step head" }, [
+      el("span", { text: "순서" }), el("span", { text: "테스크" }), el("span", { text: "앞 단계와" }), el("span", { text: "걸리는 시간" }),
+      el("span", { text: "이 제품에서 다른 점" }), el("span", { text: "배치 (누가 · 언제)" }), el("span", { text: "" })
+    ])]);
+    var mine = stepsOf(g.id), no = 0, cum = 0, groupMax = 0;
+    mine.forEach(function (k, idx) {
+      var t = byId(state.tasks, k.taskId); if (!t) return;
+      var par = k.parallel && idx > 0;
+      if (!par) { no++; cum += groupMax; groupMax = 0; }
+      groupMax = Math.max(groupMax, k.hours || 0);
+      var dayNo = Math.floor(cum / 24);
+      var chk = el("input", { type: "checkbox", id: "par-" + k.id });
+      chk.checked = !!k.parallel; chk.disabled = idx === 0;
+      chk.addEventListener("change", function () { k.parallel = chk.checked; save(); render(); });
+      var hrs = el("input", { type: "number", min: "0", step: "0.5", id: "hrs-" + k.id, "aria-label": "이 단계가 끝나기까지 걸리는 시간(시간 단위)" });
+      hrs.value = k.hours || 0;
+      hrs.addEventListener("change", function () { var v = parseFloat(hrs.value); k.hours = v > 0 ? Math.min(Math.round(v * 10) / 10, 99999.9) : 0; save(); render(); });
+      var day = el("span", { class: "row", style: "gap:4px;flex-wrap:nowrap" }, [hrs, el("span", { text: "시간", style: "white-space:nowrap" })]);
+      var note = el("input", { type: "text", id: "note-" + k.id, placeholder: "같으면 비워 둡니다", "aria-label": "이 제품에서 다른 점" });
+      note.value = k.note || "";
+      note.addEventListener("change", function () { k.note = note.value.trim(); save(); });
+
+      var where = el("div", { class: "where" });
+      var ps = state.placements.filter(function (x) { return x.taskId === t.id && (x.productId === g.id || !x.productId); });
+      if (!ps.length) where.appendChild(el("span", { class: "none", text: "아직 놓지 않음" }));
+      ps.forEach(function (x) {
+        var person = byId(state.people, x.personId), slot = byId(state.slots, x.slotId); if (!person || !slot) return;
+        where.appendChild(el("span", { class: "tag" + (slot.kind === "condition" ? " cond" : ""), text: (x.productId ? "" : "공통 · ") + who(person) + " · " + slot.name }));
+      });
+
+      function swap(d) {
+        var other = mine[idx + d]; if (!other) return;
+        var a = state.steps.indexOf(k), b = state.steps.indexOf(other);
+        state.steps[a] = other; state.steps[b] = k; save(); render();
+      }
+      var ctl = el("span", { class: "row", style: "gap:2px;flex-wrap:nowrap" }, [
+        el("button", { type: "button", class: "quiet", text: "↑", title: "위로", "aria-label": t.name + " 위로", disabled: idx === 0, onclick: function () { swap(-1); } }),
+        el("button", { type: "button", class: "quiet", text: "↓", title: "아래로", "aria-label": t.name + " 아래로", disabled: idx === mine.length - 1, onclick: function () { swap(1); } }),
+        dangerButton("×", "순서에서 빼기", function () { state.steps = state.steps.filter(function (z) { return z.id !== k.id; }); save(); render(); })
+      ]);
+      list.appendChild(el("div", { class: "step" + (par ? " par" : "") }, [
+        el("span", { class: "no", text: par ? no + " 같이" : String(no) }),
+        el("span", { title: t.desc || "" }, [el("span", { text: t.name })].concat(dayNo >= 1 ? [el("span", { class: "tag cond", style: "margin-left:6px", text: "시작 +" + dayNo + "일" })] : [])),
+        el("label", { for: "par-" + k.id }, [chk, el("span", { text: "같이 진행" })]),
+        day, note, where, ctl
+      ]));
+    });
+    if (!mine.length) list.appendChild(el("p", { class: "hint", text: "아직 순서가 없습니다. 아래에서 테스크를 골라 넣으세요." }));
+
+    var sel = el("select", { id: "add-step", "aria-label": "넣을 테스크" });
+    state.tasks.forEach(function (t) { sel.appendChild(el("option", { value: t.id, text: t.name })); });
+    var addForm = el("form", { class: "row", onsubmit: function (e) {
+      e.preventDefault(); if (!sel.value) return;
+      state.steps.push({ id: uid("k"), productId: g.id, taskId: sel.value, note: "", parallel: false, hours: 0 }); save(); render();
+    } }, [sel, el("button", { type: "submit", class: "primary", text: "순서 끝에 넣기" })]);
+
+    var gName = el("input", { type: "text", id: "product-name", "aria-label": "제품 이름 바꾸기" });
+    gName.value = g.name;
+    gName.addEventListener("change", function () { var v = gName.value.trim(); if (v && !taken(state.products, v, g)) { g.name = v; save(); render(); } else { if (v) say("같은 이름의 제품이 이미 있습니다."); gName.value = g.name; } });
+    var gDel = !isOwner ? null : dangerButton("이 제품 지우기", "순서 " + mine.length + "줄과 이 제품의 배치도 함께 지우기", function () {
+      state.products = state.products.filter(function (z) { return z.id !== g.id; });
+      state.steps = state.steps.filter(function (z) { return z.productId !== g.id; });
+      state.placements = state.placements.filter(function (x) { return x.productId !== g.id; });
+      if (boardProduct === g.id) boardProduct = "";
+      currentProduct = ""; save(); render();
+    });
+
+    return el("div", { style: "display:flex;flex-direction:column;gap:16px" }, [
+      top,
+      el("section", { class: "panel" }, [
+        el("div", { class: "row", style: "justify-content:space-between" }, [el("h2", { text: g.name + " 생산 순서" }), el("span", { class: "row" }, [gName, gDel])]),
+        el("p", { class: "hint", text: "여기 순서는 만드는 차례입니다. 배치판의 시간 순서와 달라도 됩니다. 「같이 진행」은 앞 단계와 나란히 하는 일, 「걸리는 시간」은 그 단계가 끝나 다음 단계로 넘어가기까지의 경과 시간입니다. 앞 단계들의 시간이 24시간을 넘으면 다음 단계에 「시작 +1일」처럼 날짜 차이가 자동으로 붙습니다." }),
+        list, addForm
+      ])
+    ]);
+  }
+
+  /* ---------- 배치판 ---------- */
+  function chip(label, what, extra) {
+    var c = el("div", { class: "chip" + (selected && selected.type === what.type && selected.id === what.id ? " sel" : ""), draggable: "true", tabindex: "0", role: "button" }, [
+      el("span", { text: label }), extra || null
+    ]);
+    c.addEventListener("dragstart", function (e) { e.dataTransfer.setData("text/plain", what.type + ":" + what.id); e.dataTransfer.effectAllowed = "copyMove"; });
+    function pick(e) {
+      e.stopPropagation();
+      selected = (selected && selected.type === what.type && selected.id === what.id) ? null : what;
+      render();
+    }
+    c.addEventListener("click", pick);
+    c.addEventListener("keydown", function (e) { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(e); } });
+    return c;
+  }
+
+  function who(p) { return p.name + (p.person ? " (" + p.person + ")" : ""); }
+  function editableHead(obj, cls, sub, onRemoveLabel, onRemove, withPerson) {
+    var label = el("span", {}, [el("span", { text: obj.name }), sub ? el("span", { class: "kind", text: sub }) : null]);
+    var box = el("div", { class: cls }, [label]);
+    function editor(key, text, title, allowEmpty) {
+      var b = el("button", { type: "button", class: "quiet", text: text, title: title });
+      b.addEventListener("click", function () {
+        var input = el("input", { type: "text", "aria-label": title, style: "width:100%" });
+        input.value = obj[key] || "";
+        if (allowEmpty) input.placeholder = "비워 두어도 됩니다";
+        var cancelled = false;
+        function done() { if (cancelled) return; var v = input.value.trim(); var list = state.people.indexOf(obj) >= 0 ? state.people : state.slots;
+          if (key === "name" && v && taken(list, v, obj)) { say("같은 이름이 이미 있습니다."); render(); return; }
+          if (v || allowEmpty) obj[key] = v; save(); render(); }
+        input.addEventListener("keydown", function (e) { if (e.key === "Enter") done(); if (e.key === "Escape") { cancelled = true; render(); } });
+        input.addEventListener("blur", done);
+        box.textContent = ""; box.appendChild(input); input.focus(); input.select();
+      });
+      return b;
+    }
+    var btns = withPerson
+      ? [editor("name", "담당", "담당 이름 바꾸기", false), editor("person", "사람", "사람 이름 넣기 (선택)", true)]
+      : [editor("name", "이름", "이름 바꾸기", false)];
+    box.appendChild(el("span", { style: "display:flex;flex-shrink:0" }, btns.concat([isOwner ? dangerButton("×", onRemoveLabel, onRemove) : null])));
+    return box;
+  }
+
+  function viewBoard() {
+    if (boardProduct && !byId(state.products, boardProduct)) boardProduct = "";
+    var pool = el("div", { class: "pool", id: "pool" });
+    var poolTasks = [];
+    if (boardProduct) {
+      stepsOf(boardProduct).forEach(function (k) { var t = byId(state.tasks, k.taskId); if (t && poolTasks.indexOf(t) < 0) poolTasks.push(t); });
+    } else poolTasks = state.tasks.slice();
+    poolTasks.forEach(function (t, i) {
+      var n = state.placements.filter(function (x) { return x.taskId === t.id && (!boardProduct || x.productId === boardProduct); }).length;
+      var c = chip((boardProduct ? (i + 1) + ". " : "") + t.name, { type: "task", id: t.id }, el("span", { class: "n", text: n ? n + "곳" : "미배치" }));
+      c.title = t.desc || "";
+      pool.appendChild(c);
+    });
+    if (!poolTasks.length) pool.appendChild(el("p", { class: "hint", text: "이 제품의 순서에 든 테스크가 없습니다." }));
+    var filter = el("select", { id: "board-product", "aria-label": "제품 고르기" }, [el("option", { value: "", text: "전체 (제품 구분 없이)" })]);
+    state.products.forEach(function (g) { filter.appendChild(el("option", { value: g.id, text: g.name })); });
+    filter.value = boardProduct;
+    filter.addEventListener("change", function () { boardProduct = filter.value; selected = null; render(); });
+    pool.addEventListener("dragover", function (e) { e.preventDefault(); pool.classList.add("over"); });
+    pool.addEventListener("dragleave", function () { pool.classList.remove("over"); });
+    pool.addEventListener("drop", function (e) {
+      e.preventDefault(); pool.classList.remove("over");
+      var w = parseDrag(e); if (w && w.type === "place") { removePlacement(w.id); save(); render(); }
+    });
+
+    var grid = el("div", { class: "grid", style: "grid-template-columns: 170px repeat(" + state.people.length + ", minmax(150px, 1fr))" });
+    grid.appendChild(el("div", { class: "corner", text: "시간·조건 ↓  담당 →" }));
+    state.people.forEach(function (p) {
+      grid.appendChild(editableHead(p, "colhead", p.person || "사람 미정", "담당 지우기", function () {
+        state.people = state.people.filter(function (z) { return z.id !== p.id; });
+        state.placements = state.placements.filter(function (z) { return z.personId !== p.id; });
+        save(); render();
+      }, true));
+    });
+    state.slots.forEach(function (s) {
+      grid.appendChild(editableHead(s, "rowhead" + (s.kind === "condition" ? " cond" : ""), s.kind === "condition" ? "조건" : "시간", "줄 지우기", function () {
+        state.slots = state.slots.filter(function (z) { return z.id !== s.id; });
+        state.placements = state.placements.filter(function (z) { return z.slotId !== s.id; });
+        save(); render();
+      }));
+      state.people.forEach(function (p) {
+        var cell = el("div", { class: "cell" + (selected ? " target" : ""), "aria-label": p.name + ", " + s.name });
+        state.placements.forEach(function (x) {
+          if (x.personId !== p.id || x.slotId !== s.id) return;
+          var t = byId(state.tasks, x.taskId); if (!t) return;
+          var rm = el("button", { type: "button", class: "x", text: "×", title: "이 칸에서 빼기", "aria-label": t.name + " 빼기" });
+          rm.addEventListener("click", function (e) { e.stopPropagation(); removePlacement(x.id); if (selected && selected.id === x.id) selected = null; save(); render(); });
+          var g = x.productId ? byId(state.products, x.productId) : null;
+          var c = chip(t.name + (g ? " · " + g.name : ""), { type: "place", id: x.id }, rm);
+          if (boardProduct && x.productId !== boardProduct) c.classList.add("dim");
+          c.title = t.desc || "";
+          cell.appendChild(c);
+        });
+        cell.addEventListener("dragover", function (e) { e.preventDefault(); cell.classList.add("over"); });
+        cell.addEventListener("dragleave", function () { cell.classList.remove("over"); });
+        cell.addEventListener("drop", function (e) { e.preventDefault(); cell.classList.remove("over"); applyTo(p.id, s.id, parseDrag(e)); });
+        cell.addEventListener("click", function () { if (selected) applyTo(p.id, s.id, selected); });
+        grid.appendChild(cell);
+      });
+    });
+
+    var personIn = el("input", { type: "text", id: "new-person", placeholder: "담당 (예: 생산 담당)", "aria-label": "담당" });
+    var personNameIn = el("input", { type: "text", id: "new-person-name", placeholder: "사람 이름 (선택)", "aria-label": "사람 이름 (선택)" });
+    var personForm = el("form", { onsubmit: function (e) {
+      e.preventDefault(); var v = personIn.value.trim(); if (!v) return;
+      if (taken(state.people, v)) { say("같은 이름의 담당이 이미 있습니다. 사람만 다르면 담당 이름을 조금 다르게 적어 주세요."); return; }
+      state.people.push({ id: uid("p"), name: v, person: personNameIn.value.trim() }); save(); render();
+    } }, [personIn, personNameIn, el("button", { type: "submit", text: "담당 추가" })]);
+
+    var slotIn = el("input", { type: "text", id: "new-slot", placeholder: "예: 17:00 저녁 착유 전", "aria-label": "시간 또는 조건" });
+    var kindSel = el("select", { id: "new-slot-kind", "aria-label": "종류" }, [
+      el("option", { value: "time", text: "시간" }), el("option", { value: "condition", text: "조건" })
+    ]);
+    var slotForm = el("form", { onsubmit: function (e) {
+      e.preventDefault(); var v = slotIn.value.trim(); if (!v) return;
+      if (taken(state.slots, v)) { say("같은 이름의 줄이 이미 있습니다."); return; }
+      state.slots.push({ id: uid("s"), name: v, kind: kindSel.value }); save(); render();
+    } }, [slotIn, kindSel, el("button", { type: "submit", text: "줄 추가" })]);
+
+    var hint = selected
+      ? "고른 테스크를 놓을 칸을 누르세요. 다시 누르면 고르기가 풀립니다."
+      : "테스크를 끌어다 칸에 놓습니다. 끌기가 어려우면 테스크를 누른 뒤 칸을 누르세요. 한 테스크를 여러 칸에 놓을 수 있습니다."
+        + (boardProduct ? " 지금 놓는 것은 고른 제품의 일로 표시됩니다." : "");
+
+    return el("div", { class: "board" }, [
+      el("section", { class: "panel" }, [
+        el("h2", { text: boardProduct ? "제품 순서대로" : "테스크 " + state.tasks.length + "개" }),
+        filter,
+        el("p", { class: "hint", text: "제품을 고르면 그 제품의 생산 순서대로 보입니다. 칸에 놓인 것을 여기로 끌어오면 빠집니다." }),
+        pool
+      ]),
+      el("section", { class: "panel" }, [
+        el("h2", { text: "배치판" }),
+        el("p", { class: "hint", text: hint }),
+        el("div", { class: "gridwrap" }, [grid]),
+        el("div", { class: "adders" }, [personForm, slotForm])
+      ])
+    ]);
+  }
+
+  /* ---------- 틀 ---------- */
+  function render() {
+    view.textContent = "";
+    if (!loaded) return;
+    view.appendChild(route === "board" ? viewBoard() : route === "products" ? viewProducts() : viewTasks());
+  }
+  document.addEventListener("keydown", function (e) { if (e.key === "Escape" && selected && root.isConnected) { selected = null; render(); } });
+  window.addEventListener("beforeunload", function (e) { if (dirty || syncing) { e.preventDefault(); e.returnValue = ""; } });
+  // 다른 창에 다녀오면 다른 사람이 고친 내용을 받아 온다(저장할 것이 남아 있지 않을 때만)
+  window.addEventListener("focus", function () { if (loaded && root.isConnected && !dirty && !syncing) reload(); });
+
+  return {
+    node: root,
+    load: reload,
+    setRoute: function (r) { route = r; selected = null; render(); },
+    busy: function () { return dirty || syncing; }
+  };
+};
