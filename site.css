@@ -4,6 +4,7 @@
 /* 하네뜨 백오피스 공통 모양. 업무 매뉴얼 시안(prototypes/manual-board)에서 옮겨 왔다. */
 /* 배치: 위에 이름과 두 화면 전환, 아래에 작업 면. 배치판은 왼쪽 테스크 목록 + 오른쪽 (시간·조건 × 담당자) 격자. */
 :root {
+  color-scheme: light;
   --paper: #f3f5f4;
   --surface: #ffffff;
   --ink: #1b2926;
@@ -17,13 +18,7 @@
   --font-display: "Gmarket Sans", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
   --font-body: "Gmarket Sans", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
 }
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    color-scheme: dark;
-    --paper: #131a18; --surface: #1c2523; --ink: #e6ecea; --muted: #9aa8a4; --line: #33403d;
-    --accent: #6fc3b0; --accent-soft: #1f3a34; --cond: #e0b56a; --cond-soft: #3a2f18; --danger: #f08a7e;
-  }
-}
+/* 기기가 어두운 모드여도 이 사이트는 밝은 모드로 보인다(12-07 회원님 결정). */
 :root[data-theme="dark"] {
   color-scheme: dark;
   --paper: #131a18; --surface: #1c2523; --ink: #e6ecea; --muted: #9aa8a4; --line: #33403d;
