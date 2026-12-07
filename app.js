@@ -163,6 +163,7 @@
     var input = codeInput();
     var note = el("p", { class: "warn", role: "alert", text: "" });
     var btn = el("button", { type: "submit", class: "primary", text: "확인" });
+    var probe = el("p", { class: "hint", text: "" });
     show([el("form", { class: "panel center", onsubmit: function (e) {
       e.preventDefault(); btn.disabled = true; note.textContent = "";
       verifyCode(factorId, input.value.trim()).then(function (r) {
@@ -174,9 +175,15 @@
       el("h2", { text: "2단계 인증" }),
       el("p", { class: "hint", text: "인증 앱에 보이는 6자리 숫자를 넣어 주세요." }),
       el("div", { class: "field" }, [el("label", { for: "code", text: "인증 숫자" }), input]),
-      note, el("div", { class: "row" }, [btn])
+      note, el("div", { class: "row" }, [btn]), probe
     ])]);
     input.focus();
+    // 잠금 확인(감사 12-07): 숫자를 넣기 전에는 새 인증기를 덧붙일 수 없어야 한다. 덧붙여지면 비밀번호만으로 2단계를 넘을 수 있다는 뜻이다.
+    db.auth.mfa.enroll({ factorType: "totp", friendlyName: "잠금 확인 " + Date.now() }).then(function (r) {
+      if (r.error) { probe.textContent = "잠금 확인: 숫자 없이는 새 인증기를 등록할 수 없습니다(정상)."; return; }
+      db.auth.mfa.unenroll({ factorId: r.data.id });
+      probe.className = "warn"; probe.textContent = "잠금 확인 실패: 숫자 없이 새 인증기가 등록되었습니다. 관리자에게 이 글을 그대로 알려 주세요.";
+    });
   }
   // 처음 화면 아래의 설정 칸: 켜져 있으면 알려 주고, 꺼져 있으면 켜는 순서를 보여 준다
   function mfaPanel() {
