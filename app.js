@@ -222,11 +222,12 @@
   // 처음 화면 아래의 설정 칸: 켜져 있으면 알려 주고, 꺼져 있으면 켜는 순서를 보여 준다
   function mfaPanel() {
     var box = el("section", { class: "panel", style: "max-width:760px;margin:0 auto;width:100%" });
+    var ownerRole = !!member && member.role === "owner";
     function off() {
       box.textContent = "";
       box.appendChild(el("h2", { text: "2단계 인증" }));
       box.appendChild(el("p", { class: "hint", text: "꺼져 있습니다. 켜면 로그인할 때 비밀번호에 더해 인증 앱의 숫자를 넣습니다. 비밀번호가 새어 나가도 그것만으로는 들어오지 못합니다."
-        + (member.role === "owner" ? " 관리자 계정은 꼭 켜 주세요." : "") }));
+        + (ownerRole ? " 관리자 계정은 꼭 켜 주세요." : "") }));
       var note = el("p", { class: "warn", role: "alert", text: "" });
       box.appendChild(el("div", { class: "row" }, [el("button", { type: "button", class: "primary", text: "켜기", onclick: function () { start(note); } })]));
       box.appendChild(note);
@@ -293,7 +294,18 @@
     // 구성원인지 먼저 본다. 구성원이 아니면 표마다 잠금 때문에 0줄만 보인다.
     db.from("members").select("name, role").eq("user_id", session.user.id).maybeSingle().then(function (r) {
       if (r.error) { status.textContent = "서버에 닿지 못했습니다: " + r.error.message; return; }
-      if (!r.data) { status.textContent = "로그인은 되었지만 구성원으로 등록되어 있지 않습니다. 관리자에게 등록을 부탁해 주세요."; return; }
+      if (!r.data) {
+        // 2단계를 켜지 않은 계정은 서버가 아무 표도 보여 주지 않는다(구성원인지도 알 수 없다). 여기서 켤 수 있게 한다.
+        if (!hasMfa) {
+          member = { name: "", role: "member" };
+          show([el("section", { class: "panel", style: "max-width:760px;margin:0 auto;width:100%" }, [
+            el("h2", { text: "2단계 인증을 켜야 쓸 수 있습니다" }),
+            el("p", { class: "hint", text: "이 사이트는 2단계 인증을 켠 계정만 쓸 수 있습니다. 아래에서 켠 뒤 로그아웃하고 다시 로그인해 주세요. 켠 뒤에도 이 화면이 보이면 구성원으로 등록되지 않은 것이니 관리자에게 알려 주세요." })
+          ]), mfaPanel()]);
+          member = null; return;
+        }
+        status.textContent = "로그인은 되었지만 구성원으로 등록되어 있지 않습니다. 관리자에게 등록을 부탁해 주세요."; return;
+      }
       member = r.data; draw();
     });
   }
