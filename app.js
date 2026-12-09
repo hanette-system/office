@@ -53,11 +53,11 @@
   }
 
   var nav = document.getElementById("nav");
-  // 화면은 셋: 처음(두 버튼) · orders/ (주문 취합) · manual/ (업무 매뉴얼). 어느 화면인지는 body 의 data-page 가 알려 준다.
+  // 화면은 넷: 처음(버튼 셋) · orders/ (주문 취합) · manual/ (업무 매뉴얼) · prep/ (발송 준비표). 어느 화면인지는 body 의 data-page 가 알려 준다.
   var PAGE = document.body.getAttribute("data-page") || "home";
   var HOME = document.body.getAttribute("data-home") || "./";
   var TABS = [["tasks", "테스크 정의"], ["products", "제품별 순서"], ["board", "배치판"]];
-  var manual = null, orders = null, member = null, userId = null;
+  var manual = null, orders = null, prep = null, member = null, userId = null;
   function tab() { var h = location.hash.slice(1); return TABS.some(function (p) { return p[0] === h; }) ? h : "tasks"; }
 
   function drawNav() {
@@ -77,7 +77,10 @@
         el("span", { class: "hint", text: "주문을 택배 양식 하나로 모으고, 송장번호를 다시 나눠 줍니다." })]),
       el("a", { class: "door", href: "manual/" }, [
         el("span", { class: "door-no", text: "2" }), el("span", { class: "door-name", text: "업무 매뉴얼" }),
-        el("span", { class: "hint", text: "테스크, 제품별 순서, 누가 언제 하는지 놓는 배치판." })])
+        el("span", { class: "hint", text: "테스크, 제품별 순서, 누가 언제 하는지 놓는 배치판." })]),
+      el("a", { class: "door", href: "prep/" }, [
+        el("span", { class: "door-no", text: "3" }), el("span", { class: "door-name", text: "발송 준비표" }),
+        el("span", { class: "hint", text: "발송일별 제품 수량, 소비기한, 박스 수. 그림으로 복사해 전달합니다." })])
     ])]);
   }
   // 제품 자료는 로그인한 구성원만 서버에서 받는다(사이트 파일에 두지 않는다).
@@ -144,6 +147,33 @@
       }
     };
   }
+  // 발송 준비표가 읽는 길: 제품 낱개 수와 박스 수만 센다. 받는 분 이름·연락처·주소는 읽지 않는다.
+  function prepApi() {
+    function ok(r) { if (r.error) throw new Error(r.error.message); return r.data; }
+    function chunks(ids, fn) { // 주문 번호를 200개씩 나눠 묻는다(주소 길이 한도)
+      var parts = []; for (var i = 0; i < ids.length; i += 200) parts.push(ids.slice(i, i + 200));
+      return Promise.all(parts.map(fn)).then(function (rs) { return [].concat.apply([], rs); });
+    }
+    return {
+      batches: function () { return db.from("batches").select("id, ship_date").order("ship_date", { ascending: false }).limit(60).then(ok); },
+      load: function (batchId) {
+        return Promise.all([
+          db.from("products").select("id, name, shelf_days").eq("active", true).order("id").then(ok),
+          db.from("item_components").select("item_id, product_id, qty").then(ok),
+          db.from("box_rules").select("box").order("max_weight_kg").then(ok),
+          db.from("orders").select("id, box").eq("batch_id", batchId).limit(5000).then(ok)
+        ]).then(function (r) {
+          return chunks(r[3].map(function (o) { return o.id; }), function (ids) { return db.from("order_lines").select("item_id, qty").in("order_id", ids).limit(10000).then(ok); }).then(function (lines) {
+            var pname = {}, counts = {}, boxCount = {};
+            r[0].forEach(function (p) { pname[p.id] = p.name; });
+            lines.forEach(function (l) { r[1].forEach(function (c) { if (c.item_id === l.item_id && pname[c.product_id]) counts[pname[c.product_id]] = (counts[pname[c.product_id]] || 0) + c.qty * l.qty; }); });
+            r[3].forEach(function (o) { boxCount[o.box || ""] = (boxCount[o.box || ""] || 0) + 1; });
+            return { products: r[0].map(function (p) { return { name: p.name, shelf_days: p.shelf_days }; }), counts: counts, boxes: r[2].map(function (b) { return b.box; }), boxCount: boxCount, orders: r[3].length };
+          });
+        });
+      }
+    };
+  }
   function draw() {
     if (!member) return;
     drawNav();
@@ -173,6 +203,11 @@
       if (!orders.isConnected) show([orders]);
       return;
     }
+    if (PAGE === "prep") {
+      if (!prep) { prep = el("div", { style: "display:flex;flex-direction:column;gap:16px" }); window.HanettePrep(prep, prepApi()); }
+      if (!prep.isConnected) show([prep]);
+      return;
+    }
     if (!manual) { manual = window.HanetteManual(db, { isOwner: member.role === "owner" }); manual.load(); }
     manual.setRoute(tab());
     if (!manual.node.isConnected) show([manual.node]);
@@ -183,7 +218,7 @@
 
   function signedIn(session) {
     if (userId === session.user.id && member) return; // 토큰 갱신 때마다 화면을 다시 그리지 않는다
-    userId = session.user.id; member = null; manual = null; orders = null; stage = "";
+    userId = session.user.id; member = null; manual = null; orders = null; prep = null; stage = "";
     who.textContent = "";
     who.appendChild(el("span", { class: "hint", text: session.user.email }));
     who.appendChild(el("button", { type: "button", text: "로그아웃", onclick: function () { db.auth.signOut(); } }));
@@ -203,7 +238,7 @@
       member = r.data; draw();
     });
   }
-  function signedOut() { userId = null; member = null; manual = null; orders = null; stage = ""; drawNav(); loginView(); }
+  function signedOut() { userId = null; member = null; manual = null; orders = null; prep = null; stage = ""; drawNav(); loginView(); }
 
   db.auth.onAuthStateChange(function (event, session) {
     // 콜백 안에서 바로 다른 요청을 보내면 멈출 수 있어 한 박자 늦춘다

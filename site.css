@@ -146,3 +146,16 @@ tr.hold td { background: var(--cond-soft); }
 .door:hover { border-color: var(--accent); }
 .door-no { color: var(--accent); font-weight: 600; font-variant-numeric: tabular-nums; }
 .door-name { font-family: var(--font-display); font-size: 22px; font-weight: 600; }
+
+/* 발송 준비표 */
+.prep-cols { display: flex; flex-wrap: wrap; gap: 24px; align-items: flex-start; }
+.prep-side { display: flex; flex-direction: column; gap: 12px; min-width: 260px; }
+table.prep { border-collapse: collapse; background: var(--surface); }
+table.prep th { background: #1f4d43; color: #fff; padding: 7px 12px; font-weight: 600; border: 1px solid var(--line); }
+table.prep td { padding: 5px 12px; border: 1px solid var(--line); white-space: nowrap; }
+table.prep td.num { text-align: right; font-variant-numeric: tabular-nums; font-size: 16px; }
+table.prep tr.on td { background: #fff6d8; font-weight: 600; }
+table.prep tr.off td { color: #a3aeaa; }
+table.prep tr.tot td { background: var(--accent-soft); font-weight: 600; }
+table.prep input[type="text"] { padding: 3px 6px; font-weight: inherit; }
+.scroll { overflow-x: auto; max-width: 100%; }
