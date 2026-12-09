@@ -452,7 +452,7 @@ window.HanetteOrders = function (app, DATA, API) {
     return { t: cand[0], how: "이름" };
   }
   function fillTable(tb, kind) {
-    var head = tb.head.slice(), col = {}, names = {}, st = { byKey: 0, byName: 0, none: 0, clash: 0, orders: 0 }, seen = {};
+    var head = tb.head.slice(), col = {}, names = {}, st = { byKey: 0, byName: 0, none: 0, clash: 0, orders: 0, named: [] }, seen = {};
     Object.keys(tb.col).forEach(function (k) { col[k] = tb.col[k]; });
     // 채울 칸이 표에 없으면 끝에 더한다
     (kind === "naver" ? ["배송방법", "택배사", "송장번호", "발송일"] : ["운송장"]).forEach(function (k) { if (!(k in col)) { col[k] = head.length; head.push(k); } });
@@ -463,7 +463,7 @@ window.HanetteOrders = function (app, DATA, API) {
       r = r.slice(); while (r.length < head.length) r.push("");
       var no = norm(r[cNo]); if (!no) return r;
       var f = findTracking(PREFIX[kind] + "-" + no, norm(r[cName]), cPhone != null ? r[cPhone] : "", names[norm(r[cName])]);
-      if (!seen[no]) { seen[no] = 1; st.orders++; if (!f.t) { if (f.how === "송장 없음") st.none++; else st.clash++; } else if (f.how === "번호") st.byKey++; else st.byName++; }
+      if (!seen[no]) { seen[no] = 1; st.orders++; if (!f.t) { if (f.how === "송장 없음") st.none++; else st.clash++; } else if (f.how === "번호") st.byKey++; else { st.byName++; st.named.push([no, norm(r[cName]), f.t.no]); } }
       if (!f.t) return r;
       if (kind === "naver") {
         r[col["배송방법"]] = "택배,등기,소포";
@@ -764,11 +764,17 @@ window.HanetteOrders = function (app, DATA, API) {
         el("div", { class: "row" }, [el("label", { for: "ship-date", text: "발송일" }), dateIn])
       ];
       function statLine(st) {
-        return el("div", { class: "stats" }, [
+        var line = el("div", { class: "stats" }, [
           el("span", { text: "주문 " + st.orders + "건 중 번호로 맞춤 " + st.byKey + " · 이름으로 맞춤 " + st.byName }),
           st.none ? el("span", { class: "bad", text: "송장 없음 " + st.none + "건" }) : null,
           st.clash ? el("span", { class: "bad", text: "이름이 겹쳐 못 정함 " + st.clash + "건" }) : null
         ]);
+        if (!st.named.length) return line;
+        // 이름으로 맞춘 줄은 눈으로 확인할 수 있게 따로 보여 준다(감사 12-09)
+        var t = el("table", { class: "named" }, [el("thead", {}, [el("tr", {}, ["주문번호", "받는 분", "송장번호"].map(function (h) { return el("th", { text: h }); }))])]), tb = el("tbody");
+        st.named.forEach(function (n) { tb.appendChild(el("tr", {}, n.map(function (v) { return el("td", { text: v }); }))); });
+        t.appendChild(tb);
+        return el("div", {}, [line, el("p", { class: "hint", text: "이름으로 맞춘 주문입니다. 받는 분과 송장번호가 맞는지 한 번 확인해 주세요." }), el("div", { class: "scroll" }, [t])]);
       }
       var naverTables = tables.filter(function (t) { return t.channel === "naver"; });
       if (naverTables.length) {
