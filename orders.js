@@ -2,11 +2,11 @@
 window.HanetteOrders = function (app, DATA, API) {
   "use strict";
   var SAMPLE = "받는분: 시험-홍길동\n010-0000-0000\n(00000) 경기도 시험시 시험구 시험로 12, 101동 202호\n우유1000 2개, 플대 1, 그릭 2병\n스트링 3\n문 앞에 놓아 주세요";
-  var SAMPLE_NAVER = ["상품주문번호\t주문번호\t수취인명\t상품명\t옵션정보\t수량\t상품별 총 주문금액\t배송지\t수취인연락처1\t배송메세지\t우편번호",
-    "900000001\t800000001\t시험-가나\t하네뜨목장 1000ml 아침에 목장에서 바로짠 무항생제 우유\t\t2\t0\t서울특별시 시험구 시험로 1\t010-0000-0000\t\t00000",
-    "900000002\t800000001\t시험-가나\t하네뜨목장 아낌없이 듬뿍담은 과일요거트 330ml 딸기 블루베리 망고 치아씨드 수제요플레\t과일종류: 수제 딸기 요거트\t1\t0\t서울특별시 시험구 시험로 1\t010-0000-0000\t\t00000",
-    "900000003\t800000002\t시험-다라\t하네뜨목장 짜지않은 스트링 치즈 110g, 손으로 만드는 우유치즈, 아이들 안심간식\t\t3\t0\t부산광역시 시험구 시험길 2\t010-0000-0000\t=부재 시 문 앞\t00000",
-    "900000004\t800000003\t시험-마바\t지어낸 새 상품 이름\t\t1\t0\t대전광역시 시험구 시험로 3\t010-0000-0000\t\t00000"].join("\n");
+  var SAMPLE_NAVER = ["상품주문번호\t주문번호\t수취인명\t상품명\t옵션정보\t수량\t상품별 총 주문금액\t배송지\t수취인연락처1\t배송메세지\t우편번호\t구매자명\t1년 주문건수",
+    "900000001\t800000001\t시험-가나\t하네뜨목장 1000ml 아침에 목장에서 바로짠 무항생제 우유\t\t2\t20000\t서울특별시 시험구 시험로 1\t010-0000-0000\t\t00000\t시험-가나\t1",
+    "900000002\t800000001\t시험-가나\t하네뜨목장 아낌없이 듬뿍담은 과일요거트 330ml 딸기 블루베리 망고 치아씨드 수제요플레\t과일종류: 수제 딸기 요거트\t1\t9000\t서울특별시 시험구 시험로 1\t010-0000-0000\t\t00000\t시험-가나\t1",
+    "900000003\t800000002\t시험-다라\t하네뜨목장 짜지않은 스트링 치즈 110g, 손으로 만드는 우유치즈, 아이들 안심간식\t\t3\t31000\t부산광역시 시험구 시험길 2\t010-0000-0000\t=부재 시 문 앞\t00000\t시험-다라\t5",
+    "900000004\t800000003\t시험-마바\t지어낸 새 상품 이름\t\t1\t5000\t대전광역시 시험구 시험로 3\t010-0000-0000\t\t00000\t시험-마바\t40"].join("\n");
 
   function el(tag, attrs, kids) {
     var n = document.createElement(tag);
@@ -131,6 +131,19 @@ window.HanetteOrders = function (app, DATA, API) {
     }
     return null;
   }
+  function num(v) { var n = parseInt(String(v == null ? "" : v).replace(/[^0-9-]/g, ""), 10); return isNaN(n) ? 0 : n; }
+  // 네이버 등급·사은품: 기존 취합 시트(1차변환 V·X열)의 수식 그대로.
+  //   등급 = 1년 주문건수 2 미만 [N] · 30 미만 [재구매하뜨님] · 그 이상 [단골하뜨님]
+  //   사은품 = 주문 금액(상품별 총 주문금액의 주문별 합)이 첫 금액 미만이면 없음 · 둘째 금액 미만이면 [작은] · 그 이상 [마음]
+  var GRADES = [["new", "[N]", 19500, 30000], ["repeat", "[재구매하뜨님]", 17500, 30000], ["regular", "[단골하뜨님]", 14500, 24000]];
+  function naverGift(o) {
+    o.grade = null; o.gift = null;
+    if (o.count == null) return;                       // 주문건수 칸이 없는 표: 등급을 정하지 못한다
+    var g = GRADES[o.count < 2 ? 0 : o.count < 30 ? 1 : 2];
+    o.grade = g[0]; o.gradeText = g[1];
+    if (o.amount == null) return;                      // 금액 칸이 없는 표: 사은품을 정하지 못한다
+    o.gift = o.amount < g[2] ? "" : o.amount < g[3] ? "[작은]" : "[마음]";
+  }
   function readTable(tb) {
     var col = tb.col, ch = tb.channel, byNo = {}, order = [], skipped = 0;
     function get(r, names) { for (var i = 0; i < names.length; i++) if (names[i] in col) { var v = norm(r[col[names[i]]]); if (v) return v; } return ""; }
@@ -144,14 +157,16 @@ window.HanetteOrders = function (app, DATA, API) {
           addr: ch === "naver" ? (get(r, ["배송지", "기본+상세 배송지"]) || norm(get(r, ["기본배송지"]) + " " + get(r, ["상세배송지"]))) : get(r, ["주소"]),
           phone: get(r, ch === "naver" ? ["수취인연락처1"] : ["전화번호"]),
           memo: get(r, ch === "naver" ? ["배송메세지"] : ["요청사항"]) };
+        if (ch === "naver") { o.buyer = get(r, ["구매자명"]); o.count = "1년 주문건수" in col ? num(get(r, ["1년 주문건수"])) : null; o.amount = "상품별 총 주문금액" in col ? 0 : null; }
         order.push(o);
       }
       var product = get(r, ch === "naver" ? ["상품명"] : ["작품명"]), option = get(r, ch === "naver" ? ["옵션정보"] : ["옵션"]);
       var qty = parseInt(get(r, ["수량"]), 10); if (!(qty > 0)) qty = 1;
+      if (o.amount != null) o.amount += num(get(r, ["상품별 총 주문금액"]));
       // 옵션에 이름이 있으면 옵션이 먼저다(과일 요거트처럼 옵션이 실제 제품인 경우)
       o.lines.push({ label: findItem(ch, [option, product]), src: option || product, qty: qty });
     });
-    order.forEach(function (o) { o.lines = mergeLines(o.lines); });
+    order.forEach(function (o) { o.lines = mergeLines(o.lines); if (ch === "naver") naverGift(o); });
     return { orders: order, skipped: skipped };
   }
 
@@ -181,7 +196,14 @@ window.HanetteOrders = function (app, DATA, API) {
     });
     return p;
   }
-  function itemText(order) { return order.lines.map(function (l) { return (l.label || "?") + " " + l.qty; }).join(" / "); }
+  var MENT = "[냉장보관해주세요♥_하네뜨스토어♥]";
+  // 택배 품목명. 네이버는 기존 시트(주문최종 I열)의 꼴 그대로: 등급 + 제품*수량개 / … + 사은품(없으면 /) + 고정 문구 + 박스(kg 뺌)
+  function itemText(order, c) {
+    if (order.channel !== "naver" || !order.grade || order.gift == null)
+      return order.lines.map(function (l) { return (l.label || "?") + " " + l.qty; }).join(" / ");
+    c = c || order.c || calc(order);
+    return order.gradeText + " " + order.lines.map(function (l) { return (l.label || "?") + "*" + l.qty + "개"; }).join(" / ") + " " + (order.gift || "/") + " " + MENT + (c.box ? c.box[0].replace("kg", "") : "");
+  }
 
   /* ---------- 엑셀 파일(.xlsx) 만들기: 바깥 라이브러리 없이. 모든 칸을 글자로 넣는다(전화번호 앞의 0 이 지워지지 않고, 수식으로 읽히지 않는다) ---------- */
   var CRC = (function () { var t = [], n, c, k; for (n = 0; n < 256; n++) { c = n; for (k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
@@ -417,14 +439,16 @@ window.HanetteOrders = function (app, DATA, API) {
       ]);
     }
 
-    var head = ["곳", "주문번호", "받는 분", "주소", "택배", "박스", "무게", "품목", "확인할 것", ""];
+    var head = ["곳", "주문번호", "받는 분", "주소", "택배", "박스", "무게", "품목", "등급", "금액", "사은품", "확인할 것", ""];
     var table = el("table", {}, [el("thead", {}, [el("tr", {}, head.map(function (h) { return el("th", { text: h }); }))])]);
     var tbody = el("tbody");
     hold.concat(good).forEach(function (o) {
       tbody.appendChild(el("tr", { class: o.p.length ? "hold" : "" }, [
         el("td", { text: CH[o.channel] }), el("td", { text: PREFIX[o.channel] + "-" + o.orderNo }), el("td", { text: o.name }), el("td", { class: "wide", text: o.addr }),
         el("td", { text: o.c.box ? o.c.box[4] : "-" }), el("td", { text: o.c.box ? o.c.box[0] : "-" }), el("td", { text: o.c.kg.toFixed(2) }),
-        el("td", { class: "wide", text: itemText(o) }), el("td", { class: "wide" + (o.p.length ? " bad" : ""), text: o.p.join(", ") }),
+        el("td", { class: "wide", text: itemText(o) }),
+        el("td", { text: o.channel !== "naver" ? "" : o.gradeText || "모름" }), el("td", { text: o.amount == null ? "" : o.amount.toLocaleString("ko-KR") }), el("td", { text: o.channel !== "naver" ? "" : o.gift == null ? "모름" : o.gift || "없음" }),
+        el("td", { class: "wide" + (o.p.length ? " bad" : ""), text: o.p.join(", ") }),
         el("td", {}, [o.channel === "phone" ? el("button", { type: "button", class: "quiet", text: "빼기", "aria-label": o.name + " 주문 빼기", onclick: function () { singles.splice(singles.indexOf(o), 1); render(); } }) : null])
       ]));
     });
@@ -436,6 +460,8 @@ window.HanetteOrders = function (app, DATA, API) {
       Object.keys(parts).forEach(function (p) { counts[p] = (counts[p] || 0) + parts[p] * l.qty; });
     }); });
     var boxCount = {}; good.forEach(function (o) { boxCount[o.c.box[0]] = (boxCount[o.c.box[0]] || 0) + 1; });
+    var giftCount = {}, naverUnknown = 0;
+    good.forEach(function (o) { if (o.channel !== "naver") return; if (o.gift == null) naverUnknown++; else if (o.gift) giftCount[o.gift] = (giftCount[o.gift] || 0) + 1; });
     function pairs(obj) { return Object.keys(obj).map(function (k) { return k + " " + obj[k]; }).join(" · ") || "-"; }
 
     var cjHead = ["받는분성함", "받는분우편번호", "받는분주소(전체, 분할)", "받는분전화번호", "박스타입(국)", "품목코드", "품목명", "박스수량", "기본운임", "운임구분", "배송메세지1", "고객주문번호"];
@@ -461,6 +487,8 @@ window.HanetteOrders = function (app, DATA, API) {
       orders.length ? el("div", { class: "tablewrap" }, [table]) : null,
       good.length ? el("p", { class: "hint", text: "낱개 수량 합계(묶음은 풀어서 셈, 확인 필요 주문은 빠짐): " + pairs(counts) }) : null,
       good.length ? el("p", { class: "hint", text: "박스 수: " + pairs(boxCount) }) : null,
+      good.length ? el("p", { class: "hint", text: "사은품(네이버): " + pairs(giftCount) }) : null,
+      naverUnknown ? el("p", { class: "warn", text: "네이버 주문 " + naverUnknown + "건은 표에 「1년 주문건수」나 「상품별 총 주문금액」 칸이 없어 등급·사은품을 정하지 못했습니다. 네이버에서 내려받은 표를 머리줄까지 통째로 붙여 넣어 주세요." }) : null,
       API && good.length ? saveRow(good, hold) : null,
       API && saveNote ? el("p", { class: saveBad ? "warn" : "hint", role: "status", text: saveNote }) : null
     ]);
@@ -484,6 +512,7 @@ window.HanetteOrders = function (app, DATA, API) {
           API.save(shipDate, good.map(function (o) {
             return { channel: o.channel, order_no: o.orderNo, name: o.name, phone: o.phone || "", zip: o.zip || "", address: o.addr, memo: o.memo || "",
               kg: o.c.kg, box: o.c.box[0], carrier: o.c.box[4] === "CJ" ? "cj" : "post", label: itemText(o),
+              buyer: o.buyer || "", amount: o.amount == null ? null : o.amount, grade: o.grade || "", gift: o.gift || "",
               lines: o.lines.map(function (l) { return { src: l.src || l.label, label: l.label, qty: l.qty }; }) };
           })).then(function (r) {
             busy = false; saveBad = false; past = null;

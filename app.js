@@ -161,14 +161,15 @@
           db.from("products").select("id, name, shelf_days").eq("active", true).order("id").then(ok),
           db.from("item_components").select("item_id, product_id, qty").then(ok),
           db.from("box_rules").select("box").order("max_weight_kg").then(ok),
-          db.from("orders").select("id, box").eq("batch_id", batchId).limit(5000).then(ok)
+          db.from("orders").select("id, box, gift").eq("batch_id", batchId).limit(5000).then(ok)
         ]).then(function (r) {
           return chunks(r[3].map(function (o) { return o.id; }), function (ids) { return db.from("order_lines").select("item_id, qty").in("order_id", ids).limit(10000).then(ok); }).then(function (lines) {
-            var pname = {}, counts = {}, boxCount = {};
+            var pname = {}, counts = {}, boxCount = {}, giftCount = {};
+            r[3].forEach(function (o) { if (o.gift) giftCount[o.gift] = (giftCount[o.gift] || 0) + 1; });
             r[0].forEach(function (p) { pname[p.id] = p.name; });
             lines.forEach(function (l) { r[1].forEach(function (c) { if (c.item_id === l.item_id && pname[c.product_id]) counts[pname[c.product_id]] = (counts[pname[c.product_id]] || 0) + c.qty * l.qty; }); });
             r[3].forEach(function (o) { boxCount[o.box || ""] = (boxCount[o.box || ""] || 0) + 1; });
-            return { products: r[0].map(function (p) { return { name: p.name, shelf_days: p.shelf_days }; }), counts: counts, boxes: r[2].map(function (b) { return b.box; }), boxCount: boxCount, orders: r[3].length };
+            return { products: r[0].map(function (p) { return { name: p.name, shelf_days: p.shelf_days }; }), counts: counts, boxes: r[2].map(function (b) { return b.box; }), boxCount: boxCount, giftCount: giftCount, orders: r[3].length };
           });
         });
       }

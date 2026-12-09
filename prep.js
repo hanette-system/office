@@ -61,8 +61,15 @@ window.HanettePrep = function (app, API) {
       title: cur.ship_date + " (" + dayName(cur.ship_date) + ") 발송 준비표",
       sub: "주문 " + data.orders + "건" + (sortBy === "expiry" ? " · 소비기한 빠른 순" : ""),
       rows: rows, boxes: boxes, boxTotal: boxes.reduce(function (n, b) { return n + b.qty; }, 0),
-      gifts: extra.gifts.filter(function (g) { return g[0]; }), memo: extra.memo.split("\n").filter(function (l) { return l.trim(); })
+      gifts: giftRows().filter(function (g) { return g[0]; }).map(function (g) { return [g[0], g[1] + g[2]]; }), memo: extra.memo.split("\n").filter(function (l) { return l.trim(); })
     };
+  }
+
+  // 사은품 줄: [이름, 서버에서 센 수(네이버 주문은 저장할 때 정해진다), 손으로 더한 수]
+  function giftRows() {
+    var auto = data.giftCount || {}, rows = extra.gifts.map(function (g) { return [g[0], auto[g[0]] || 0, g[1]]; });
+    Object.keys(auto).forEach(function (k) { if (!extra.gifts.some(function (g) { return g[0] === k; })) rows.push([k, auto[k], 0]); });
+    return rows;
   }
 
   /* ---------- 그림 만들기 ---------- */
@@ -185,13 +192,16 @@ window.HanettePrep = function (app, API) {
         el("td", {}, [exp, r.name in extra.exp ? el("button", { type: "button", class: "quiet", text: "되돌리기", title: "자동 계산한 날짜로", onclick: function () { delete extra.exp[r.name]; saveExtra(); render(); } }) : null]),
         el("td", {}, [st, el("span", { text: r.sticker ? " 완" : "" })])]));
     });
-    var gt = el("table", { class: "prep" }, [el("thead", {}, [el("tr", {}, [el("th", { text: "사은품" }), el("th", { text: "수량" })])])]), gb = el("tbody"); gt.appendChild(gb);
-    extra.gifts.forEach(function (gf, i) {
-      var nm = el("input", { type: "text", value: gf[0], "aria-label": "사은품 이름 " + (i + 1), size: "8" });
-      var q = el("input", { type: "number", min: "0", value: String(gf[1]), "aria-label": (gf[0] || "사은품") + " 수량", style: "width:70px" });
-      nm.addEventListener("change", function () { gf[0] = nm.value.trim(); saveExtra(); render(); });
-      q.addEventListener("change", function () { gf[1] = Math.max(0, parseInt(q.value, 10) || 0); saveExtra(); render(); });
-      gb.appendChild(el("tr", {}, [el("td", {}, [nm]), el("td", {}, [q])]));
+    var gt = el("table", { class: "prep" }, [el("thead", {}, [el("tr", {}, ["사은품", "자동", "더하기", "합"].map(function (h) { return el("th", { text: h }); }))])]), gb = el("tbody"); gt.appendChild(gb);
+    giftRows().forEach(function (row) {
+      var mine = extra.gifts.filter(function (g) { return g[0] === row[0]; })[0];
+      var q = el("input", { type: "number", min: "0", value: String(row[2]), "aria-label": row[0] + " 손으로 더할 수", style: "width:64px" });
+      q.addEventListener("change", function () {
+        var v = Math.max(0, parseInt(q.value, 10) || 0);
+        if (mine) mine[1] = v; else extra.gifts.push([row[0], v]);
+        saveExtra(); render();
+      });
+      gb.appendChild(el("tr", { class: row[1] + row[2] > 0 ? "on" : "off" }, [el("td", { text: row[0] }), el("td", { class: "num", text: String(row[1]) }), el("td", {}, [q]), el("td", { class: "num", text: String(row[1] + row[2]) })]));
     });
     var bt = el("table", { class: "prep" }, [el("thead", {}, [el("tr", {}, ["박스", "수량", "묶음변환"].map(function (h) { return el("th", { text: h }); }))])]), bb = el("tbody"); bt.appendChild(bb);
     m.boxes.forEach(function (b) { bb.appendChild(el("tr", { class: b.qty > 0 ? "on" : "off" }, [el("td", { text: b.box }), el("td", { class: "num", text: String(b.qty) }), el("td", { class: "num", text: b.bundle })])); });
@@ -201,7 +211,7 @@ window.HanettePrep = function (app, API) {
     kids.push(el("section", { class: "panel" }, [
       el("h2", { text: m.title }), el("p", { class: "hint", text: m.sub + " · 수량과 박스 수는 서버에 저장된 주문에서 셉니다. 소비기한은 발송일에 제품별 일수를 더한 날짜이고, 칸에서 고칠 수 있습니다." }),
       el("div", { class: "prep-cols" }, [el("div", { class: "scroll" }, [t]),
-        el("div", { class: "prep-side" }, [gt, el("p", { class: "hint", text: "사은품 수는 아직 자동으로 세지 못합니다. 직접 넣어 주세요." }), bt,
+        el("div", { class: "prep-side" }, [gt, el("p", { class: "hint", text: "네이버 주문의 사은품은 자동으로 셉니다. 아이디어스·전화 주문 몫은 「더하기」에 넣어 주세요." }), bt,
           el("div", { class: "field" }, [el("label", { text: "아래에 적을 글" }), memo])])])
     ]));
     kids.forEach(function (k) { app.appendChild(k); });
