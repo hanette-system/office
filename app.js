@@ -78,7 +78,7 @@
       el("a", { class: "door", href: "manual/" }, [
         el("span", { class: "door-no", text: "2" }), el("span", { class: "door-name", text: "업무 매뉴얼" }),
         el("span", { class: "hint", text: "테스크, 제품별 순서, 누가 언제 하는지 놓는 배치판." })])
-    ]), mfaPanel()]);
+    ])]);
   }
   // 제품 자료는 로그인한 구성원만 서버에서 받는다(사이트 파일에 두지 않는다).
   // 꼴: items[{label, kg, parts}] · names{부르는 이름 → 판매 단위} · aliases{naver, idus}{상품명 → 판매 단위} · boxes[[박스, 최대무게, 부피, 크기, 택배사]]
@@ -179,113 +179,16 @@
   }
   window.addEventListener("hashchange", draw);
 
-  /* ---------- 2단계 인증(인증 앱의 6자리 숫자) ---------- */
-  var stage = "";     // "" | "code"(숫자 기다리는 중) | "in"
-  var hasMfa = false; // 이 계정에 2단계 인증이 켜져 있는가
-  function codeInput() {
-    return el("input", { type: "text", id: "code", inputmode: "numeric", autocomplete: "one-time-code", maxlength: "6", pattern: "[0-9]{6}", required: true, placeholder: "6자리 숫자" });
-  }
-  // 숫자를 서버에 보내 확인한다. 맞으면 이 로그인은 「2단계까지 마친 로그인」이 된다.
-  function verifyCode(factorId, code) {
-    return db.auth.mfa.challenge({ factorId: factorId }).then(function (c) {
-      if (c.error) return c;
-      return db.auth.mfa.verify({ factorId: factorId, challengeId: c.data.id, code: code });
-    });
-  }
-  function codeView(session, factorId) {
-    stage = "code";
-    var input = codeInput();
-    var note = el("p", { class: "warn", role: "alert", text: "" });
-    var btn = el("button", { type: "submit", class: "primary", text: "확인" });
-    var probe = el("p", { class: "hint", text: "" });
-    show([el("form", { class: "panel center", onsubmit: function (e) {
-      e.preventDefault(); btn.disabled = true; note.textContent = "";
-      verifyCode(factorId, input.value.trim()).then(function (r) {
-        btn.disabled = false;
-        if (r.error) { note.textContent = "숫자가 맞지 않습니다. 인증 앱에 지금 보이는 숫자를 넣어 주세요."; input.value = ""; input.focus(); return; }
-        hasMfa = true; enter(session);
-      });
-    } }, [
-      el("h2", { text: "2단계 인증" }),
-      el("p", { class: "hint", text: "인증 앱에 보이는 6자리 숫자를 넣어 주세요." }),
-      el("div", { class: "field" }, [el("label", { for: "code", text: "인증 숫자" }), input]),
-      note, el("div", { class: "row" }, [btn]), probe
-    ])]);
-    input.focus();
-    // 잠금 확인(감사 12-07): 숫자를 넣기 전에는 새 인증기를 덧붙일 수 없어야 한다. 덧붙여지면 비밀번호만으로 2단계를 넘을 수 있다는 뜻이다.
-    db.auth.mfa.enroll({ factorType: "totp", friendlyName: "잠금 확인 " + Date.now() }).then(function (r) {
-      if (r.error) { probe.textContent = "잠금 확인: 숫자 없이는 새 인증기를 등록할 수 없습니다(정상)."; return; }
-      db.auth.mfa.unenroll({ factorId: r.data.id });
-      probe.className = "warn"; probe.textContent = "잠금 확인 실패: 숫자 없이 새 인증기가 등록되었습니다. 관리자에게 이 글을 그대로 알려 주세요.";
-    });
-  }
-  // 처음 화면 아래의 설정 칸: 켜져 있으면 알려 주고, 꺼져 있으면 켜는 순서를 보여 준다
-  function mfaPanel() {
-    var box = el("section", { class: "panel", style: "max-width:760px;margin:0 auto;width:100%" });
-    var ownerRole = !!member && member.role === "owner";
-    function off() {
-      box.textContent = "";
-      box.appendChild(el("h2", { text: "2단계 인증" }));
-      box.appendChild(el("p", { class: "hint", text: "꺼져 있습니다. 켜면 로그인할 때 비밀번호에 더해 인증 앱의 숫자를 넣습니다. 비밀번호가 새어 나가도 그것만으로는 들어오지 못합니다."
-        + (ownerRole ? " 관리자 계정은 꼭 켜 주세요." : "") }));
-      var note = el("p", { class: "warn", role: "alert", text: "" });
-      box.appendChild(el("div", { class: "row" }, [el("button", { type: "button", class: "primary", text: "켜기", onclick: function () { start(note); } })]));
-      box.appendChild(note);
-    }
-    function start(note) {
-      // 하다 만 등록이 남아 있으면 지우고 새로 시작한다
-      db.auth.mfa.listFactors().then(function (l) {
-        var stale = l.error ? [] : (l.data.all || []).filter(function (f) { return f.status !== "verified"; });
-        return Promise.all(stale.map(function (f) { return db.auth.mfa.unenroll({ factorId: f.id }); }));
-      }).then(function () {
-        return db.auth.mfa.enroll({ factorType: "totp", friendlyName: "하네뜨 오피스 " + new Date().toISOString().slice(0, 10) });
-      }).then(function (r) {
-        if (r.error) { note.textContent = "시작하지 못했습니다: " + r.error.message; return; }
-        var input = codeInput();
-        var msg = el("p", { class: "warn", role: "alert", text: "" });
-        var btn = el("button", { type: "submit", class: "primary", text: "확인하고 켜기" });
-        box.textContent = "";
-        box.appendChild(el("h2", { text: "2단계 인증 켜기" }));
-        box.appendChild(el("p", { class: "hint", text: "1. 휴대폰의 인증 앱(Google Authenticator, Microsoft Authenticator 등)에서 아래 그림을 찍습니다. 2. 앱에 뜬 6자리 숫자를 넣고 확인을 누릅니다." }));
-        box.appendChild(el("img", { src: r.data.totp.qr_code, alt: "인증 앱으로 찍는 그림", width: "200", height: "200", style: "background:#fff;padding:8px;border-radius:8px;align-self:flex-start" }));
-        box.appendChild(el("p", { class: "hint", text: "그림을 찍을 수 없으면 앱에 이 글자를 직접 넣습니다: " + r.data.totp.secret }));
-        box.appendChild(el("form", { class: "row", onsubmit: function (e) {
-          e.preventDefault(); btn.disabled = true; msg.textContent = "";
-          verifyCode(r.data.id, input.value.trim()).then(function (v) {
-            btn.disabled = false;
-            if (v.error) { msg.textContent = "숫자가 맞지 않습니다. 앱에 지금 보이는 숫자를 넣어 주세요."; input.value = ""; return; }
-            hasMfa = true; on();
-          });
-        } }, [input, btn, el("button", { type: "button", text: "그만두기", onclick: function () { db.auth.mfa.unenroll({ factorId: r.data.id }).then(off); } })]));
-        box.appendChild(msg);
-      });
-    }
-    function on() {
-      box.textContent = "";
-      box.appendChild(el("h2", { text: "2단계 인증" }));
-      box.appendChild(el("p", { class: "hint", text: "켜져 있습니다. 로그인할 때마다 인증 앱의 숫자를 넣습니다. 휴대폰을 바꾸거나 잃어버리면 관리자에게 알려 주세요." }));
-    }
-    if (hasMfa) on(); else off();
-    return box;
-  }
+  var stage = "";     // "" | "in"
 
   function signedIn(session) {
-    if (userId === session.user.id && (member || stage === "code")) return; // 토큰 갱신 때마다 화면을 다시 그리지 않는다
-    userId = session.user.id; member = null; manual = null; orders = null; stage = ""; hasMfa = false;
+    if (userId === session.user.id && member) return; // 토큰 갱신 때마다 화면을 다시 그리지 않는다
+    userId = session.user.id; member = null; manual = null; orders = null; stage = "";
     who.textContent = "";
     who.appendChild(el("span", { class: "hint", text: session.user.email }));
     who.appendChild(el("button", { type: "button", text: "로그아웃", onclick: function () { db.auth.signOut(); } }));
     show([el("section", { class: "panel" }, [el("p", { class: "hint", role: "status", text: "확인하는 중입니다." })])]);
-    // 2단계 인증을 켠 계정인데 아직 숫자를 넣지 않았으면 숫자부터 받는다
-    db.auth.mfa.getAuthenticatorAssuranceLevel().then(function (lv) {
-      if (lv.error || !lv.data) { enter(session); return; }
-      hasMfa = lv.data.nextLevel === "aal2";
-      if (!hasMfa || lv.data.currentLevel === "aal2") { enter(session); return; }
-      db.auth.mfa.listFactors().then(function (l) {
-        var f = l.error ? null : (l.data.totp || [])[0];
-        if (f) codeView(session, f.id); else enter(session);
-      });
-    });
+    enter(session);
   }
   function enter(session) {
     stage = "in";
@@ -295,21 +198,12 @@
     db.from("members").select("name, role").eq("user_id", session.user.id).maybeSingle().then(function (r) {
       if (r.error) { status.textContent = "서버에 닿지 못했습니다: " + r.error.message; return; }
       if (!r.data) {
-        // 2단계를 켜지 않은 계정은 서버가 아무 표도 보여 주지 않는다(구성원인지도 알 수 없다). 여기서 켤 수 있게 한다.
-        if (!hasMfa) {
-          member = { name: "", role: "member" };
-          show([el("section", { class: "panel", style: "max-width:760px;margin:0 auto;width:100%" }, [
-            el("h2", { text: "2단계 인증을 켜야 쓸 수 있습니다" }),
-            el("p", { class: "hint", text: "이 사이트는 2단계 인증을 켠 계정만 쓸 수 있습니다. 아래에서 켠 뒤 로그아웃하고 다시 로그인해 주세요. 켠 뒤에도 이 화면이 보이면 구성원으로 등록되지 않은 것이니 관리자에게 알려 주세요." })
-          ]), mfaPanel()]);
-          member = null; return;
-        }
         status.textContent = "로그인은 되었지만 구성원으로 등록되어 있지 않습니다. 관리자에게 등록을 부탁해 주세요."; return;
       }
       member = r.data; draw();
     });
   }
-  function signedOut() { userId = null; member = null; manual = null; orders = null; stage = ""; hasMfa = false; drawNav(); loginView(); }
+  function signedOut() { userId = null; member = null; manual = null; orders = null; stage = ""; drawNav(); loginView(); }
 
   db.auth.onAuthStateChange(function (event, session) {
     // 콜백 안에서 바로 다른 요청을 보내면 멈출 수 있어 한 박자 늦춘다
