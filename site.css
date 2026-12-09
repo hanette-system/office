@@ -159,3 +159,5 @@ table.prep tr.off td { color: #a3aeaa; }
 table.prep tr.tot td { background: var(--accent-soft); font-weight: 600; }
 table.prep input[type="text"] { padding: 3px 6px; font-weight: inherit; }
 .scroll { overflow-x: auto; max-width: 100%; }
+a.button { display: inline-block; border: 1px solid var(--line); background: var(--surface); border-radius: 6px; padding: 5px 11px; color: var(--ink); text-decoration: none; }
+a.button.primary { background: var(--accent); border-color: var(--accent); color: var(--surface); font-weight: 600; }

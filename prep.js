@@ -220,5 +220,8 @@ window.HanettePrep = function (app, API) {
   window.__prepCanvas = function () { return paint(model()); };
 
   render();
-  API.batches().then(function (b) { batches = b; if (b.length) open(b[0]); else render(); }, function (e) { note = "불러오지 못했습니다: " + fail(e); bad = true; batches = null; render(); });
+  API.batches().then(function (b) { batches = b;
+    // 주문 취합에서 「발송 준비표 보기」로 넘어오면 그 발송일을 연다(?d=날짜). 없으면 가장 최근 발송일.
+    var want = (/[?&]d=(\d{4}-\d{2}-\d{2})/.exec(location.search) || [])[1];
+    if (b.length) open(b.filter(function (x) { return x.ship_date === want; })[0] || b[0]); else render(); }, function (e) { note = "불러오지 못했습니다: " + fail(e); bad = true; batches = null; render(); });
 };

@@ -259,7 +259,7 @@ window.HanetteOrders = function (app, DATA, API) {
   var CARRIER = { cj: "CJ대한통운", post: "우체국택배" };
   // 카톡·전화 주문의 우리 번호: 담은 때(연월일-시분초) + 차례. 날이 달라도, 창을 새로 열어도 겹치지 않는다.
   function stamp() { var d = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString(); return d.slice(2, 10).replace(/-/g, "") + "-" + d.slice(11, 19).replace(/:/g, ""); }
-  var saveNote = "", saveBad = false, trackNote = "", busy = false, past = null, pastOpen = null, pastNote = "";
+  var saveNote = "", saveBad = false, savedDate = "", trackNote = "", busy = false, past = null, pastOpen = null, pastNote = "";
   function fail(e) { return e && e.message ? e.message : String(e); }
   function digits(v) { return String(v || "").replace(/\D/g, ""); }
 
@@ -361,7 +361,7 @@ window.HanetteOrders = function (app, DATA, API) {
     ta.addEventListener("input", function () { raw = ta.value; });
     var left = el("section", { class: "panel" }, [
       el("h2", { text: "1. 붙여넣기" }),
-      el("p", { class: "hint", text: "네이버나 아이디어스에서 내려받은 표는 머리줄까지 함께 복사해 붙여 넣습니다. 어느 곳 표인지는 머리줄을 보고 알아냅니다. 카톡·전화 주문 글은 한 번에 한 건씩 넣습니다. 송장이 나온 뒤에는 CJ·우체국 결과 표도 여기에 붙여 넣습니다." }),
+      el("p", { class: "hint", text: "네이버나 아이디어스에서 내려받은 엑셀 파일은 엑셀에서 열어 전체 선택(Ctrl+A / ⌘A) → 복사 → 아래 칸에 붙여넣기 → 「읽기」 순서로 넣습니다. 머리줄까지 함께 복사합니다. 어느 곳 표인지는 머리줄을 보고 알아냅니다. 카톡·전화 주문 글은 한 번에 한 건씩 넣습니다. 송장이 나온 뒤에는 CJ·우체국 결과 표도 여기에 붙여 넣습니다." }),
       ta,
       el("div", { class: "row" }, [
         el("button", { type: "button", class: "primary", text: "읽기", onclick: function () { raw = ta.value; read(); } }),
@@ -490,7 +490,8 @@ window.HanetteOrders = function (app, DATA, API) {
       good.length ? el("p", { class: "hint", text: "사은품(네이버): " + pairs(giftCount) }) : null,
       naverUnknown ? el("p", { class: "warn", text: "네이버 주문 " + naverUnknown + "건은 표에 「1년 주문건수」나 「상품별 총 주문금액」 칸이 없어 등급·사은품을 정하지 못했습니다. 네이버에서 내려받은 표를 머리줄까지 통째로 붙여 넣어 주세요." }) : null,
       API && good.length ? saveRow(good, hold) : null,
-      API && saveNote ? el("p", { class: saveBad ? "warn" : "hint", role: "status", text: saveNote }) : null
+      API && saveNote ? el("p", { class: saveBad ? "warn" : "hint", role: "status", text: saveNote }) : null,
+      API && savedDate && !saveBad ? el("div", { class: "row" }, [el("a", { class: "button primary", id: "to-prep", href: "../prep/?d=" + savedDate, text: savedDate + " 발송 준비표 보기" })]) : null
     ]);
     var outPanel = good.length ? el("section", { class: "panel" }, [
       el("h2", { text: "4. 택배 양식" }),
@@ -516,6 +517,7 @@ window.HanetteOrders = function (app, DATA, API) {
               lines: o.lines.map(function (l) { return { src: l.src || l.label, label: l.label, qty: l.qty }; }) };
           })).then(function (r) {
             busy = false; saveBad = false; past = null;
+            savedDate = shipDate;
             saveNote = shipDate + " 묶음에 새로 " + r["new"] + "건을 저장했습니다." + (r.dup ? " 이미 저장되어 있던 " + r.dup + "건은 건너뛰었습니다." : "") + (hold.length ? " 확인이 필요한 " + hold.length + "건은 저장하지 않았습니다." : "");
             render();
           }, function (e) { busy = false; saveBad = true; saveNote = "저장하지 못했습니다: " + fail(e); render(); });
