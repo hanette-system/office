@@ -253,12 +253,177 @@ window.HanetteOrders = function (app, DATA, API) {
   }
   function plain(v) { return String(v == null ? "" : v).replace(/[\t\r\n]+/g, " "); }
 
+  /* ---------- 파일 읽기: 엑셀(.xlsx · 비밀번호 걸린 것 포함) · CSV. 바깥 라이브러리 없이, 이 브라우저 안에서만 푼다. 비밀번호는 어디에도 남기지 않는다 ---------- */
+  var subtle = window.crypto && window.crypto.subtle;
+  function cat(parts) { var n = 0, o, p = 0; parts.forEach(function (x) { n += x.length; }); o = new Uint8Array(n); parts.forEach(function (x) { o.set(x, p); p += x.length; }); return o; }
+  function b64(s) { var b = atob(s), o = new Uint8Array(b.length); for (var i = 0; i < b.length; i++) o[i] = b.charCodeAt(i); return o; }
+  function le32(n) { var o = new Uint8Array(4); new DataView(o.buffer).setUint32(0, n, true); return o; }
+  function view(u) { return new DataView(u.buffer, u.byteOffset, u.byteLength); }
+  function fit(b, n, pad) { if (b.length >= n) return b.slice(0, n); var o = new Uint8Array(n).fill(pad); o.set(b); return o; }
+  async function digest(alg, parts) { return new Uint8Array(await subtle.digest(alg, cat(parts))); }
+  // AES-CBC 를 덧붙임(padding) 없이 푼다: 끝에 «덧붙임만 든 블록»을 하나 지어 붙여 넘긴다
+  async function cbc(keyBytes, iv, data) {
+    var key = await subtle.importKey("raw", keyBytes, "AES-CBC", false, ["encrypt", "decrypt"]);
+    var pad = new Uint8Array(await subtle.encrypt({ name: "AES-CBC", iv: data.slice(data.length - 16) }, key, new Uint8Array(0)));
+    return new Uint8Array(await subtle.decrypt({ name: "AES-CBC", iv: iv }, key, cat([data, pad])));
+  }
+  // 비밀번호 걸린 엑셀의 겉 그릇(CFB)에서 이름으로 내용물을 꺼낸다
+  function cfb(u8) {
+    var v = view(u8), ss = 1 << v.getUint16(30, true), mss = 1 << v.getUint16(32, true), END = 0xFFFFFFFE, i, x;
+    var cutoff = v.getUint32(56, true), difat = [], fat = [], entries = {}, root = null;
+    function sec(n) { return u8.subarray((n + 1) * ss, (n + 2) * ss); }
+    for (i = 0; i < 109; i++) { x = v.getUint32(76 + i * 4, true); if (x < END) difat.push(x); }
+    var d = v.getUint32(68, true), guard = 4096;
+    while (d < END && guard--) { var sv = view(sec(d)); for (i = 0; i < ss / 4 - 1; i++) { x = sv.getUint32(i * 4, true); if (x < END) difat.push(x); } d = sv.getUint32(ss - 4, true); }
+    difat.forEach(function (f) { var fv = view(sec(f)); for (var k = 0; k < ss / 4; k++) fat.push(fv.getUint32(k * 4, true)); });
+    function chain(start, size) { var parts = [], s = start, g = fat.length + 1; while (s < END && g--) { parts.push(sec(s)); s = fat[s]; } var o = cat(parts); return size == null ? o : o.subarray(0, size); }
+    var dir = chain(v.getUint32(48, true)), dv = view(dir), names = new TextDecoder("utf-16le");
+    for (var o = 0; o + 128 <= dir.length; o += 128) {
+      var nl = dv.getUint16(o + 64, true); if (nl < 2) continue;
+      var e = { type: dir[o + 66], start: dv.getUint32(o + 116, true), size: dv.getUint32(o + 120, true) };
+      entries[names.decode(dir.subarray(o, o + nl - 2))] = e; if (e.type === 5) root = e;
+    }
+    var mini = root ? chain(root.start, root.size) : new Uint8Array(0), mf = view(chain(v.getUint32(60, true)));
+    return function (name) {
+      var e = entries[name]; if (!e) return null;
+      if (e.size >= cutoff) return chain(e.start, e.size);
+      var parts = [], s = e.start, g = mf.byteLength / 4 + 1; while (s < END && g--) { parts.push(mini.subarray(s * mss, (s + 1) * mss)); s = mf.getUint32(s * 4, true); }
+      return cat(parts).subarray(0, e.size);
+    };
+  }
+  function same(a, b) { if (a.length !== b.length) return false; var d = 0; for (var i = 0; i < a.length; i++) d |= a[i] ^ b[i]; return d === 0; }
+  function wrongPassword() { var e = new Error("비밀번호가 맞지 않습니다."); e.password = true; return e; }
+  function utf16(s) { var o = new Uint8Array(s.length * 2); for (var i = 0; i < s.length; i++) { o[i * 2] = s.charCodeAt(i) & 255; o[i * 2 + 1] = s.charCodeAt(i) >> 8; } return o; }
+  var HASH = { SHA1: "SHA-1", SHA256: "SHA-256", SHA384: "SHA-384", SHA512: "SHA-512" };
+  // 요즘 방식(Agile): 비밀번호 → 여러 번 되풀이한 해시 → 열쇠. 내용은 4096 바이트씩 따로 잠겨 있다
+  async function openAgile(info, pkg, password) {
+    var doc = new DOMParser().parseFromString(new TextDecoder().decode(info.subarray(8)), "application/xml");
+    var kd = doc.getElementsByTagNameNS("*", "keyData")[0], ek = doc.getElementsByTagNameNS("*", "encryptedKey")[0];
+    if (!kd || !ek) throw new Error("이 파일의 잠금 방식을 읽지 못했습니다.");
+    function a(e, n) { return e.getAttribute(n); }
+    var alg = HASH[a(ek, "hashAlgorithm")], kalg = HASH[a(kd, "hashAlgorithm")];
+    if (!alg || !kalg || a(ek, "cipherAlgorithm") !== "AES" || a(kd, "cipherAlgorithm") !== "AES" || a(ek, "cipherChaining") !== "ChainingModeCBC" || a(kd, "cipherChaining") !== "ChainingModeCBC") throw new Error("이 파일의 잠금 방식은 아직 풀지 못합니다. 엑셀에서 열어 복사해 붙여 넣어 주세요.");
+    var salt = b64(a(ek, "saltValue")), spin = +a(ek, "spinCount"), keyLen = +a(ek, "keyBits") / 8, bs = +a(ek, "blockSize");
+    if (!(spin >= 0 && spin <= 10000000)) throw new Error("이 파일의 잠금 방식을 읽지 못했습니다.");
+    var h = await digest(alg, [salt, utf16(password)]), buf = new Uint8Array(4 + h.length), bv = new DataView(buf.buffer);
+    for (var i = 0; i < spin; i++) { bv.setUint32(0, i, true); buf.set(h, 4); h = new Uint8Array(await subtle.digest(alg, buf)); }
+    async function key(block) { return fit(await digest(alg, [h, new Uint8Array(block)]), keyLen, 0x36); }
+    var iv = fit(salt, bs, 0x36);
+    var vin = await cbc(await key([0xfe, 0xa7, 0xd2, 0x76, 0x3b, 0x4b, 0x9e, 0x79]), iv, b64(a(ek, "encryptedVerifierHashInput")));
+    var vhash = await cbc(await key([0xd7, 0xaa, 0x0f, 0x6d, 0x30, 0x61, 0x34, 0x4e]), iv, b64(a(ek, "encryptedVerifierHashValue")));
+    var calc = await digest(alg, [vin.subarray(0, +a(ek, "saltSize"))]);
+    if (!same(calc, vhash.subarray(0, calc.length))) throw wrongPassword();
+    var secret = (await cbc(await key([0x14, 0x6e, 0x0b, 0xe7, 0xab, 0xac, 0xd0, 0xd6]), iv, b64(a(ek, "encryptedKeyValue")))).slice(0, +a(kd, "keyBits") / 8);
+    var ksalt = b64(a(kd, "saltValue")), kbs = +a(kd, "blockSize"), size = view(pkg).getUint32(0, true), out = new Uint8Array(pkg.length - 8);
+    for (var off = 8, seg = 0; off + 16 <= pkg.length; off += 4096, seg++) {
+      var end = Math.min(off + 4096, pkg.length); end -= (end - off) % 16;
+      out.set(await cbc(secret, fit(await digest(kalg, [ksalt, le32(seg)]), kbs, 0x36), pkg.subarray(off, end)), off - 8);
+    }
+    return out.subarray(0, size);
+  }
+  // 옛 방식(Standard): SHA-1 을 5만 번 되풀이 · 블록마다 따로 잠금(ECB). 브라우저에 ECB 가 없어 CBC 로 풀고 앞 블록을 다시 걷어 낸다
+  async function openStandard(info, pkg, password) {
+    var v = view(info), ho = 12, vo = ho + v.getUint32(8, true), algId = v.getUint32(ho + 8, true), keyLen = v.getUint32(ho + 16, true) / 8;
+    if ([0x660e, 0x660f, 0x6610].indexOf(algId) < 0 || [16, 24, 32].indexOf(keyLen) < 0) throw new Error("이 파일의 잠금 방식은 아직 풀지 못합니다. 엑셀에서 열어 복사해 붙여 넣어 주세요.");
+    var salt = info.subarray(vo + 4, vo + 20), h = await digest("SHA-1", [salt, utf16(password)]), buf = new Uint8Array(24), bv = new DataView(buf.buffer);
+    for (var i = 0; i < 50000; i++) { bv.setUint32(0, i, true); buf.set(h, 4); h = new Uint8Array(await subtle.digest("SHA-1", buf)); }
+    h = await digest("SHA-1", [h, le32(0)]);
+    async function x(fill) { var b = new Uint8Array(64).fill(fill); for (var k = 0; k < h.length; k++) b[k] ^= h[k]; return digest("SHA-1", [b]); }
+    var key = cat([await x(0x36), await x(0x5c)]).slice(0, keyLen);
+    async function ecb(data) { var d = await cbc(key, new Uint8Array(16), data); for (var k = 16; k < d.length; k++) d[k] ^= data[k - 16]; return d; }
+    var verifier = await ecb(info.slice(vo + 20, vo + 36)), vhash = await ecb(info.slice(vo + 40, vo + 72));
+    if (!same(await digest("SHA-1", [verifier]), vhash.subarray(0, 20))) throw wrongPassword();
+    var size = view(pkg).getUint32(0, true), body = pkg.slice(8, 8 + Math.floor((pkg.length - 8) / 16) * 16);
+    return (await ecb(body)).subarray(0, size);
+  }
+  // 엑셀 속(zip)에서 필요한 조각만 꺼낸다
+  async function unzip(u8, want) {
+    var v = view(u8), i = u8.length - 22, out = {}, dec = new TextDecoder();
+    while (i >= 0 && v.getUint32(i, true) !== 0x06054b50) i--;
+    if (i < 0) throw new Error("엑셀 파일로 읽지 못했습니다.");
+    var n = v.getUint16(i + 10, true), p = v.getUint32(i + 16, true);
+    for (var k = 0; k < n && p + 46 <= u8.length && v.getUint32(p, true) === 0x02014b50; k++) {
+      var method = v.getUint16(p + 10, true), csize = v.getUint32(p + 20, true), nl = v.getUint16(p + 28, true), off = v.getUint32(p + 42, true);
+      var name = dec.decode(u8.subarray(p + 46, p + 46 + nl)); p += 46 + nl + v.getUint16(p + 30, true) + v.getUint16(p + 32, true);
+      if (!want(name)) continue;
+      var start = off + 30 + v.getUint16(off + 26, true) + v.getUint16(off + 28, true), body = u8.subarray(start, start + csize);
+      if (method === 0) out[name] = body;
+      else if (method === 8) out[name] = new Uint8Array(await new Response(new Blob([body]).stream().pipeThrough(new DecompressionStream("deflate-raw"))).arrayBuffer());
+      else throw new Error("엑셀 파일의 압축 방식을 읽지 못했습니다.");
+    }
+    return out;
+  }
+  // 첫 시트를 줄·칸의 글자로 읽는다
+  async function xlsxRows(u8) {
+    var files = await unzip(u8, function (n) { return /^xl\/(sharedStrings\.xml|workbook\.xml|_rels\/workbook\.xml\.rels|worksheets\/[^\/]+\.xml)$/.test(n); });
+    var dec = new TextDecoder(), P = new DOMParser();
+    function xml(n) { return files[n] ? P.parseFromString(dec.decode(files[n]), "application/xml") : null; }
+    function tags(node, name) { return Array.prototype.slice.call(node.getElementsByTagNameNS("*", name)); }
+    function textOf(node) { return tags(node, "t").filter(function (t) { return t.parentNode.localName !== "rPh"; }).map(function (t) { return t.textContent; }).join(""); }
+    var ss = xml("xl/sharedStrings.xml"), strs = ss ? tags(ss, "si").map(textOf) : [];
+    var sheetName = null, wb = xml("xl/workbook.xml"), rels = xml("xl/_rels/workbook.xml.rels");
+    if (wb && rels) {
+      var first = tags(wb, "sheet")[0], rid = first && (first.getAttribute("r:id") || first.getAttributeNS("http://schemas.openxmlformats.org/officeDocument/2006/relationships", "id"));
+      tags(rels, "Relationship").forEach(function (r) { if (r.getAttribute("Id") === rid) sheetName = r.getAttribute("Target").replace(/^\/?(xl\/)?/, "xl/"); });
+    }
+    if (!sheetName || !files[sheetName]) sheetName = Object.keys(files).filter(function (n) { return /worksheets\//.test(n); }).sort()[0];
+    var sheet = xml(sheetName); if (!sheet) throw new Error("엑셀 파일에서 시트를 찾지 못했습니다.");
+    return tags(sheet, "row").map(function (row) {
+      var out = [], next = 0;
+      tags(row, "c").forEach(function (c) {
+        var ref = /^([A-Z]+)/.exec(c.getAttribute("r") || ""), col = next;
+        if (ref) { col = 0; for (var i = 0; i < ref[1].length; i++) col = col * 26 + ref[1].charCodeAt(i) - 64; col--; }
+        next = col + 1;
+        var t = c.getAttribute("t"), vEl = tags(c, "v")[0], val = vEl ? vEl.textContent : "";
+        if (t === "s") val = strs[+val] || "";
+        else if (t === "inlineStr") val = textOf(c);
+        else if (/^-?\d+(\.\d+)?E[+-]?\d+$/i.test(val) && isFinite(+val)) val = String(+val);   // 2.0E15 꼴로 적힌 긴 숫자
+        while (out.length < col) out.push("");
+        out[col] = val;
+      });
+      return out;
+    });
+  }
+  function rowsToText(rows) {
+    return rows.map(function (r) { return r.map(function (c) { c = String(c == null ? "" : c); return /["\t\r\n]/.test(c) ? '"' + c.replace(/"/g, '""') + '"' : c; }).join("\t"); }).join("\n");
+  }
+  function csvRows(text) {
+    var rows = [], row = [], cell = "", q = false, c;
+    for (var i = 0; i < text.length; i++) {
+      c = text[i];
+      if (q) { if (c === '"') { if (text[i + 1] === '"') { cell += '"'; i++; } else q = false; } else cell += c; }
+      else if (c === '"' && cell === "") q = true;
+      else if (c === ",") { row.push(cell); cell = ""; }
+      else if (c === "\n" || c === "\r") { if (c === "\r" && text[i + 1] === "\n") i++; row.push(cell); cell = ""; rows.push(row); row = []; }
+      else cell += c;
+    }
+    row.push(cell); rows.push(row); return rows;
+  }
+  // 파일 하나 → 붙여넣기 칸에 넣을 글. 비밀번호가 필요하면 { needPassword: true } 를 던진다
+  async function fileToText(file, password) {
+    var u8 = new Uint8Array(await file.arrayBuffer());
+    if (u8[0] === 0x50 && u8[1] === 0x4b) return rowsToText(await xlsxRows(u8));
+    if (u8[0] === 0xd0 && u8[1] === 0xcf && u8[2] === 0x11 && u8[3] === 0xe0) {
+      var get, info = null, pkg = null;
+      try { get = cfb(u8); info = get("EncryptionInfo"); pkg = get("EncryptedPackage"); } catch (e) { info = null; }
+      if (!info || !pkg) throw new Error("옛 엑셀(.xls) 파일은 읽지 못합니다. 엑셀에서 열어 복사해 붙여 넣거나, .xlsx 로 다시 저장해 주세요.");
+      if (password == null) throw { needPassword: true };
+      if (!subtle) throw new Error("이 브라우저에서는 잠긴 파일을 풀 수 없습니다.");
+      var iv = view(info), plain = iv.getUint16(0, true) === 4 && iv.getUint16(2, true) === 4 ? await openAgile(info, pkg, password) : await openStandard(info, pkg, password);
+      return rowsToText(await xlsxRows(plain));
+    }
+    var text; try { text = new TextDecoder("utf-8", { fatal: true }).decode(u8); } catch (e) { text = new TextDecoder("euc-kr").decode(u8); }
+    text = text.replace(/^﻿/, "");
+    return text.indexOf("\t") < 0 && text.indexOf(",") >= 0 ? rowsToText(csvRows(text)) : text;
+  }
+
   /* ---------- 화면 ---------- */
   var raw = "", cur = parse(""), tables = [], singles = [], extraAlias = {}, seq = 0, lastNote = "";
   var trackings = [], idusForms = [], shipDate = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
   var CARRIER = { cj: "CJ대한통운", post: "우체국택배" };
   // 카톡·전화 주문의 우리 번호: 담은 때(연월일-시분초) + 차례. 날이 달라도, 창을 새로 열어도 겹치지 않는다.
   function stamp() { var d = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString(); return d.slice(2, 10).replace(/-/g, "") + "-" + d.slice(11, 19).replace(/:/g, ""); }
+  var fileWait = null, fileNote = "", fileBad = false, fileBusy = false;
   var saveNote = "", saveBad = false, savedDate = "", trackNote = "", busy = false, past = null, pastOpen = null, pastNote = "";
   function fail(e) { return e && e.message ? e.message : String(e); }
   function digits(v) { return String(v || "").replace(/\D/g, ""); }
@@ -338,6 +503,19 @@ window.HanetteOrders = function (app, DATA, API) {
     render();
   }
 
+  // 파일을 읽어 붙여넣기와 같은 길로 넘긴다
+  function openFile(file, password) {
+    if (!file) return;
+    fileBusy = true; fileBad = false; fileNote = password == null ? "파일을 읽는 중입니다." : "잠긴 파일을 푸는 중입니다. 몇 초 걸립니다."; render();
+    fileToText(file, password).then(function (text) {
+      fileBusy = false; fileWait = null; fileNote = "「" + file.name + "」 파일을 읽었습니다."; raw = text; read();
+    }, function (e) {
+      fileBusy = false;
+      if (e && e.needPassword) { fileWait = file; fileNote = "「" + file.name + "」 파일은 비밀번호로 잠겨 있습니다. 내려받을 때 정한 비밀번호를 넣어 주세요."; }
+      else { fileBad = true; if (!(e && e.password)) fileWait = null; fileNote = fail(e); }
+      render();
+    });
+  }
   function field(key, label, need, started) {
     var input = el("input", { type: "text", id: "f-" + key });
     input.value = cur[key] || "";
@@ -359,9 +537,16 @@ window.HanetteOrders = function (app, DATA, API) {
     var ta = el("textarea", { id: "raw", rows: "11", "aria-label": "주문 글 또는 표", placeholder: "여기에 붙여 넣으세요" });
     ta.value = raw;
     ta.addEventListener("input", function () { raw = ta.value; });
-    var left = el("section", { class: "panel" }, [
-      el("h2", { text: "1. 붙여넣기" }),
-      el("p", { class: "hint", text: "네이버나 아이디어스에서 내려받은 엑셀 파일은 엑셀에서 열어 전체 선택(Ctrl+A / ⌘A) → 복사 → 아래 칸에 붙여넣기 → 「읽기」 순서로 넣습니다. 머리줄까지 함께 복사합니다. 어느 곳 표인지는 머리줄을 보고 알아냅니다. 카톡·전화 주문 글은 한 번에 한 건씩 넣습니다. 송장이 나온 뒤에는 CJ·우체국 결과 표도 여기에 붙여 넣습니다." }),
+    var pick = el("input", { type: "file", id: "file", accept: ".xlsx,.xls,.csv,.txt", "aria-label": "주문 파일", disabled: fileBusy });
+    pick.addEventListener("change", function () { openFile(pick.files[0], null); });
+    var pw = el("input", { type: "password", id: "file-pw", autocomplete: "off", placeholder: "파일 비밀번호", "aria-label": "파일 비밀번호" });
+    var left = el("section", { class: "panel", ondragover: function (e) { e.preventDefault(); }, ondrop: function (e) { e.preventDefault(); if (!fileBusy && e.dataTransfer && e.dataTransfer.files[0]) openFile(e.dataTransfer.files[0], null); } }, [
+      el("h2", { text: "1. 파일 올리기 또는 붙여넣기" }),
+      el("p", { class: "hint", text: "네이버나 아이디어스에서 내려받은 엑셀 파일을 고르거나 이 칸에 끌어다 놓습니다. 비밀번호가 걸린 파일은 비밀번호를 물어봅니다. 파일은 이 브라우저 안에서만 풀고, 비밀번호는 어디에도 남기지 않습니다." }),
+      el("div", { class: "row" }, [pick]),
+      fileWait ? el("form", { class: "row", onsubmit: function (e) { e.preventDefault(); if (!fileBusy) openFile(fileWait, pw.value); } }, [pw, el("button", { type: "submit", class: "primary", disabled: fileBusy, text: "열기" })]) : null,
+      fileNote ? el("p", { class: fileBad ? "warn" : "hint", role: "status", text: fileNote }) : null,
+      el("p", { class: "hint", text: "카톡·전화 주문 글이나 복사한 표는 아래 칸에 붙여 넣고 「읽기」를 누릅니다. 송장이 나온 뒤에는 CJ 결과 파일도 여기에 넣습니다." }),
       ta,
       el("div", { class: "row" }, [
         el("button", { type: "button", class: "primary", text: "읽기", onclick: function () { raw = ta.value; read(); } }),
@@ -491,7 +676,7 @@ window.HanetteOrders = function (app, DATA, API) {
       naverUnknown ? el("p", { class: "warn", text: "네이버 주문 " + naverUnknown + "건은 표에 「1년 주문건수」나 「상품별 총 주문금액」 칸이 없어 등급·사은품을 정하지 못했습니다. 네이버에서 내려받은 표를 머리줄까지 통째로 붙여 넣어 주세요." }) : null,
       API && good.length ? saveRow(good, hold) : null,
       API && saveNote ? el("p", { class: saveBad ? "warn" : "hint", role: "status", text: saveNote }) : null,
-      API && savedDate && !saveBad ? el("div", { class: "row" }, [el("a", { class: "button primary", id: "to-prep", href: "../prep/?d=" + savedDate, text: savedDate + " 발송 준비표 보기" })]) : null
+      API && savedDate && !saveBad ? el("div", { class: "row" }, [el("a", { class: "button primary", id: "to-prep", href: "prep/?d=" + savedDate, text: savedDate + " 발송 준비표 보기" })]) : null
     ]);
     var outPanel = good.length ? el("section", { class: "panel" }, [
       el("h2", { text: "4. 택배 양식" }),

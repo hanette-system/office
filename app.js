@@ -53,7 +53,7 @@
   }
 
   var nav = document.getElementById("nav");
-  // 화면은 넷: 처음(버튼 셋) · orders/ (주문 취합) · manual/ (업무 매뉴얼) · prep/ (발송 준비표). 어느 화면인지는 body 의 data-page 가 알려 준다.
+  // 화면은 넷: 처음(버튼 둘) · orders/ (주문 취합) · manual/ (업무 매뉴얼) · orders/prep/ (발송 준비표 · 주문 취합 아래). 어느 화면인지는 body 의 data-page 가 알려 준다.
   var PAGE = document.body.getAttribute("data-page") || "home";
   var HOME = document.body.getAttribute("data-home") || "./";
   var TABS = [["tasks", "테스크 정의"], ["products", "제품별 순서"], ["board", "배치판"]];
@@ -64,6 +64,11 @@
     nav.textContent = ""; nav.hidden = !member || PAGE === "home";
     if (nav.hidden) return;
     nav.appendChild(el("a", { href: HOME, text: "처음으로" }));
+    if (PAGE === "orders" || PAGE === "prep") { // 발송 준비표는 주문 취합 아래에 있다(orders/prep/)
+      nav.appendChild(el("a", { href: PAGE === "orders" ? "./" : "../", text: "주문 취합", "aria-current": PAGE === "orders" ? "page" : null }));
+      nav.appendChild(el("a", { href: PAGE === "orders" ? "prep/" : "./", text: "발송 준비표", "aria-current": PAGE === "prep" ? "page" : null }));
+      return;
+    }
     if (PAGE !== "manual") return;
     var cur = tab();
     TABS.forEach(function (p) {
@@ -74,13 +79,10 @@
     show([el("div", { class: "doors" }, [
       el("a", { class: "door", href: "orders/" }, [
         el("span", { class: "door-no", text: "1" }), el("span", { class: "door-name", text: "주문 취합" }),
-        el("span", { class: "hint", text: "주문을 택배 양식 하나로 모으고, 송장번호를 다시 나눠 줍니다." })]),
+        el("span", { class: "hint", text: "주문을 택배 양식 하나로 모으고, 송장번호를 다시 나눠 줍니다. 발송 준비표도 여기에 있습니다." })]),
       el("a", { class: "door", href: "manual/" }, [
         el("span", { class: "door-no", text: "2" }), el("span", { class: "door-name", text: "업무 매뉴얼" }),
-        el("span", { class: "hint", text: "테스크, 제품별 순서, 누가 언제 하는지 놓는 배치판." })]),
-      el("a", { class: "door", href: "prep/" }, [
-        el("span", { class: "door-no", text: "3" }), el("span", { class: "door-name", text: "발송 준비표" }),
-        el("span", { class: "hint", text: "발송일별 제품 수량, 소비기한, 박스 수. 그림으로 복사해 전달합니다." })])
+        el("span", { class: "hint", text: "테스크, 제품별 순서, 누가 언제 하는지 놓는 배치판." })])
     ])]);
   }
   // 제품 자료는 로그인한 구성원만 서버에서 받는다(사이트 파일에 두지 않는다).
