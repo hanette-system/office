@@ -53,11 +53,11 @@
   }
 
   var nav = document.getElementById("nav");
-  // 화면은 넷: 처음(버튼 둘) · orders/ (주문 취합) · manual/ (업무 매뉴얼) · orders/prep/ (발송 준비표 · 주문 취합 아래). 어느 화면인지는 body 의 data-page 가 알려 준다.
+  // 화면은 넷: 처음(버튼 둘) · orders/ (주문 취합) · manual/ (업무 매뉴얼) (발송 준비표는 주문 취합 안의 탭). 어느 화면인지는 body 의 data-page 가 알려 준다.
   var PAGE = document.body.getAttribute("data-page") || "home";
   var HOME = document.body.getAttribute("data-home") || "./";
   var TABS = [["tasks", "테스크 정의"], ["products", "제품별 순서"], ["board", "배치판"]];
-  var manual = null, orders = null, prep = null, member = null, userId = null;
+  var manual = null, orders = null, member = null, userId = null;
   function tab() { var h = location.hash.slice(1); return TABS.some(function (p) { return p[0] === h; }) ? h : "tasks"; }
 
   function drawNav() {
@@ -115,7 +115,7 @@
     function ok(r) {
       if (r.error) {
         // 서버 함수가 아직 없을 때(관리자가 SQL 을 넣기 전)의 안내
-        if (r.error.code === "PGRST202" || /Could not find the function/i.test(r.error.message || "")) throw new Error("서버에 저장 기능이 아직 준비되지 않았습니다. 관리자가 준비를 마친 뒤에 쓸 수 있습니다.");
+        if (r.error.code === "PGRST202" || /Could not find the function/i.test(r.error.message || "")) throw new Error("서버에 이 기능이 아직 준비되지 않았습니다. 관리자가 준비를 마친 뒤에 쓸 수 있습니다.");
         throw new Error(r.error.message);
       }
       return r.data;
@@ -127,6 +127,22 @@
         return db.from("orders").select("channel, channel_order_no, recipient_name, phone").is("tracking_no", null).order("id").limit(2000).then(ok)
           .then(function (d) { return d.map(function (r) { return { channel: r.channel, order_no: r.channel_order_no, name: r.recipient_name, phone: r.phone || "" }; }); });
       },
+      // 저장한 주문 하나를 고치려고 읽는다(품목 줄까지)
+      one: function (channel, orderNo) {
+        return db.from("orders").select("id, channel, channel_order_no, recipient_name, phone, zip, address, message, order_amount, grade, gift, tracking_no, updated_at")
+          .eq("channel", channel).eq("channel_order_no", orderNo).limit(1).then(ok).then(function (d) {
+            if (!d.length) throw new Error("그 주문을 찾지 못했습니다. 새로 고친 뒤 다시 해 주세요.");
+            var o = d[0];
+            return Promise.all([db.from("order_lines").select("source_product, item_id, qty").eq("order_id", o.id).order("id").then(ok), db.from("items").select("id, label").then(ok)]).then(function (r) {
+              var label = {}; r[1].forEach(function (i) { label[i.id] = i.label; });
+              return { channel: o.channel, orderNo: o.channel_order_no, name: o.recipient_name, phone: o.phone || "", zip: o.zip || "", addr: o.address, memo: o.message || "",
+                amount: o.order_amount, grade: o.grade || "", gift: o.gift, tracking_no: o.tracking_no, seen: o.updated_at || null,
+                lines: r[0].map(function (l) { return { src: l.source_product, label: label[l.item_id] || "", qty: l.qty }; }) };
+            });
+          });
+      },
+      edit: function (channel, orderNo, order, seen) { return db.rpc("edit_order", { p_channel: channel, p_order_no: orderNo, p_order: order, p_seen: seen }).then(ok); },
+      remove: function (channel, orderNo) { return db.rpc("delete_order", { p_channel: channel, p_order_no: orderNo }).then(ok); },
       // 발송일 기간 안의 저장된 주문(저장된 주문 탭 · 건별주문 송장 목록). 서버는 한 번에 1000줄까지만 주므로 나눠 읽는다.
       range: function (from, to) {
         return db.from("batches").select("id, ship_date").gte("ship_date", from).lte("ship_date", to).order("ship_date", { ascending: false }).limit(200).then(ok).then(function (bs) {
@@ -134,14 +150,14 @@
           var dateOf = {}, all = [];
           bs.forEach(function (b) { dateOf[b.id] = b.ship_date; });
           function page(n) {
-            return db.from("orders").select("batch_id, channel, channel_order_no, recipient_name, buyer_name, phone, address, label_text, box, carrier, grade, gift, tracking_no")
+            return db.from("orders").select("batch_id, channel, channel_order_no, recipient_name, buyer_name, phone, zip, address, message, label_text, box, carrier, grade, gift, tracking_no")
               .in("batch_id", bs.map(function (b) { return b.id; })).order("id", { ascending: false }).range(n * 1000, n * 1000 + 999).then(ok).then(function (d) {
                 all = all.concat(d);
                 return d.length === 1000 && n < 9 ? page(n + 1) : all;
               });
           }
           return page(0).then(function (d) {
-            return d.map(function (r) { return { ship_date: dateOf[r.batch_id], channel: r.channel, order_no: r.channel_order_no, name: r.recipient_name, buyer: r.buyer_name || "", phone: r.phone || "", address: r.address || "",
+            return d.map(function (r) { return { ship_date: dateOf[r.batch_id], channel: r.channel, order_no: r.channel_order_no, name: r.recipient_name, buyer: r.buyer_name || "", phone: r.phone || "", zip: r.zip || "", address: r.address || "", memo: r.message || "",
               label: r.label_text, box: r.box, carrier: r.carrier, grade: r.grade || "", gift: r.gift || "", tracking_no: r.tracking_no }; });
           });
         });
@@ -185,7 +201,6 @@
       if (!orders) {
         var box = el("div", { class: "orders" }, [el("p", { class: "hint", role: "status", text: "제품 목록을 불러오는 중입니다." })]);
         orders = el("div", { style: "display:flex;flex-direction:column;gap:16px" }, [
-          el("div", { class: "notice" }, [el("span", { text: "올린 주문은 이 화면 안에서만 계산됩니다. 「저장」을 눌러야 서버에 남고, 누르지 않으면 창을 닫을 때 사라집니다." })]),
           box
         ]);
         loadProductData().then(function (data) {
@@ -196,25 +211,14 @@
               el("p", { class: "hint", text: "제품과 무게, 사이트별 상품명을 서버에 한 번 넣어야 이 화면을 쓸 수 있습니다. 관리자에게 알려 주세요." })]));
             return;
           }
-          window.HanetteOrders(box, data, ordersApi());
+          var api = ordersApi(); api.prep = prepApi();   // 발송 준비표는 주문 취합의 탭이다
+          window.HanetteOrders(box, data, api);
         }, function (e) {
           box.textContent = "";
           box.appendChild(el("p", { class: "warn", role: "alert", text: "제품 목록을 불러오지 못했습니다: " + (e && e.message ? e.message : e) }));
         });
       }
       if (!orders.isConnected) show([orders]);
-      return;
-    }
-    if (PAGE === "prep") {
-      if (!prep) {
-        // 주문 취합의 셋째 탭이다. 탭 줄은 주문 취합 화면(orders.js)과 같은 꼴로 그린다.
-        var inner = el("div", { style: "display:flex;flex-direction:column;gap:16px" });
-        prep = el("div", { class: "tabwrap" }, [
-          el("div", { class: "tabs", role: "navigation", "aria-label": "주문 취합 화면" }, [el("a", { href: "../#pre", text: "전처리" }), el("a", { href: "../#post", text: "후처리" }), el("a", { href: "./", text: "발송 준비표", "aria-current": "page" }), el("a", { href: "../#find", text: "저장된 주문" })]),
-          el("section", { class: "panel tabbody" }, [inner])]);
-        window.HanettePrep(inner, prepApi());
-      }
-      if (!prep.isConnected) show([prep]);
       return;
     }
     if (!manual) { manual = window.HanetteManual(db, { isOwner: member.role === "owner" }); manual.load(); }
@@ -227,7 +231,7 @@
 
   function signedIn(session) {
     if (userId === session.user.id && member) return; // 토큰 갱신 때마다 화면을 다시 그리지 않는다
-    userId = session.user.id; member = null; manual = null; orders = null; prep = null; stage = "";
+    userId = session.user.id; member = null; manual = null; orders = null; stage = "";
     who.textContent = "";
     who.appendChild(el("span", { class: "hint", text: session.user.email }));
     who.appendChild(el("button", { type: "button", text: "로그아웃", onclick: function () { db.auth.signOut(); } }));
@@ -247,7 +251,7 @@
       member = r.data; draw();
     });
   }
-  function signedOut() { userId = null; member = null; manual = null; orders = null; prep = null; stage = ""; drawNav(); loginView(); }
+  function signedOut() { userId = null; member = null; manual = null; orders = null; stage = ""; drawNav(); loginView(); }
 
   db.auth.onAuthStateChange(function (event, session) {
     // 콜백 안에서 바로 다른 요청을 보내면 멈출 수 있어 한 박자 늦춘다

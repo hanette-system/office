@@ -424,7 +424,7 @@ window.HanetteOrders = function (app, DATA, API) {
   // 왼쪽 줄: 주문이 들어오는 곳. 쿠팡·반복주문은 자리만 있다.
   var ROWS = [["all", "전체"], ["naver", "네이버"], ["idus", "아이디어스"], ["coupang", "쿠팡"], ["repeat", "반복주문"], ["phone", "건별주문"]];
   var sel = "all", modal = null, notes = [], queue = [], expect = null, pick = null, pickExpect = null, dupSeen = 0, taken = {};
-  var day = null, dayBusy = false, found = null, findBusy = false, findNote = "", findQ = "", findDay = "", findFrom = today(-14), findTo = today(7);
+  var day = null, dayBusy = false, found = null, findBusy = false, findNote = "", findBad = false, findQ = "", findDay = "", findFrom = today(-14), findTo = today(7);
   var CARRIER = { cj: "CJ대한통운", post: "우체국택배" };
   // 카톡·전화 주문의 우리 번호: 담은 때(연월일-시분초) + 차례. 날이 달라도, 창을 새로 열어도 겹치지 않는다.
   function stamp() { var d = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString(); return d.slice(2, 10).replace(/-/g, "") + "-" + d.slice(11, 19).replace(/:/g, ""); }
@@ -493,7 +493,14 @@ window.HanetteOrders = function (app, DATA, API) {
   }
   function say(text, bad) { notes.push({ text: text, bad: !!bad }); }
   function info(title, text) { modal = { kind: "info", title: title, text: text }; }
-  function tab() { var h = location.hash.slice(1); return h === "post" || (h === "find" && API) ? h : "pre"; }
+  function tab() { var h = location.hash.slice(1); return h === "post" || ((h === "find" || h === "prep") && API) ? h : "pre"; }
+  // 발송 준비표: 이 화면의 셋째 탭. 그리는 일은 prep.js 가 하고, 여기서는 탭 안에 붙였다 떼기만 한다(한 번 만든 것을 그대로 쓴다).
+  var prepBox = null, prepCtl = null, prepWant = null, prepFresh = false;
+  function prepView() {
+    if (!prepBox) { prepBox = el("div", { class: "prepbox" }); prepCtl = window.HanettePrep(prepBox, API.prep); prepCtl.open(prepWant); prepWant = null; prepFresh = true; }
+    return prepBox;
+  }
+  function goPrep(d) { return function (e) { e.preventDefault(); prepWant = d; if (tab() === "prep") { prepCtl.open(d); prepWant = null; } else location.hash = "#prep"; }; }
   function key(o) { return o.channel + "|" + o.orderNo; }
   function pool(ch, list) { return ch === "all" ? list : list.filter(function (o) { return o.channel === ch; }); }
   function fileName(base, ch) { return base + (ch === "all" ? "" : "-" + CH[ch]) + "-" + shipDate + ".xlsx"; }
@@ -546,12 +553,34 @@ window.HanetteOrders = function (app, DATA, API) {
   }
   document.addEventListener("keydown", function (e) { if (e.key === "Escape" && modal) closeModal(); });
 
-  function field(key, label, need, started) {
+  // 칸을 고친 직후 곧바로 단추를 누르면, 칸의 change 가 화면을 다시 그려 그 누름이 사라진다. 누르는 동안에는 다시 그리기를 손 뗀 뒤로 미룬다.
+  var pressing = false, later = false;
+  document.addEventListener("pointerdown", function () { pressing = true; }, true);
+  function released() { pressing = false; if (later) { later = false; setTimeout(render, 0); } }
+  document.addEventListener("pointerup", released, true);
+  document.addEventListener("pointercancel", released, true);
+  function soon() { if (pressing) later = true; else setTimeout(render, 0); }
+  function field(key, label, need, started, obj) {
+    obj = obj || cur;
     var input = el("input", { type: "text", id: "f-" + key });
-    input.value = cur[key] || "";
-    input.addEventListener("input", function () { cur[key] = input.value; });
-    input.addEventListener("change", function () { cur[key] = input.value.trim(); render(); });
-    return el("div", { class: "field" + (need && !cur[key] && started ? " miss" : "") }, [el("label", { for: "f-" + key, text: label }), input]);
+    input.value = obj[key] || "";
+    input.addEventListener("input", function () { obj[key] = input.value; });
+    var box = el("div", { class: "field" + (need && !obj[key] && started ? " miss" : "") }, [el("label", { for: "f-" + key, text: label }), input]);
+    // 칸을 고쳤다고 화면을 다시 그리지 않는다(다음 칸으로 넘어가던 초점이 사라진다). 빈 칸 표시만 그 자리에서 바꾼다.
+    input.addEventListener("change", function () { obj[key] = input.value = input.value.trim(); box.className = "field" + (need && !obj[key] ? " miss" : ""); });
+    return box;
+  }
+  function linesEditor(obj) {
+    var lines = el("div", { class: "lines" });
+    obj.lines.forEach(function (l, idx) {
+      var qty = el("input", { type: "number", min: "1", step: "1", "aria-label": (l.label || "품목") + " 수량" });
+      qty.value = l.qty;
+      qty.addEventListener("change", function () { var v = parseInt(qty.value, 10); l.qty = v > 0 ? v : 1; soon(); });
+      lines.appendChild(el("div", { class: "line" }, [itemSelect(l.label, "품목 " + (idx + 1), function (v) { l.label = v; render(); }, !l.label), qty,
+        el("button", { type: "button", class: "quiet", text: "×", title: "이 품목 빼기", "aria-label": (l.label || "품목") + " 빼기", onclick: function () { obj.lines.splice(idx, 1); render(); } })]));
+    });
+    if (!obj.lines.length) lines.appendChild(el("p", { class: "hint", text: "아직 품목이 없습니다." }));
+    return lines;
   }
   function itemSelect(current, label, onpick, withBlank) {
     var sel = el("select", { "aria-label": label });
@@ -650,14 +679,16 @@ window.HanetteOrders = function (app, DATA, API) {
       ]),
       fileBusy && !modal ? el("p", { class: "hint", role: "status", text: "파일을 읽는 중입니다." }) : null,
       notesView(),
-      API && savedDate ? el("div", { class: "row" }, [el("a", { class: "button primary", id: "to-prep", href: "prep/?d=" + savedDate, text: savedDate + " 발송 준비표 보기" })]) : null,
+      API && savedDate ? el("div", { class: "row" }, [el("a", { class: "button primary", id: "to-prep", href: "#prep", text: savedDate + " 발송 준비표 보기", onclick: goPrep(savedDate) })]) : null,
       el("p", { class: "hint", text: "파일은 이 줄들 위로 끌어다 놓아도 됩니다. 「받기」는 택배사에 올릴 엑셀을 받고, 「저장」은 서버에 남깁니다." }),
       el("div", { class: "row" }, [
         el("button", { type: "button", id: "open-paste", text: "파일 대신 붙여넣기", onclick: function () { modal = { kind: "paste", text: "" }; render(); } }),
         g.orders.length ? el("button", { type: "button", text: "모두 비우기", onclick: function () { tables = []; singles = []; extraAlias = {}; trackings = []; idusForms = []; taken = {}; notes = []; say("모두 비웠습니다."); render(); } }) : null
       ])
     ]);
-    return el("div", { class: "work" }, [side, el("div", { class: "preview" }, prePreview(g))]);
+    return el("div", { class: "find" }, [
+      API ? el("div", { class: "notice" }, [el("span", { text: "올린 주문은 이 화면 안에서만 계산됩니다. 「저장」을 눌러야 서버에 남고, 누르지 않으면 창을 닫을 때 사라집니다." })]) : null,
+      el("div", { class: "work" }, [side, el("div", { class: "preview" }, prePreview(g))])]);
   }
   function prePreview(g) {
     var name = ROWS.filter(function (r) { return r[0] === sel; })[0][1];
@@ -782,9 +813,8 @@ window.HanetteOrders = function (app, DATA, API) {
     function outBtn(id, x, base, ch) { return el("button", { type: "button", id: id, disabled: !x || x.rows.length < 2, text: "내려받기", onclick: function () { download(fileName(base, "all"), x.rows); notes = []; say(CH[ch] + " " + (x.rows.length - 1) + "줄을 받았습니다."); render(); } }); }
     var side = el("div", { class: "side" }, [
       dateInput("ship-date"),
-      el("div", { class: "row" }, [upButton("up-post", "송장입력된 파일 올리기", "post", true), el("span", { class: "hint", text: nt ? "송장번호 " + nt + "개 담김" : "CJ 에서 받은 결과 파일" })]),
       el("div", { class: "chans" }, [
-        chanRow("all", "전체", nt ? "송장 " + nt + "개" : "", [API ? el("button", { type: "button", id: "save-track", disabled: busy || !nt, text: "저장", title: "송장번호를 서버에 남기기", onclick: saveTrackings }) : null]),
+        chanRow("all", "전체", nt ? "송장 " + nt + "개" : "", [upButton("up-post", "송장입력된 파일 올리기", "post", true), API ? el("button", { type: "button", id: "save-track", disabled: busy || !nt, text: "서버에 저장하기", title: "송장번호를 서버에 남기기", onclick: saveTrackings }) : null]),
         chanRow("naver", "네이버", cnt(fn), [outBtn("out-naver", fn, "네이버발송", "naver")]),
         chanRow("idus", "아이디어스", cnt(fi), [outBtn("out-idus", fi, "아이디어스발송", "idus")]),
         chanRow("coupang", "쿠팡", "", [el("span", { class: "hint", text: "준비 중" })], true),
@@ -793,7 +823,7 @@ window.HanetteOrders = function (app, DATA, API) {
       ]),
       fileBusy && !modal ? el("p", { class: "hint", role: "status", text: "파일을 읽는 중입니다." }) : null,
       notesView(),
-      el("p", { class: "hint", text: "순서: ① 발송일 확인 ② CJ 결과 파일 올리기 ③ 곳마다 「내려받기」로 받은 파일을 그 사이트에 올리기 ④ 전체 「저장」으로 송장번호를 서버에 남기기." }),
+      el("p", { class: "hint", text: "순서: ① 발송일 확인 ② 전체 줄의 「송장입력된 파일 올리기」로 CJ 에서 받은 결과 파일 올리기 ③ 곳마다 「내려받기」로 받은 파일을 그 사이트에 올리기 ④ 전체 「서버에 저장하기」로 송장번호를 서버에 남기기." }),
       el("div", { class: "row" }, [el("button", { type: "button", id: "open-paste", text: "파일 대신 붙여넣기", onclick: function () { modal = { kind: "paste", text: "" }; render(); } })])
     ]);
     var kids = [], name = ROWS.filter(function (r) { return r[0] === sel; })[0][1];
@@ -801,7 +831,7 @@ window.HanetteOrders = function (app, DATA, API) {
     if (sel === "coupang" || sel === "repeat") { kids.push(el("h2", { text: name }), el("p", { class: "hint", text: "아직 준비되지 않았습니다. 자리만 만들어 두었습니다." })); }
     else if (sel === "all") {
       kids.push(el("h2", { text: "전체 · 송장번호 맞춤 현황" }));
-      if (!nt) need("CJ 에서 받은, 송장번호가 들어 있는 결과 파일을 왼쪽 「송장입력된 파일 올리기」로 올려 주세요.");
+      if (!nt) need("CJ 에서 받은, 송장번호가 들어 있는 결과 파일을 왼쪽 전체 줄의 「송장입력된 파일 올리기」로 올려 주세요.");
       else {
         var t = el("table", { class: "holds" }, [el("thead", {}, [el("tr", {}, ["곳", "주문", "번호로 맞춤", "이름으로 맞춤", "송장 없음", "못 정함"].map(function (h) { return el("th", { text: h }); }))])]), tb = el("tbody");
         [["네이버", fn], ["아이디어스", fi], ["건별주문", ph]].forEach(function (p) {
@@ -811,14 +841,14 @@ window.HanetteOrders = function (app, DATA, API) {
         t.appendChild(tb);
         kids.push(el("div", { class: "inner" }, [el("div", { class: "tablewrap" }, [t])]),
           el("p", { class: "hint", text: "택배사 결과 파일의 고객주문번호로 주문을 찾습니다. 그 칸이 비어 있으면 받는 분 이름으로 찾되, 같은 이름이 둘 이상이면 넣지 않고 세어만 둡니다." }));
-        if (API) kids.push(el("p", { class: "hint", text: "왼쪽 전체 줄의 「저장」을 누르면, 서버에 저장해 둔 주문 가운데 아직 송장번호가 없는 것에 같은 방법으로 송장번호를 남깁니다." }));
+        if (API) kids.push(el("p", { class: "hint", text: "왼쪽 전체 줄의 「서버에 저장하기」를 누르면, 서버에 저장해 둔 주문 가운데 아직 송장번호가 없는 것에 같은 방법으로 송장번호를 남깁니다." }));
       }
     } else {
       var x = sel === "naver" ? fn : sel === "idus" ? fi : ph;
       kids.push(el("div", { class: "row", style: "justify-content:space-between" }, [el("h2", { text: name + " · 받을 파일 미리보기" }), el("span", { class: "hint", text: fileName(sel === "naver" ? "네이버발송" : sel === "idus" ? "아이디어스발송" : "건별주문송장", "all") })]));
-      if (!nt) need("먼저 CJ 결과 파일을 왼쪽 「송장입력된 파일 올리기」로 올려 주세요.");
-      else if (!x && sel === "naver") need("네이버 주문 파일이 올라와 있지 않습니다. 전처리 때 올린 그 파일을 왼쪽 「송장입력된 파일 올리기」로 함께 올려 주세요. 송장번호를 채운 파일을 여기서 받을 수 있습니다.");
-      else if (!x && sel === "idus") need("아이디어스 발송 양식(id, 주문번호, 운송장 칸이 있는 파일)을 왼쪽 「송장입력된 파일 올리기」로 함께 올려 주세요.");
+      if (!nt) need("먼저 CJ 결과 파일을 왼쪽 전체 줄의 「송장입력된 파일 올리기」로 올려 주세요.");
+      else if (!x && sel === "naver") need("네이버 주문 파일이 올라와 있지 않습니다. 전처리 때 올린 그 파일을 왼쪽 전체 줄의 「송장입력된 파일 올리기」로 함께 올려 주세요. 송장번호를 채운 파일을 여기서 받을 수 있습니다.");
+      else if (!x && sel === "idus") need("아이디어스 발송 양식(id, 주문번호, 운송장 칸이 있는 파일)을 왼쪽 전체 줄의 「송장입력된 파일 올리기」로 함께 올려 주세요.");
       else if (!x) need(dayBusy ? "서버에서 " + shipDate + " 건별주문을 불러오는 중입니다." : "건별주문을 불러오지 못했습니다.");
       else {
         kids.push(statLine(x.st));
@@ -835,8 +865,8 @@ window.HanetteOrders = function (app, DATA, API) {
   var GRADE_TEXT = {}; GRADES.forEach(function (g) { GRADE_TEXT[g[0]] = g[1]; });
   function findView() {
     if (!found && !findBusy) {
-      findBusy = true; findNote = "";
-      API.range(findFrom, findTo).then(function (rows) { findBusy = false; found = rows; render(); }, function (e) { findBusy = false; found = []; findNote = "불러오지 못했습니다: " + fail(e); render(); });
+      findBusy = true;
+      API.range(findFrom, findTo).then(function (rows) { findBusy = false; found = rows; render(); }, function (e) { findBusy = false; found = []; findNote = "불러오지 못했습니다: " + fail(e); findBad = true; render(); });
     }
     function dateBox(id, label, get, set) {
       var d = el("input", { type: "date", id: id, "aria-label": label }); d.value = get();
@@ -858,13 +888,19 @@ window.HanetteOrders = function (app, DATA, API) {
       });
       out.appendChild(el("h2", { id: "find-count", text: (findDay ? findDay + " · " : "") + "주문 " + rows.length + "건" + (word ? " (찾은 것)" : "") }));
       if (!rows.length) { out.appendChild(el("p", { class: "hint", text: found.length ? "맞는 주문이 없습니다." : "이 기간에 저장된 주문이 없습니다." })); return; }
-      var t = el("table", { class: "found" }, [el("thead", {}, [el("tr", {}, ["발송일", "곳", "주문번호", "받는 분", "전화", "품목", "박스", "등급", "사은품", "송장번호", "주소"].map(function (h) { return el("th", { text: h }); }))])]), tb = el("tbody");
+      var t = el("table", { class: "found" }, [el("thead", {}, [el("tr", {}, ["발송일", "곳", "주문번호", "받는 분", "전화", "품목", "박스", "등급", "사은품", "송장번호", "주소", ""].map(function (h) { return el("th", { text: h }); }))])]), tb = el("tbody");
       rows.slice(0, 300).forEach(function (r) {
         tb.appendChild(el("tr", {}, [
           el("td", { text: r.ship_date }), el("td", { text: CH[r.channel] || r.channel }), el("td", { text: r.order_no }), el("td", { text: r.name + (r.buyer && r.buyer !== r.name ? " (주문 " + r.buyer + ")" : "") }), el("td", { text: r.phone || "" }),
           el("td", { class: "wide", text: r.label || "" }), el("td", { text: r.box || "" }), el("td", { text: GRADE_TEXT[r.grade] || "" }), el("td", { text: r.gift || "" }),
           el("td", { class: r.tracking_no ? "" : "bad", text: r.tracking_no ? (r.carrier === "post" ? "우체국 " : "CJ ") + r.tracking_no : "아직 없음" }),
-          el("td", { class: "wide", text: r.address || "" })
+          el("td", { class: "wide", text: r.address || "" }),
+          el("td", {}, [el("button", { type: "button", text: "고치기", "aria-label": r.name + " 주문 고치기", onclick: function () {
+            API.one(r.channel, r.order_no).then(function (o) {
+              o.gradeText = GRADE_TEXT[o.grade] || ""; o.gift = o.gift || (o.amount != null ? "" : null);   // 서버는 「사은품 없음」을 빈 칸으로 둔다
+              findNote = ""; modal = { kind: "edit", o: o }; render();
+            }, function (e) { findNote = "불러오지 못했습니다: " + fail(e); findBad = true; render(); });
+          } })])
         ]));
       });
       t.appendChild(tb);
@@ -881,7 +917,17 @@ window.HanetteOrders = function (app, DATA, API) {
       order.forEach(function (d) {
         var left = by[d].n - by[d].t;
         db.appendChild(el("tr", { class: findDay === d ? "hold" : "" }, [el("td", { text: d }), el("td", { text: by[d].n + "건" }), el("td", { text: by[d].t + "건" }), el("td", { class: left ? "bad" : "", text: left ? left + "건" : "없음" }),
-          el("td", {}, [el("button", { type: "button", text: findDay === d ? "모든 날 보기" : "이 날만 보기", onclick: function () { findDay = findDay === d ? "" : d; render(); } }), el("a", { class: "button", href: "prep/?d=" + d, text: "발송 준비표", style: "margin-left:6px" })])]));
+          el("td", {}, [el("button", { type: "button", text: findDay === d ? "모든 날 보기" : "이 날만 보기", onclick: function () { findDay = findDay === d ? "" : d; render(); } }), el("a", { class: "button", href: "#prep", text: "발송 준비표", style: "margin:0 6px", onclick: goPrep(d) }),
+            el("button", { type: "button", text: "CJ 엑셀 받기", title: "아직 송장번호가 없는 CJ 주문을 접수 엑셀로 받기", onclick: function () {
+              var list = found.filter(function (r) { return r.ship_date === d && r.carrier === "cj" && !r.tracking_no; }).reverse();
+              findBad = !list.length;
+              if (list.length) download("CJ접수-" + d + ".xlsx", [CJ_HEAD].concat(list.map(function (r) {
+                var bx = DATA.boxes.filter(function (b) { return b[0] === r.box; })[0];
+                return [r.name, r.zip, r.address, r.phone, bx ? bx[3] : "", "", r.label, 1, "", "", r.memo, (PREFIX[r.channel] || "") + "-" + r.order_no].map(plain);
+              })));
+              findNote = list.length ? d + " 발송일의 CJ 주문 가운데 아직 송장번호가 없는 " + list.length + "건을 받았습니다." : d + " 발송일에는 송장번호가 없는 CJ 주문이 없습니다.";
+              render();
+            } })])]));
       });
       dt.appendChild(db);
       days = el("div", { class: "inner" }, [el("h2", { text: "발송일별" }), el("div", { class: "tablewrap" }, [dt])]);
@@ -889,9 +935,9 @@ window.HanetteOrders = function (app, DATA, API) {
     paint();
     return el("div", { class: "find" }, [
       el("div", { class: "row" }, [el("label", { for: "find-from", text: "발송일" }), dateBox("find-from", "기간 시작", function () { return findFrom; }, function (v) { findFrom = v; }), el("span", { text: "~" }), dateBox("find-to", "기간 끝", function () { return findTo; }, function (v) { findTo = v; }),
-        q, el("button", { type: "button", id: "find-reload", disabled: findBusy, text: "새로 고침", onclick: function () { found = null; render(); } })]),
-      findNote ? el("p", { class: "warn", role: "status", text: findNote }) : null,
-      el("p", { class: "hint", text: "서버에 저장해 둔 주문을 읽기만 합니다. 어제 주문이 잘 들어갔는지, 송장번호가 무엇인지 여기서 찾습니다." }),
+        q, el("button", { type: "button", id: "find-reload", disabled: findBusy, text: "새로 고침", onclick: function () { found = null; findNote = ""; render(); } })]),
+      findNote ? el("p", { class: findBad ? "warn" : "hint", id: "find-note", role: "status", text: findNote }) : null,
+      el("p", { class: "hint", text: "서버에 저장해 둔 주문입니다. 어제 주문이 잘 들어갔는지, 송장번호가 무엇인지 여기서 찾고, 틀린 곳은 「고치기」로 바로잡습니다. 「CJ 엑셀 받기」는 고친 내용으로 접수 파일을 다시 받습니다." }),
       days, out
     ]);
   }
@@ -930,15 +976,7 @@ window.HanetteOrders = function (app, DATA, API) {
       var c = calc(cur), started = !!(cur.name || cur.phone || cur.addr || cur.lines.length || cur.left.length);
       var tx = el("textarea", { id: "raw", rows: "5", "aria-label": "카톡·전화 주문 글", placeholder: "카톡으로 받은 주문 글을 붙여 넣고 「글 읽기」를 누르면 아래 칸이 채워집니다. 직접 적어도 됩니다." });
       tx.value = curRaw; tx.addEventListener("input", function () { curRaw = tx.value; });
-      var lines = el("div", { class: "lines" });
-      cur.lines.forEach(function (l, idx) {
-        var qty = el("input", { type: "number", min: "1", step: "1", "aria-label": l.label + " 수량" });
-        qty.value = l.qty;
-        qty.addEventListener("change", function () { var v = parseInt(qty.value, 10); l.qty = v > 0 ? v : 1; render(); });
-        lines.appendChild(el("div", { class: "line" }, [itemSelect(l.label, "품목 " + (idx + 1), function (v) { l.label = v; render(); }), qty,
-          el("button", { type: "button", class: "quiet", text: "×", title: "이 품목 빼기", "aria-label": l.label + " 빼기", onclick: function () { cur.lines.splice(idx, 1); render(); } })]));
-      });
-      if (!cur.lines.length) lines.appendChild(el("p", { class: "hint", text: "아직 품목이 없습니다." }));
+      var lines = linesEditor(cur);
       var missing = [];
       if (!cur.name) missing.push("받는 분");
       if (!cur.phone) missing.push("전화");
@@ -958,20 +996,59 @@ window.HanetteOrders = function (app, DATA, API) {
           el("div", { class: "row", style: "margin-top:6px" }, [el("button", { type: "button", text: "남은 글 지우기", onclick: function () { cur.left = []; render(); } })])
         ]) : null,
         c.unknown.length ? el("p", { class: "warn", text: "무게를 모르는 품목이 있어 박스를 정하지 못했습니다: " + c.unknown.join(", ") }) : null,
-        missing.length && started ? el("p", { class: "warn", text: "비어 있는 칸: " + missing.join(", ") }) : null,
+        missing.length ? el("p", { class: "warn", text: "비어 있는 칸: " + missing.join(", ") }) : null,
         el("div", { class: "sum" }, [
           el("span", {}, [el("span", { text: "총무게 " }), el("b", { text: c.kg.toFixed(2) + " kg" })]),
           el("span", {}, [el("span", { text: "박스 " }), el("b", { text: c.box ? c.box[0] : "-" })]),
           el("span", {}, [el("span", { text: "택배 " }), el("b", { text: c.box ? c.box[4] : "-" })])
         ]),
-        el("div", { class: "row" }, [el("button", { type: "button", id: "phone-add", class: "primary", text: "담기", disabled: !ok, onclick: function () {
+        el("div", { class: "row" }, [el("button", { type: "button", id: "phone-add", class: "primary", text: "담기", onclick: function () {
+          var c2 = calc(cur);
+          if (!cur.name || !cur.phone || !cur.addr || !cur.lines.length || c2.unknown.length || cur.left.length) { render(); return; }
           seq++;
           singles.push({ channel: "phone", orderNo: stamp() + "-" + seq, name: cur.name, zip: cur.zip, addr: cur.addr, phone: cur.phone, memo: cur.memo, lines: cur.lines.slice(), left: [] });
           cur = parse(""); curRaw = ""; modal = null; sel = "phone"; notes = []; say("건별주문 1건을 담았습니다."); render();
         } }), close()])];
       wide = true;
     }
-    return el("div", { class: "modal-back", onclick: function (e) { if (e.target === e.currentTarget && m.kind !== "phone" && m.kind !== "paste") closeModal(); } }, [
+    else if (m.kind === "edit") {
+      var o = m.o, ec = calc(o), miss = [];
+      if (!o.name) miss.push("받는 분");
+      if (!o.addr) miss.push("주소");
+      if (!o.lines.length) miss.push("품목");
+      function done(text) { modal = null; found = null; day = null; findNote = text; findBad = false; render(); }
+      function oops(e) { m.busy = false; m.arm = false; m.note = fail(e); render(); }
+      kids = [el("h2", { id: "modal-title", text: "저장된 주문 고치기" }),
+        el("p", { class: "hint", text: CH[o.channel] + " · " + PREFIX[o.channel] + "-" + o.orderNo + " · 금액·등급·사은품·송장번호는 바뀌지 않습니다." }),
+        o.tracking_no ? el("p", { class: "warn", text: "이미 송장번호가 붙은 주문입니다. 여기서 고쳐도 택배사에 접수된 내용은 바뀌지 않습니다." })
+          : el("p", { class: "hint", text: "택배사에 접수 파일을 이미 올렸다면, 고친 뒤 「CJ 엑셀 받기」로 다시 받아 택배사 쪽도 바로잡아 주세요." }),
+        field("name", "받는 분", true, true, o), field("phone", "전화", false, true, o), field("zip", "우편번호", false, true, o), field("addr", "주소", true, true, o), field("memo", "배송 메모", false, true, o),
+        el("h2", { text: "품목" }), linesEditor(o),
+        el("div", { class: "row" }, [el("button", { type: "button", text: "품목 추가", onclick: function () { o.lines.push({ label: DATA.items[0].label, qty: 1 }); render(); } })]),
+        ec.unknown.length ? el("p", { class: "warn", text: "제품을 고르지 않았거나 무게를 모르는 품목이 있습니다: " + ec.unknown.join(", ") }) : null,
+        miss.length ? el("p", { class: "warn", text: "비어 있는 칸: " + miss.join(", ") }) : null,
+        el("div", { class: "sum" }, [
+          el("span", {}, [el("span", { text: "총무게 " }), el("b", { text: ec.kg.toFixed(2) + " kg" })]),
+          el("span", {}, [el("span", { text: "박스 " }), el("b", { text: ec.box ? ec.box[0] : "-" })])
+        ]),
+        m.note ? el("p", { class: "warn", role: "status", text: m.note }) : null,
+        el("div", { class: "row" }, [
+          el("button", { type: "button", id: "edit-save", class: "primary", disabled: !!m.busy, text: "고친 내용 저장", onclick: function () {
+            ec = calc(o);
+            if (!o.name || !o.addr || !o.lines.length || !ec.box) { render(); return; }
+            m.busy = true; m.note = ""; render();
+            API.edit(o.channel, o.orderNo, { name: o.name, phone: o.phone || "", zip: o.zip || "", address: o.addr, memo: o.memo || "", kg: ec.kg, box: ec.box[0], carrier: ec.box[4] === "CJ" ? "cj" : "post", label: itemText(o, ec),
+              lines: o.lines.map(function (l) { return { src: l.src || l.label, label: l.label, qty: l.qty }; }) }, o.seen).then(function () { done("주문 1건을 고쳤습니다."); }, oops);
+          } }),
+          el("button", { type: "button", id: "edit-del", class: m.arm ? "armed" : "", disabled: !!m.busy, text: m.arm ? "정말 지우기" : "이 주문 지우기", onclick: function () {
+            if (!m.arm) { m.arm = true; render(); return; }
+            m.busy = true; m.note = ""; render();
+            API.remove(o.channel, o.orderNo).then(function () { done("주문 1건을 지웠습니다."); }, oops);
+          } }),
+          close()])];
+      wide = true;
+    }
+    return el("div", { class: "modal-back", onclick: function (e) { if (e.target === e.currentTarget && (m.kind === "info" || m.kind === "dupdl")) closeModal(); } }, [
       el("div", { class: "modal" + (wide ? " wide" : ""), role: "dialog", "aria-modal": "true", "aria-labelledby": "modal-title" }, kids)]);
   }
 
@@ -981,17 +1058,21 @@ window.HanetteOrders = function (app, DATA, API) {
     function a(href, text, on) { return el("a", { href: href, text: text, "aria-current": on ? "page" : null }); }
     pick = el("input", { type: "file", id: "file", multiple: true, hidden: true, accept: ".xlsx,.xls,.csv,.txt", "aria-label": "올릴 파일" });
     pick.addEventListener("change", function () { pickFiles(pick.files, pickExpect); });
-    var body = t === "post" ? postView() : t === "find" ? findView() : preView();
+    var body = t === "post" ? postView() : t === "find" ? findView() : t === "prep" ? prepView() : preView();
     app.appendChild(el("div", { class: "tabwrap" }, [
-      el("div", { class: "tabs", role: "navigation", "aria-label": "주문 취합 화면" }, [a("#pre", "전처리", t === "pre"), a("#post", "후처리", t === "post"), API ? a("prep/", "발송 준비표") : null, API ? a("#find", "저장된 주문", t === "find") : null]),
-      el("section", { class: "panel tabbody", ondragover: function (e) { if (t !== "find") e.preventDefault(); }, ondrop: function (e) { if (t === "find") return; e.preventDefault(); if (e.dataTransfer) pickFiles(e.dataTransfer.files, t === "post" ? "post" : "all"); } }, [body, pick])
+      el("div", { class: "tabs", role: "navigation", "aria-label": "주문 취합 화면" }, [a("#pre", "전처리", t === "pre"), a("#post", "후처리", t === "post"), API ? a("#prep", "발송 준비표", t === "prep") : null, API ? a("#find", "저장된 주문", t === "find") : null]),
+      el("section", { class: "panel tabbody", ondragover: function (e) { if (t === "pre" || t === "post") e.preventDefault(); }, ondrop: function (e) { if (t !== "pre" && t !== "post") return; e.preventDefault(); if (e.dataTransfer) pickFiles(e.dataTransfer.files, t === "post" ? "post" : "all"); } }, [body, pick])
     ]));
     if (modal) app.appendChild(modalView());
     var f = keepFocus && document.getElementById(keepFocus);
     if (f && (!modal || f.closest(".modal"))) f.focus();
     else if (modal) { f = app.querySelector(".modal input:not([disabled]), .modal textarea, .modal button.primary"); if (f) f.focus(); }
   }
-  window.addEventListener("hashchange", function () { notes = []; render(); });
+  window.addEventListener("hashchange", function () {
+    notes = []; render();
+    if (tab() === "prep" && prepCtl && (prepWant || !prepFresh)) prepCtl.open(prepWant);   // 탭에 들어올 때마다 서버에서 새로 읽는다
+    prepWant = null; prepFresh = false;
+  });
   window.__parse = parse; window.__calc = calc;
   window.__state = function () { return allOrders().map(function (o) { return { ch: o.channel, no: o.orderNo, name: o.name, lines: o.lines, p: problems(o), c: calc(o) }; }); };
   render();

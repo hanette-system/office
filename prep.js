@@ -1,4 +1,4 @@
-// 하네뜨 오피스 · 발송 준비표
+// 하네뜨 오피스 · 발송 준비표 (주문 취합 화면의 셋째 탭. 따로 된 페이지가 아니다 · orders.js 가 탭 안에 붙인다)
 // 서버에 저장된 한 발송일의 주문을 제품 낱개 수량·소비기한·박스 수로 모아 보여 주고, 그림으로 복사한다.
 // 제품 이름·일수는 서버에서 받는다(이 파일에 두지 않는다). 고객 정보는 읽지 않는다.
 window.HanettePrep = function (app, API) {
@@ -27,13 +27,20 @@ window.HanettePrep = function (app, API) {
   function keep(key, v) { try { localStorage.setItem(key, JSON.stringify(v)); } catch (e) { /* 저장 못 해도 화면은 그대로 쓴다 */ } }
 
   var batches = null, cur = null, data = null, note = "", bad = false, busy = false;
-  var sortBy = location.hash === "#expiry" ? "expiry" : "product", hideZero = false;
+  var sortBy = "product", hideZero = false;
   var sticker = recall("hanette-prep-sticker", {}), extra = null;
 
   function loadExtra() {
     extra = recall("hanette-prep-" + cur.ship_date, {});
     extra.exp = extra.exp || {}; extra.gifts = extra.gifts || [["[작은]", 0], ["[마음]", 0]];
     if (typeof extra.memo !== "string") extra.memo = MEMO;
+  }
+  // 잠깐 떴다 사라지는 안내(화면 아래). 캡처 결과처럼 그때만 알면 되는 것에 쓴다.
+  var toastTimer = null;
+  function toast(text, isBad) {
+    var old = document.getElementById("toast"); if (old) old.remove();
+    document.body.appendChild(el("div", { id: "toast", class: "toast" + (isBad ? " bad" : ""), role: "status", text: text }));
+    clearTimeout(toastTimer); toastTimer = setTimeout(function () { var t = document.getElementById("toast"); if (t) t.remove(); }, isBad ? 8000 : 4500);
   }
   function saveExtra() { keep("hanette-prep-" + cur.ship_date, extra); }
 
@@ -48,7 +55,8 @@ window.HanettePrep = function (app, API) {
     if (sortBy === "expiry") {
       var isDate = function (v) { return /^\d{4}-\d{2}-\d{2}$/.test(v); };
       rows = rows.map(function (r, i) { return [r, i]; }).sort(function (a, b) {
-        var x = isDate(a[0].exp) ? a[0].exp : "9999", y = isDate(b[0].exp) ? b[0].exp : "9999";
+        // 「완」(날짜가 이미 찍힌 제품)은 스탬프를 맞출 때 볼 필요가 없으니 맨 아래로
+        var x = a[0].sticker ? "9999-99" : isDate(a[0].exp) ? a[0].exp : "9999", y = b[0].sticker ? "9999-99" : isDate(b[0].exp) ? b[0].exp : "9999";
         return x < y ? -1 : x > y ? 1 : a[1] - b[1];
       }).map(function (p) { return p[0]; });
     }
@@ -56,12 +64,18 @@ window.HanettePrep = function (app, API) {
       var n = data.boxCount[b] || 0;
       return { box: b, qty: n, bundle: BUNDLE[b] ? (Math.round(n / BUNDLE[b] * 10) / 10).toFixed(1) : "" };
     });
+    // 스탬프로 찍을 날짜: 오늘 나가는 제품 가운데 「완」이 아닌 것을 소비기한별로 묶는다
+    var byDate = {}, done = [];
+    rows.forEach(function (r) { if (r.qty <= 0) return; if (r.sticker) { done.push(r.name); return; } var k = r.exp || "날짜 없음"; (byDate[k] = byDate[k] || []).push(r.name); });
+    var stamps = Object.keys(byDate).sort().map(function (k) { return [k, byDate[k]]; });
+    var foot = stamps.map(function (p) { return "스탬프 " + p[0] + (/^\d{4}-\d{2}-\d{2}$/.test(p[0]) ? " (" + dayName(p[0]) + ")" : "") + " : " + p[1].join(", "); });
+    if (done.length) foot.push("완(날짜 이미 찍힘, 스탬프에서 뺌) : " + done.join(", "));
     Object.keys(data.boxCount).forEach(function (b) { if (data.boxes.indexOf(b) < 0) boxes.push({ box: b || "(박스 없음)", qty: data.boxCount[b], bundle: "" }); });
     return {
       title: cur.ship_date + " (" + dayName(cur.ship_date) + ") 발송 준비표",
       sub: "주문 " + data.orders + "건" + (sortBy === "expiry" ? " · 소비기한 빠른 순" : ""),
       rows: rows, boxes: boxes, boxTotal: boxes.reduce(function (n, b) { return n + b.qty; }, 0),
-      gifts: giftRows().filter(function (g) { return g[0]; }).map(function (g) { return [g[0], g[1] + g[2]]; }), memo: extra.memo.split("\n").filter(function (l) { return l.trim(); })
+      gifts: giftRows().filter(function (g) { return g[0]; }).map(function (g) { return [g[0], g[1] + g[2]]; }), stamps: stamps, done: done, foot: foot, memo: extra.memo.split("\n").filter(function (l) { return l.trim(); })
     };
   }
 
@@ -78,7 +92,7 @@ window.HanettePrep = function (app, API) {
     var leftW = W1.reduce(function (a, b) { return a + b; }, 0), rightW = W2.reduce(function (a, b) { return a + b; }, 0);
     var top = PAD + 64, leftH = HH + m.rows.length * RH;
     var rightH = (m.gifts.length ? HH + m.gifts.length * RH + 20 : 0) + HH + (m.boxes.length + 1) * RH;
-    var memoH = m.memo.length ? 16 + m.memo.length * 22 : 0;
+    var feet = m.foot.concat(m.memo), memoH = feet.length ? 16 + feet.length * 22 : 0;
     var W = PAD * 2 + leftW + GAP + rightW, H = top + Math.max(leftH, rightH) + memoH + PAD;
     var c = document.createElement("canvas"); c.width = W * S; c.height = H * S;
     var g = c.getContext("2d"); g.scale(S, S);
@@ -105,7 +119,7 @@ window.HanettePrep = function (app, API) {
     g.fillStyle = "#ffffff"; g.fillRect(0, 0, W, H);
     font(22, true); text(m.title, PAD - 10, PAD + 16, W, "left");
     font(13, false); text(m.sub, PAD - 10, PAD + 44, W, "left", "#5d6b67");
-    grid(PAD, top, W1, ["제품", "수량", "소비기한", "스티커"], m.rows.map(function (r) {
+    grid(PAD, top, W1, ["제품", "수량", "소비기한", "완"], m.rows.map(function (r) {
       var on = r.qty > 0, ink = on ? "#1b2926" : "#a3aeaa";
       return { fill: on ? "#fff6d8" : "#ffffff", cells: [
         { t: r.name, bold: on, align: "left", color: ink }, { t: r.qty, bold: on, size: 17, align: "right", color: ink },
@@ -120,23 +134,23 @@ window.HanettePrep = function (app, API) {
       return { cells: [{ t: b.box, bold: on, color: ink }, { t: b.qty, bold: on, size: 17, align: "right", color: ink }, { t: b.bundle, color: ink }] };
     }).concat([{ fill: "#dcebe6", cells: [{ t: "총수량", bold: true }, { t: m.boxTotal, bold: true, size: 17, align: "right" }, { t: "" }] }]));
     font(13, false);
-    m.memo.forEach(function (l, i) { text(l, PAD - 10, top + Math.max(leftH, rightH) + 28 + i * 22, W, "left", "#5d6b67"); });
+    feet.forEach(function (l, i) { font(13, i < m.foot.length); text(l, PAD - 10, top + Math.max(leftH, rightH) + 28 + i * 22, W, "left", i < m.foot.length ? "#1b2926" : "#5d6b67"); });
     return c;
   }
   function capture(mode) {
     var m = model(), run = function () {
       var c = paint(m);
       c.toBlob(function (blob) {
-        if (!blob) { note = "그림을 만들지 못했습니다."; bad = true; render(); return; }
+        if (!blob) { toast("그림을 만들지 못했습니다.", true); return; }
         function save() {
           var url = URL.createObjectURL(blob), a = el("a", { href: url, download: "발송준비표-" + cur.ship_date + ".png" });
           document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(url); }, 10000);
         }
-        if (mode === "file") { save(); note = "그림 파일로 내려받았습니다."; bad = false; render(); return; }
-        if (!navigator.clipboard || !window.ClipboardItem) { save(); note = "이 브라우저는 그림 복사를 지원하지 않아 파일로 내려받았습니다."; bad = false; render(); return; }
+        if (mode === "file") { save(); toast("그림 파일로 내려받았습니다.", false); return; }
+        if (!navigator.clipboard || !window.ClipboardItem) { save(); toast("이 브라우저는 그림 복사를 지원하지 않아 파일로 내려받았습니다.", false); return; }
         navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]).then(function () {
-          note = "그림을 복사했습니다. 카톡이나 메신저 창에 붙여 넣으세요(Ctrl+V / ⌘V)."; bad = false; render();
-        }, function (e) { save(); note = "복사하지 못해 파일로 내려받았습니다: " + fail(e); bad = true; render(); });
+          toast("그림을 복사했습니다. 카톡이나 메신저 창에 붙여 넣으세요(Ctrl+V / ⌘V).", false);
+        }, function (e) { save(); toast("복사하지 못해 파일로 내려받았습니다: " + fail(e), true); });
       }, "image/png");
     };
     // 글꼴이 다 실린 뒤에 그린다
@@ -153,7 +167,7 @@ window.HanettePrep = function (app, API) {
     if (!batches) { app.appendChild(el("section", { class: "panel" }, [el("p", { class: bad ? "warn" : "hint", role: "status", text: note || "불러오는 중입니다." })])); return; }
     if (!batches.length) {
       app.appendChild(el("section", { class: "panel" }, [el("h2", { text: "서버에 저장된 주문이 아직 없습니다" }),
-        el("p", { class: "hint", text: "「주문 취합」에서 주문을 읽고 「서버에 저장」을 누르면, 그 발송일의 준비표가 여기에 나옵니다." })]));
+        el("p", { class: "hint", text: "「전처리」 탭에서 주문을 올리고 「저장」을 누르면, 그 발송일의 준비표가 여기에 나옵니다." })]));
       return;
     }
     var pick = el("select", { id: "prep-date", "aria-label": "발송일" });
@@ -161,7 +175,7 @@ window.HanettePrep = function (app, API) {
     pick.addEventListener("change", function () { open(batches.filter(function (b) { return String(b.id) === pick.value; })[0]); });
     function sortBtn(key, label) {
       return el("button", { type: "button", class: sortBy === key ? "primary" : "", "aria-pressed": sortBy === key ? "true" : "false", text: label,
-        onclick: function () { sortBy = key; try { history.replaceState(null, "", key === "expiry" ? "#expiry" : location.pathname); } catch (e) { /* 주소만 못 바꾼다 */ } render(); } });
+        onclick: function () { sortBy = key; render(); } });
     }
     var zero = el("input", { type: "checkbox", id: "prep-zero" }); zero.checked = hideZero;
     zero.addEventListener("change", function () { hideZero = zero.checked; render(); });
@@ -177,7 +191,7 @@ window.HanettePrep = function (app, API) {
     ])];
     if (!data) { if (busy) kids.push(el("section", { class: "panel" }, [el("p", { class: "hint", role: "status", text: "불러오는 중입니다." })])); kids.forEach(function (k) { app.appendChild(k); }); return; }
     var m = model();
-    var t = el("table", { class: "prep" }, [el("thead", {}, [el("tr", {}, ["제품", "수량", "소비기한", "스티커"].map(function (h) { return el("th", { text: h }); }))])]);
+    var t = el("table", { class: "prep" }, [el("thead", {}, [el("tr", {}, ["제품", "수량", "소비기한", "완"].map(function (h) { return el("th", { text: h, title: h === "완" ? "소비기한이 이미 찍혀 준비된 제품" : null }); }))])]);
     var tb = el("tbody"); t.appendChild(tb);
     m.rows.forEach(function (r) {
       var exp = el("input", { type: "text", value: r.exp, "aria-label": r.name + " 소비기한", placeholder: r.auto || "-", size: "11" });
@@ -186,7 +200,7 @@ window.HanettePrep = function (app, API) {
         if (v === r.auto) delete extra.exp[r.name]; else extra.exp[r.name] = v;
         saveExtra(); render();
       });
-      var st = el("input", { type: "checkbox", "aria-label": r.name + " 스티커 완료" }); st.checked = r.sticker;
+      var st = el("input", { type: "checkbox", "aria-label": r.name + " 완(소비기한이 이미 찍힌 제품)" }); st.checked = r.sticker;
       st.addEventListener("change", function () { if (st.checked) sticker[r.name] = 1; else delete sticker[r.name]; keep("hanette-prep-sticker", sticker); render(); });
       tb.appendChild(el("tr", { class: r.qty > 0 ? "on" : "off" }, [el("td", { text: r.name }), el("td", { class: "num", text: String(r.qty) }),
         el("td", {}, [exp, r.name in extra.exp ? el("button", { type: "button", class: "quiet", text: "되돌리기", title: "자동 계산한 날짜로", onclick: function () { delete extra.exp[r.name]; saveExtra(); render(); } }) : null]),
@@ -208,10 +222,14 @@ window.HanettePrep = function (app, API) {
     bb.appendChild(el("tr", { class: "tot" }, [el("td", { text: "총수량" }), el("td", { class: "num", text: String(m.boxTotal) }), el("td")]));
     var memo = el("textarea", { rows: "3", "aria-label": "아래에 적을 글" }); memo.value = extra.memo;
     memo.addEventListener("change", function () { extra.memo = memo.value; saveExtra(); });
+    var stampBox = el("div", { class: "inner", id: "prep-stamp" }, [el("h2", { text: "스탬프로 찍을 날짜" })].concat(
+      m.stamps.length ? m.stamps.map(function (p) { return el("p", {}, [el("b", { text: p[0] + (/^\d{4}-\d{2}-\d{2}$/.test(p[0]) ? " (" + dayName(p[0]) + ")" : "") }), el("span", { text: " : " + p[1].join(", ") })]); }) : [el("p", { class: "hint", text: "오늘 날짜를 찍을 제품이 없습니다." })],
+      [m.done.length ? el("p", { class: "hint", text: "완(날짜 이미 찍힘, 스탬프에서 뺌) : " + m.done.join(", ") }) : null,
+       el("p", { class: "hint", text: "「완」은 소비기한이 이미 찍혀 준비된 제품입니다. 한 번 체크해 두면 날이 바뀌어도 그대로 남습니다. 체크한 제품은 위 날짜 묶음에서 빠집니다." })]));
     kids.push(el("section", { class: "panel" }, [
       el("h2", { text: m.title }), el("p", { class: "hint", text: m.sub + " · 수량과 박스 수는 서버에 저장된 주문에서 셉니다. 소비기한은 발송일에 제품별 일수를 더한 날짜이고, 칸에서 고칠 수 있습니다." }),
       el("div", { class: "prep-cols" }, [el("div", { class: "scroll" }, [t]),
-        el("div", { class: "prep-side" }, [gt, el("p", { class: "hint", text: "네이버 주문의 사은품은 자동으로 셉니다. 아이디어스·전화 주문 몫은 「더하기」에 넣어 주세요." }), bt,
+        el("div", { class: "prep-side" }, [stampBox, gt, el("p", { class: "hint", text: "네이버 주문의 사은품은 자동으로 셉니다. 아이디어스·전화 주문 몫은 「더하기」에 넣어 주세요." }), bt,
           el("div", { class: "field" }, [el("label", { text: "아래에 적을 글" }), memo])])])
     ]));
     kids.forEach(function (k) { app.appendChild(k); });
@@ -219,9 +237,14 @@ window.HanettePrep = function (app, API) {
   window.__prep = function () { return data ? model() : null; };
   window.__prepCanvas = function () { return paint(model()); };
 
-  render();
-  API.batches().then(function (b) { batches = b;
-    // 주문 취합에서 「발송 준비표 보기」로 넘어오면 그 발송일을 연다(?d=날짜). 없으면 가장 최근 발송일.
-    var want = (/[?&]d=(\d{4}-\d{2}-\d{2})/.exec(location.search) || [])[1];
-    if (b.length) open(b.filter(function (x) { return x.ship_date === want; })[0] || b[0]); else render(); }, function (e) { note = "불러오지 못했습니다: " + fail(e); bad = true; batches = null; render(); });
+  // 주문 취합의 「발송 준비표」 탭이 열릴 때마다 부른다. want = 열 발송일(없으면 보던 날, 그것도 없으면 가장 최근 발송일).
+  function start(want) {
+    want = want || (cur && cur.ship_date);
+    if (!batches) render();
+    API.batches().then(function (b) {
+      batches = b;
+      if (b.length) open(b.filter(function (x) { return x.ship_date === want; })[0] || b[0]); else render();
+    }, function (e) { note = "불러오지 못했습니다: " + fail(e); bad = true; batches = null; render(); });
+  }
+  return { open: start };
 };
