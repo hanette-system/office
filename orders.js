@@ -446,7 +446,7 @@ window.HanetteOrders = function (app, DATA, API) {
     var byKey = trackings.filter(function (t) { return t.key && t.key === key; });
     if (byKey.length === 1) return { t: byKey[0], how: "번호" };
     if (byKey.length > 1) return { t: null, how: "같은 주문번호에 송장 여러 개" };
-    var cand = trackings.filter(function (t) { return !/^[NIP]-/.test(t.key) && t.name && t.name === name && (!t.phone || !phone || t.phone === digits(phone)); });
+    var cand = trackings.filter(function (t) { return !/^[NIP]-/.test(t.key) && t.name && t.name === name && (t.phone.length < 10 || digits(phone).length < 10 || t.phone === digits(phone)); });   // 전화가 가려져 있거나(별표) 없으면 이름만 본다
     if (!cand.length) return { t: null, how: "송장 없음" };
     if (cand.length > 1 || nameCount > 1) return { t: null, how: "이름이 겹쳐 정하지 못함" };
     return { t: cand[0], how: "이름" };
@@ -759,6 +759,7 @@ window.HanetteOrders = function (app, DATA, API) {
       dateIn.addEventListener("change", function () { shipDate = dateIn.value.trim(); render(); });
       var kids = [
         el("h2", { text: "5. 후처리: 송장번호 " + trackings.length + "개 (CJ " + trackings.filter(function (t) { return t.carrier === "cj"; }).length + " · 우체국 " + trackings.filter(function (t) { return t.carrier === "post"; }).length + ")" }),
+        el("p", { class: "hint", text: "순서: ① 네이버 주문 파일을 올린다(이미 올렸으면 그대로) ② CJ 에서 받은 결과 파일을 올린다 ③ 아래 「네이버 발송 처리 엑셀 받기」로 받은 파일을 네이버에 올린다." }),
         el("p", { class: "hint", text: "택배사 결과 표의 고객주문번호로 주문을 찾습니다. 그 칸이 비어 있으면 받는 분 이름으로 찾되, 같은 이름이 둘 이상이면 넣지 않고 세어만 둡니다." }),
         el("div", { class: "row" }, [el("label", { for: "ship-date", text: "발송일" }), dateIn])
       ];
