@@ -64,11 +64,6 @@
     nav.textContent = ""; nav.hidden = !member || PAGE === "home";
     if (nav.hidden) return;
     nav.appendChild(el("a", { href: HOME, text: "처음으로" }));
-    if (PAGE === "orders" || PAGE === "prep") { // 발송 준비표는 주문 취합 아래에 있다(orders/prep/)
-      nav.appendChild(el("a", { href: PAGE === "orders" ? "./" : "../", text: "주문 취합", "aria-current": PAGE === "orders" ? "page" : null }));
-      nav.appendChild(el("a", { href: PAGE === "orders" ? "prep/" : "./", text: "발송 준비표", "aria-current": PAGE === "prep" ? "page" : null }));
-      return;
-    }
     if (PAGE !== "manual") return;
     var cur = tab();
     TABS.forEach(function (p) {
@@ -132,20 +127,24 @@
         return db.from("orders").select("channel, channel_order_no, recipient_name, phone").is("tracking_no", null).order("id").limit(2000).then(ok)
           .then(function (d) { return d.map(function (r) { return { channel: r.channel, order_no: r.channel_order_no, name: r.recipient_name, phone: r.phone || "" }; }); });
       },
-      batches: function () {
-        return db.from("batches").select("id, ship_date").order("ship_date", { ascending: false }).limit(60).then(ok).then(function (bs) {
+      // 발송일 기간 안의 저장된 주문(저장된 주문 탭 · 건별주문 송장 목록). 서버는 한 번에 1000줄까지만 주므로 나눠 읽는다.
+      range: function (from, to) {
+        return db.from("batches").select("id, ship_date").gte("ship_date", from).lte("ship_date", to).order("ship_date", { ascending: false }).limit(200).then(ok).then(function (bs) {
           if (!bs.length) return [];
-          return db.from("orders").select("batch_id, tracking_no").in("batch_id", bs.map(function (b) { return b.id; })).limit(10000).then(ok).then(function (os) {
-            return bs.map(function (b) {
-              var mine = os.filter(function (o) { return o.batch_id === b.id; });
-              return { id: b.id, ship_date: b.ship_date, orders: mine.length, tracked: mine.filter(function (o) { return o.tracking_no; }).length };
-            });
+          var dateOf = {}, all = [];
+          bs.forEach(function (b) { dateOf[b.id] = b.ship_date; });
+          function page(n) {
+            return db.from("orders").select("batch_id, channel, channel_order_no, recipient_name, buyer_name, phone, address, label_text, box, carrier, grade, gift, tracking_no")
+              .in("batch_id", bs.map(function (b) { return b.id; })).order("id", { ascending: false }).range(n * 1000, n * 1000 + 999).then(ok).then(function (d) {
+                all = all.concat(d);
+                return d.length === 1000 && n < 9 ? page(n + 1) : all;
+              });
+          }
+          return page(0).then(function (d) {
+            return d.map(function (r) { return { ship_date: dateOf[r.batch_id], channel: r.channel, order_no: r.channel_order_no, name: r.recipient_name, buyer: r.buyer_name || "", phone: r.phone || "", address: r.address || "",
+              label: r.label_text, box: r.box, carrier: r.carrier, grade: r.grade || "", gift: r.gift || "", tracking_no: r.tracking_no }; });
           });
         });
-      },
-      orders: function (batchId) {
-        return db.from("orders").select("channel, channel_order_no, recipient_name, label_text, box, carrier, tracking_no").eq("batch_id", batchId).order("id").limit(2000).then(ok)
-          .then(function (d) { return d.map(function (r) { return { channel: r.channel, order_no: r.channel_order_no, name: r.recipient_name, label: r.label_text, box: r.box, carrier: r.carrier, tracking_no: r.tracking_no }; }); });
       }
     };
   }
@@ -186,7 +185,7 @@
       if (!orders) {
         var box = el("div", { class: "orders" }, [el("p", { class: "hint", role: "status", text: "제품 목록을 불러오는 중입니다." })]);
         orders = el("div", { style: "display:flex;flex-direction:column;gap:16px" }, [
-          el("div", { class: "notice" }, [el("span", { text: "붙여 넣은 주문은 이 화면 안에서만 계산됩니다. 「서버에 저장」을 눌러야 서버에 남고, 누르지 않으면 창을 닫을 때 사라집니다." })]),
+          el("div", { class: "notice" }, [el("span", { text: "올린 주문은 이 화면 안에서만 계산됩니다. 「저장」을 눌러야 서버에 남고, 누르지 않으면 창을 닫을 때 사라집니다." })]),
           box
         ]);
         loadProductData().then(function (data) {
@@ -207,7 +206,14 @@
       return;
     }
     if (PAGE === "prep") {
-      if (!prep) { prep = el("div", { style: "display:flex;flex-direction:column;gap:16px" }); window.HanettePrep(prep, prepApi()); }
+      if (!prep) {
+        // 주문 취합의 셋째 탭이다. 탭 줄은 주문 취합 화면(orders.js)과 같은 꼴로 그린다.
+        var inner = el("div", { style: "display:flex;flex-direction:column;gap:16px" });
+        prep = el("div", { class: "tabwrap" }, [
+          el("div", { class: "tabs", role: "navigation", "aria-label": "주문 취합 화면" }, [el("a", { href: "../#pre", text: "전처리" }), el("a", { href: "../#post", text: "후처리" }), el("a", { href: "./", text: "발송 준비표", "aria-current": "page" }), el("a", { href: "../#find", text: "저장된 주문" })]),
+          el("section", { class: "panel tabbody" }, [inner])]);
+        window.HanettePrep(inner, prepApi());
+      }
       if (!prep.isConnected) show([prep]);
       return;
     }
