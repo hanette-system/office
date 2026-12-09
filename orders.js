@@ -182,8 +182,54 @@ window.HanetteOrders = function (app, DATA, API) {
     return p;
   }
   function itemText(order) { return order.lines.map(function (l) { return (l.label || "?") + " " + l.qty; }).join(" / "); }
-  // 엑셀에 붙였을 때 수식으로 읽히지 않게 막는다
-  function safe(v) { v = String(v == null ? "" : v).replace(/[\t\r\n]+/g, " "); return /^[=+\-@]/.test(v) ? "'" + v : v; }
+
+  /* ---------- 엑셀 파일(.xlsx) 만들기: 바깥 라이브러리 없이. 모든 칸을 글자로 넣는다(전화번호 앞의 0 이 지워지지 않고, 수식으로 읽히지 않는다) ---------- */
+  var CRC = (function () { var t = [], n, c, k; for (n = 0; n < 256; n++) { c = n; for (k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+  function crc32(b) { var c = 0xFFFFFFFF; for (var i = 0; i < b.length; i++) c = CRC[(c ^ b[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; }
+  function zip(files) { // 압축하지 않고 담기만 한다
+    var enc = new TextEncoder(), parts = [], dir = [], off = 0;
+    function head(sig, extra, name, data, crc) {
+      var b = new Uint8Array(extra + name.length), v = new DataView(b.buffer), o = extra === 30 ? 4 : 6;
+      v.setUint32(0, sig, true); if (extra === 46) v.setUint16(4, 20, true);
+      v.setUint16(o, 20, true); v.setUint16(o + 2, 0x0800, true); v.setUint16(o + 4, 0, true); v.setUint16(o + 6, 0, true); v.setUint16(o + 8, 0x21, true);
+      v.setUint32(o + 10, crc, true); v.setUint32(o + 14, data.length, true); v.setUint32(o + 18, data.length, true); v.setUint16(o + 22, name.length, true);
+      b.set(name, extra); return { b: b, v: v };
+    }
+    files.forEach(function (f) {
+      var name = enc.encode(f[0]), data = enc.encode(f[1]), crc = crc32(data);
+      var h = head(0x04034b50, 30, name, data, crc), c = head(0x02014b50, 46, name, data, crc);
+      c.v.setUint32(42, off, true);
+      parts.push(h.b, data); dir.push(c.b); off += h.b.length + data.length;
+    });
+    var size = dir.reduce(function (n, d) { return n + d.length; }, 0), end = new Uint8Array(22), ev = new DataView(end.buffer);
+    ev.setUint32(0, 0x06054b50, true); ev.setUint16(8, files.length, true); ev.setUint16(10, files.length, true); ev.setUint32(12, size, true); ev.setUint32(16, off, true);
+    return new Blob(parts.concat(dir, [end]), { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+  }
+  function xesc(v) { return String(v == null ? "" : v).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F￾￿]/g, "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); }
+  function colName(i) { var s = ""; for (i++; i > 0; i = Math.floor((i - 1) / 26)) s = String.fromCharCode(65 + (i - 1) % 26) + s; return s; }
+  function xlsx(rows) {
+    var X = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n', M = "http://schemas.openxmlformats.org/", strs = [], idx = {};
+    var body = rows.map(function (r, ri) {
+      return '<row r="' + (ri + 1) + '">' + r.map(function (v, ci) {
+        v = String(v == null ? "" : v); if (v === "") return "";
+        var k = "$" + v; if (!(k in idx)) { idx[k] = strs.length; strs.push(v); }
+        return '<c r="' + colName(ci) + (ri + 1) + '" t="s"><v>' + idx[k] + "</v></c>";
+      }).join("") + "</row>";
+    }).join("");
+    return zip([
+      ["[Content_Types].xml", X + '<Types xmlns="' + M + 'package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/sharedStrings.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml"/></Types>'],
+      ["_rels/.rels", X + '<Relationships xmlns="' + M + 'package/2006/relationships"><Relationship Id="rId1" Type="' + M + 'officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>'],
+      ["xl/workbook.xml", X + '<workbook xmlns="' + M + 'spreadsheetml/2006/main" xmlns:r="' + M + 'officeDocument/2006/relationships"><sheets><sheet name="Sheet1" sheetId="1" r:id="rId1"/></sheets></workbook>'],
+      ["xl/_rels/workbook.xml.rels", X + '<Relationships xmlns="' + M + 'package/2006/relationships"><Relationship Id="rId1" Type="' + M + 'officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="' + M + 'officeDocument/2006/relationships/sharedStrings" Target="sharedStrings.xml"/></Relationships>'],
+      ["xl/worksheets/sheet1.xml", X + '<worksheet xmlns="' + M + 'spreadsheetml/2006/main"><sheetData>' + body + "</sheetData></worksheet>"],
+      ["xl/sharedStrings.xml", X + '<sst xmlns="' + M + 'spreadsheetml/2006/main" count="' + strs.length + '" uniqueCount="' + strs.length + '">' + strs.map(function (v) { return '<si><t xml:space="preserve">' + xesc(v) + "</t></si>"; }).join("") + "</sst>"]
+    ]);
+  }
+  function download(name, rows) {
+    var url = URL.createObjectURL(xlsx(rows)), a = el("a", { href: url, download: name });
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(url); }, 10000);
+  }
+  function plain(v) { return String(v == null ? "" : v).replace(/[\t\r\n]+/g, " "); }
 
   /* ---------- 화면 ---------- */
   var raw = "", cur = parse(""), tables = [], singles = [], extraAlias = {}, seq = 0, lastNote = "";
@@ -246,7 +292,7 @@ window.HanetteOrders = function (app, DATA, API) {
       }
       return r;
     });
-    return { st: st, text: [head].concat(out).map(function (r) { return r.map(safe).join("\t"); }).join("\n") };
+    return { st: st, rows: [head].concat(out).map(function (r) { return r.map(plain); }) };
   }
 
   function allOrders() {
@@ -393,15 +439,13 @@ window.HanetteOrders = function (app, DATA, API) {
     function pairs(obj) { return Object.keys(obj).map(function (k) { return k + " " + obj[k]; }).join(" · ") || "-"; }
 
     var cjHead = ["받는분성함", "받는분우편번호", "받는분주소(전체, 분할)", "받는분전화번호", "박스타입(국)", "품목코드", "품목명", "박스수량", "기본운임", "운임구분", "배송메세지1", "고객주문번호"];
-    var cjText = [cjHead].concat(cj.map(function (o) { return [o.name, o.zip, o.addr, o.phone, o.c.box[3], "", itemText(o), 1, "", "", o.memo, PREFIX[o.channel] + "-" + o.orderNo]; }))
-      .map(function (r) { return r.map(safe).join("\t"); }).join("\n");
+    var cjRows = [cjHead].concat(cj.map(function (o) { return [o.name, o.zip, o.addr, o.phone, o.c.box[3], "", itemText(o), 1, "", "", o.memo, PREFIX[o.channel] + "-" + o.orderNo].map(plain); }));
     var postHead = ["받는분성함", "받는분우편번호", "받는분주소(전체, 분할)", "받는분전화번호", "박스타입", "부피", "품목명", "고객주문번호"];
-    var postText = [postHead].concat(post.map(function (o) { return [o.name, o.zip, o.addr, o.phone, o.c.box[0], o.c.box[2], itemText(o), PREFIX[o.channel] + "-" + o.orderNo]; }))
-      .map(function (r) { return r.map(safe).join("\t"); }).join("\n");
-    function outBox(id, label, text, n) {
-      var t = el("textarea", { id: id, class: "out", rows: String(Math.min(8, n + 2)), readonly: true, "aria-label": label });
-      t.value = text; t.addEventListener("focus", function () { t.select(); });
-      return el("div", {}, [el("p", { class: "hint", text: label + " " + n + "건. 칸을 누르면 전체가 선택됩니다. 복사해 엑셀에 붙여 넣으세요." }), t]);
+    var postRows = [postHead].concat(post.map(function (o) { return [o.name, o.zip, o.addr, o.phone, o.c.box[0], o.c.box[2], itemText(o), PREFIX[o.channel] + "-" + o.orderNo].map(plain); }));
+    function outBox(id, label, rows, n, file) {
+      return el("div", { class: "row" }, [
+        el("button", { type: "button", id: id, class: "primary", text: label + " 엑셀 받기 (" + n + "건)", onclick: function () { download(file + "-" + shipDate + ".xlsx", rows); } }),
+        el("span", { class: "hint", text: file + "-" + shipDate + ".xlsx 파일로 내려받습니다." })]);
     }
 
     var bottom = el("section", { class: "panel" }, [
@@ -423,8 +467,8 @@ window.HanetteOrders = function (app, DATA, API) {
     var outPanel = good.length ? el("section", { class: "panel" }, [
       el("h2", { text: "4. 택배 양식" }),
       el("p", { class: "hint", text: "맨 끝 칸 「고객주문번호」에 우리 주문번호를 실었습니다. 송장번호가 나오면 이 번호로 주문을 찾아 이름이 같은 사람끼리 섞이지 않습니다." }),
-      cj.length ? outBox("out-cj", "CJ 양식", cjText, cj.length) : null,
-      post.length ? outBox("out-post", "우체국 양식", postText, post.length) : null
+      cj.length ? outBox("out-cj", "CJ 양식", cjRows, cj.length, "CJ접수") : null,
+      post.length ? outBox("out-post", "우체국 양식", postRows, post.length, "우체국접수") : null
     ]) : null;
 
     /* 서버에 남기기 */
@@ -514,12 +558,12 @@ window.HanetteOrders = function (app, DATA, API) {
         var merged = { head: naverTables[0].head, col: naverTables[0].col, rows: [] };
         naverTables.forEach(function (t) { if (t.head.join("\t") === merged.head.join("\t")) merged.rows = merged.rows.concat(t.rows); });
         var fn = fillTable(merged, "naver");
-        kids.push(el("h2", { text: "네이버 발송 처리용" }), statLine(fn.st), outBox("out-naver", "네이버 표(택배사·송장번호·발송일을 채움)", fn.text, merged.rows.length));
-      } else kids.push(el("p", { class: "hint", text: "네이버: 주문 표를 위 칸에 붙여 넣으면 송장번호를 채운 표가 여기에 나옵니다." }));
+        kids.push(el("h2", { text: "네이버 발송 처리용" }), statLine(fn.st), outBox("out-naver", "네이버 발송 처리", fn.rows, merged.rows.length, "네이버발송"));
+      } else kids.push(el("p", { class: "hint", text: "네이버: 주문 표를 위 칸에 붙여 넣으면 송장번호를 채운 엑셀 받기 버튼이 여기에 나옵니다." }));
       if (idusForms.length) {
         var fi = fillTable(idusForms[0], "idus");
-        kids.push(el("h2", { text: "아이디어스 발송 처리용" }), statLine(fi.st), outBox("out-idus", "아이디어스 발송 양식(발송일·택배사·운송장을 채움)", fi.text, idusForms[0].rows.length));
-      } else kids.push(el("p", { class: "hint", text: "아이디어스: 발송 양식(id, 주문번호, 운송장 칸이 있는 표)을 위 칸에 붙여 넣으면 채운 표가 여기에 나옵니다." }));
+        kids.push(el("h2", { text: "아이디어스 발송 처리용" }), statLine(fi.st), outBox("out-idus", "아이디어스 발송 처리", fi.rows, idusForms[0].rows.length, "아이디어스발송"));
+      } else kids.push(el("p", { class: "hint", text: "아이디어스: 발송 양식(id, 주문번호, 운송장 칸이 있는 표)을 위 칸에 붙여 넣으면 채운 엑셀 받기 버튼이 여기에 나옵니다." }));
       if (API) {
         kids.push(el("h2", { text: "서버에 남기기" }),
           el("p", { class: "hint", text: "서버에 저장해 둔 주문 가운데 아직 송장번호가 없는 것에, 위에서 읽은 송장번호를 같은 방법(번호 먼저, 없으면 하나뿐인 이름)으로 맞춰 남깁니다." }),
