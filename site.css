@@ -201,3 +201,8 @@ table.sheet td.rn { color: var(--muted); background: var(--paper); text-align: r
 .prepbox { display: flex; flex-direction: column; gap: 14px; }
 .prepbox > .panel { border: 0; border-radius: 0; padding: 0; background: transparent; }
 .prepbox > .panel + .panel { border-top: 1px solid var(--line); padding-top: 14px; }
+/* 탭마다 맨 윗줄(발송일 줄)의 자리와 높이를 같게 한다 */
+.tabbar { min-height: 38px; align-items: center; margin: 0; }
+.tabbar > label:first-child { min-width: 48px; font-weight: 600; }
+.tabbar input[type="date"], .tabbar select { height: 34px; padding: 4px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); }
+.tabbody { padding: 14px; }

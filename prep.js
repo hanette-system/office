@@ -180,7 +180,7 @@ window.HanettePrep = function (app, API) {
     var zero = el("input", { type: "checkbox", id: "prep-zero" }); zero.checked = hideZero;
     zero.addEventListener("change", function () { hideZero = zero.checked; render(); });
     var kids = [el("section", { class: "panel" }, [
-      el("div", { class: "row" }, [el("label", { for: "prep-date", text: "발송일" }), pick,
+      el("div", { class: "row tabbar" }, [el("label", { for: "prep-date", text: "발송일" }), pick,
         el("button", { type: "button", disabled: busy, text: "새로 고침", onclick: function () { open(cur); } })]),
       el("div", { class: "row" }, [sortBtn("product", "제품 순"), sortBtn("expiry", "소비기한 빠른 순"),
         el("label", { class: "row", for: "prep-zero" }, [zero, el("span", { text: "수량 0은 숨기기" })])]),
