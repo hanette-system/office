@@ -423,7 +423,7 @@ window.HanetteOrders = function (app, DATA, API) {
   var trackings = [], idusForms = [], shipDate = today(0);
   // 왼쪽 줄: 주문이 들어오는 곳. 쿠팡·반복주문은 자리만 있다.
   var ROWS = [["all", "전체"], ["naver", "네이버"], ["idus", "아이디어스"], ["coupang", "쿠팡"], ["repeat", "반복주문"], ["phone", "건별주문"]];
-  var sel = "all", modal = null, notes = [], queue = [], expect = null, pick = null, pickExpect = null, dupSeen = 0, taken = {};
+  var sel = "all", modal = null, notes = [], queue = [], expect = null, pick = null, pickExpect = null, dupSeen = 0, taken = {}, edits = {}, renames = {};
   var day = null, dayBusy = false, found = null, findBusy = false, findNote = "", findBad = false, findQ = "", findDay = "", findFrom = today(-14), findTo = today(7);
   var CARRIER = { cj: "CJ대한통운", post: "우체국택배" };
   // 카톡·전화 주문의 우리 번호: 담은 때(연월일-시분초) + 차례. 날이 달라도, 창을 새로 열어도 겹치지 않는다.
@@ -489,7 +489,19 @@ window.HanetteOrders = function (app, DATA, API) {
   function allOrders() {
     var out = [];
     tables.forEach(function (tb) { out = out.concat(readTable(tb).orders); });
+    // 미리보기에서 고친 내용(edits)과 「둘 다 저장」으로 새로 받은 번호(renames)를 입힌다. 올린 표 자체는 건드리지 않는다.
+    out.forEach(function (o) {
+      var k = key(o), e = edits[k];
+      if (e) { o.name = e.name; o.phone = e.phone; o.zip = e.zip; o.addr = e.addr; o.memo = e.memo; o.lines = e.lines.map(function (l) { return { src: l.src, label: l.label, qty: l.qty }; }); o.edited = true; }
+      if (renames[k]) { o.rawNo = o.orderNo; o.orderNo = renames[k]; }
+    });
     return out.concat(singles);
+  }
+  function rawKey(o) { return o.channel + "|" + (o.rawNo || o.orderNo); }
+  function openPre(o) {
+    modal = { kind: "preedit", key: rawKey(o), single: singles.indexOf(o) >= 0 ? o : null,
+      o: { channel: o.channel, orderNo: o.orderNo, name: o.name || "", phone: o.phone || "", zip: o.zip || "", addr: o.addr || "", memo: o.memo || "", lines: o.lines.map(function (l) { return { src: l.src, label: l.label, qty: l.qty }; }) } };
+    render();
   }
   function say(text, bad) { notes.push({ text: text, bad: !!bad }); }
   function info(title, text) { modal = { kind: "info", title: title, text: text }; }
@@ -513,7 +525,7 @@ window.HanetteOrders = function (app, DATA, API) {
     if (tb.channel === "cjout" || tb.channel === "postout") { say(readCarrier(tb)); return; }
     if (tb.channel === "idusform") { idusForms = [tb]; say("아이디어스 발송 양식을 읽었습니다. " + tb.rows.length + "줄입니다."); return; }
     var r = readTable(tb), have = {};
-    allOrders().forEach(function (o) { have[key(o)] = 1; });
+    allOrders().forEach(function (o) { have[rawKey(o)] = 1; });
     var dup = r.orders.filter(function (o) { return have[key(o)]; }).length;
     if (dup) tb.rows = tb.rows.filter(function (row) { return !have[tb.channel + "|" + norm(row[tb.col["주문번호"]])]; });
     if (r.orders.length - dup) tables.push(tb);
@@ -604,10 +616,13 @@ window.HanetteOrders = function (app, DATA, API) {
   function upButton(id, text, exp, primary) {
     return el("button", { type: "button", id: id, class: primary ? "primary" : "", disabled: fileBusy, text: text, onclick: function () { pickExpect = exp; pick.click(); } });
   }
-  function sheet(rows, max) {
+  function sheet(rows, max, onrow, isEdited) {
     max = max || 300;
     var t = el("table", { class: "sheet" }, [el("thead", {}, [el("tr", {}, [el("th", { text: "" })].concat(rows[0].map(function (h) { return el("th", { text: h }); })))])]), tb = el("tbody");
-    rows.slice(1, 1 + max).forEach(function (r, i) { tb.appendChild(el("tr", {}, [el("td", { class: "rn", text: String(i + 1) })].concat(r.map(function (v) { return el("td", { text: v }); })))); });
+    rows.slice(1, 1 + max).forEach(function (r, i) {
+      var first = onrow ? el("td", { class: "rn" }, [el("button", { type: "button", class: "quiet rowedit", text: String(i + 1), title: "이 줄 고치기", "aria-label": (i + 1) + "번째 줄 고치기", onclick: function (e) { e.stopPropagation(); onrow(i); } })]) : el("td", { class: "rn", text: String(i + 1) });
+      tb.appendChild(el("tr", { class: (onrow ? "pick" : "") + (isEdited && isEdited(i) ? " edited" : ""), onclick: onrow ? function () { onrow(i); } : null }, [first].concat(r.map(function (v) { return el("td", { text: v }); }))));
+    });
     t.appendChild(tb);
     return el("div", {}, [el("div", { class: "sheetwrap" }, [t]), rows.length - 1 > max ? el("p", { class: "hint", text: "미리보기는 " + max + "줄까지만 보여 줍니다. 받는 파일에는 " + (rows.length - 1) + "줄이 모두 들어갑니다." }) : null]);
   }
@@ -647,22 +662,66 @@ window.HanetteOrders = function (app, DATA, API) {
     if (fresh.length === list.length) give(ch, list); else modal = { kind: "dupdl", ch: ch, list: list, fresh: fresh };
     render();
   }
+  function saveRow(o, no) {
+    return { channel: o.channel, order_no: no || o.orderNo, name: o.name, phone: o.phone || "", zip: o.zip || "", address: o.addr, memo: o.memo || "",
+      kg: o.c.kg, box: o.c.box[0], carrier: isCJ(o) ? "cj" : "post", label: itemText(o),
+      // 「둘 다 저장」으로 번호를 새로 받은 사본에는 금액·사은품을 두 번 적지 않는다(발송 준비표의 사은품 수가 겹치지 않게)
+      buyer: o.buyer || "", amount: no || o.amount == null ? null : o.amount, grade: o.grade || "", gift: no ? "" : o.gift || "",
+      lines: o.lines.map(function (l) { return { src: l.src || l.label, label: l.label, qty: l.qty }; }) };
+  }
+  function linesText(lines) { return lines.map(function (l) { return l.label + " × " + l.qty; }).sort().join(", "); }
+  // 서버에 저장된 것(s)과 지금 것(o)이 어디가 다른지. [칸, 저장된 것, 지금 것]
+  function diffs(o, s) {
+    var d = [];
+    function cmp(label, a, b, f) { a = norm(a || ""); b = norm(b || ""); if ((f ? f(a) : a) !== (f ? f(b) : b)) d.push([label, a, b]); }
+    cmp("받는 분", s.name, o.name); cmp("전화", s.phone, o.phone, digits); cmp("우편번호", s.zip, o.zip); cmp("주소", s.addr, o.addr); cmp("배송 메모", s.memo, o.memo);
+    cmp("품목", linesText(s.lines), linesText(o.lines));
+    return d;
+  }
+  function saveFail(e) { busy = false; notes = []; say("저장하지 못했습니다: " + fail(e), true); render(); }
   function doSave(ch, good, holdN) {
     var list = pool(ch, good);
     if (!list.length) return;
     if (!dateOk()) { notes = []; say("발송일을 골라 주세요.", true); render(); return; }
-    busy = true; notes = []; say("저장하는 중입니다."); render();
-    API.save(shipDate, list.map(function (o) {
-      return { channel: o.channel, order_no: o.orderNo, name: o.name, phone: o.phone || "", zip: o.zip || "", address: o.addr, memo: o.memo || "",
-        kg: o.c.kg, box: o.c.box[0], carrier: isCJ(o) ? "cj" : "post", label: itemText(o),
-        buyer: o.buyer || "", amount: o.amount == null ? null : o.amount, grade: o.grade || "", gift: o.gift || "",
-        lines: o.lines.map(function (l) { return { src: l.src || l.label, label: l.label, qty: l.qty }; }) };
-    })).then(function (r) {
+    busy = true; notes = []; say("저장된 주문과 견주는 중입니다."); render();
+    API.many(list.map(function (o) { return { channel: o.channel, orderNo: o.orderNo }; })).then(function (have) {
+      var by = {}, fresh = [], same = 0, diff = [];
+      have.forEach(function (x) { by[key(x)] = x; });
+      list.forEach(function (o) {
+        var x = by[key(o)]; if (!x) { fresh.push(o); return; }
+        var d = diffs(o, x); if (d.length) diff.push({ o: o, s: x, d: d, pick: "new" }); else same++;
+      });
+      if (!diff.length) { commitSave(list.length, fresh, [], same, holdN); return; }
+      busy = false; notes = []; modal = { kind: "dupsave", total: list.length, fresh: fresh, same: same, diff: diff, holdN: holdN }; render();
+    }, saveFail);
+  }
+  // 새 주문은 한 묶음으로 저장, 「지금 것으로」는 하나씩 고치기, 「둘 다」는 번호 뒤에 -2, -3 을 붙여 새 주문으로 저장
+  function commitSave(total, fresh, diff, same, holdN) {
+    var rep = diff.filter(function (x) { return x.pick === "new"; }), both = diff.filter(function (x) { return x.pick === "both"; }), kept = diff.length - rep.length - both.length;
+    var rows = fresh.map(function (o) { return saveRow(o); }), repN = 0, newNo = [], p = Promise.resolve();
+    busy = true; modal = null; notes = []; say("저장하는 중입니다."); render();
+    rep.forEach(function (x) {
+      p = p.then(function () {
+        return API.edit(x.o.channel, x.o.orderNo, { name: x.o.name, phone: x.o.phone || "", zip: x.o.zip || "", address: x.o.addr, memo: x.o.memo || "", kg: x.o.c.kg, box: x.o.c.box[0], carrier: isCJ(x.o) ? "cj" : "post", label: itemText(x.o),
+          lines: x.o.lines.map(function (l) { return { src: l.src || l.label, label: l.label, qty: l.qty }; }) }, x.s.seen);
+      }).then(function () { repN++; });
+    });
+    both.forEach(function (x) {
+      p = p.then(function () { return API.copies(x.o.channel, x.o.orderNo); }).then(function (nos) {
+        var n = 2; while (nos.indexOf(x.o.orderNo + "-" + n) >= 0) n++;
+        newNo.push([x.o, x.o.orderNo + "-" + n]); rows.push(saveRow(x.o, x.o.orderNo + "-" + n));
+      });
+    });
+    p.then(function () { return rows.length ? API.save(shipDate, rows) : { "new": 0, dup: 0 }; }).then(function (r) {
+      // 「둘 다」로 저장한 주문은 이 화면에서도 새 번호를 쓴다(받는 파일의 고객주문번호가 서버와 같아야 송장번호가 제 주문에 붙는다)
+      newNo.forEach(function (x) { if (singles.indexOf(x[0]) >= 0) x[0].orderNo = x[1]; else renames[rawKey(x[0])] = x[1]; });
       busy = false; savedDate = shipDate; day = null; found = null; notes = [];
-      say(shipDate + " 묶음에 새로 " + r["new"] + "건을 저장했습니다." + (r.dup ? " 이미 저장되어 있던 " + r.dup + "건은 건너뛰었습니다." : "") + (holdN ? " 확인이 필요한 " + holdN + "건은 저장하지 않았습니다." : ""));
-      if (r.dup) info("이미 저장된 주문이 있습니다", "보낸 " + list.length + "건 가운데 " + r.dup + "건은 서버에 이미 있어서 그대로 두었습니다. 새로 저장한 것은 " + r["new"] + "건입니다. 같은 주문이 두 번 저장되지는 않습니다.");
+      say(shipDate + " 묶음에 새로 " + r["new"] + "건을 저장했습니다." + (repN ? " 저장되어 있던 " + repN + "건은 지금 내용으로 바꿨습니다." : "") + (both.length ? " " + both.length + "건은 새 번호로 따로 저장했습니다(둘 다 남김)." : "") +
+        (same + kept + r.dup ? " 이미 저장되어 있던 " + (same + kept + r.dup) + "건은 그대로 두었습니다." : "") + (holdN ? " 확인이 필요한 " + holdN + "건은 저장하지 않았습니다." : ""));
+      if (same + r.dup && !diff.length) info("이미 저장된 주문이 있습니다", "보낸 " + total + "건 가운데 " + (same + r.dup) + "건은 서버에 같은 내용으로 이미 있어서 그대로 두었습니다. 새로 저장한 것은 " + r["new"] + "건입니다. 같은 주문이 두 번 저장되지는 않습니다.");
+      if (both.length) say("새 번호로 저장한 주문이 있습니다. 택배 접수 파일을 이미 받았다면 「받기」로 다시 받아 주세요(고객주문번호가 바뀌었습니다).");
       render();
-    }, function (e) { busy = false; notes = []; say("저장하지 못했습니다: " + fail(e), true); render(); });
+    }, function (e) { busy = false; notes = []; say("저장하다가 멈췄습니다: " + fail(e) + (repN ? " 그 전에 " + repN + "건은 지금 내용으로 바꿨습니다." : "") + " 「저장」을 다시 누르면 남은 것부터 이어서 합니다.", true); render(); });
   }
   function preView() {
     var g = gather(), good = g.good, hold = g.hold;
@@ -726,8 +785,9 @@ window.HanetteOrders = function (app, DATA, API) {
       ]));
     }
     if (hold.length) {
-      var ht = el("table", { class: "holds" }, [el("thead", {}, [el("tr", {}, ["곳", "주문번호", "받는 분", "확인할 것"].map(function (h) { return el("th", { text: h }); }))])]), hb = el("tbody");
-      hold.forEach(function (o) { hb.appendChild(el("tr", { class: "hold" }, [el("td", { text: CH[o.channel] }), el("td", { text: PREFIX[o.channel] + "-" + o.orderNo }), el("td", { text: o.name }), el("td", { class: "wide bad", text: o.p.join(", ") })])); });
+      var ht = el("table", { class: "holds" }, [el("thead", {}, [el("tr", {}, ["곳", "주문번호", "받는 분", "확인할 것", ""].map(function (h) { return el("th", { text: h }); }))])]), hb = el("tbody");
+      hold.forEach(function (o) { hb.appendChild(el("tr", { class: "hold" }, [el("td", { text: CH[o.channel] }), el("td", { text: PREFIX[o.channel] + "-" + o.orderNo }), el("td", { text: o.name }), el("td", { class: "wide bad", text: o.p.join(", ") }),
+        el("td", {}, [el("button", { type: "button", class: "holdfix", text: "고치기", onclick: function () { openPre(o); } })])])); });
       ht.appendChild(hb);
       kids.push(el("div", { class: "inner" }, [el("h2", { text: "확인이 필요한 주문 " + hold.length + "건 (받는 파일과 저장에서 빠집니다)" }), el("div", { class: "tablewrap" }, [ht])]));
     }
@@ -737,9 +797,10 @@ window.HanetteOrders = function (app, DATA, API) {
         el("button", { type: "button", class: "quiet", text: "빼기", "aria-label": o.name + " 주문 빼기", onclick: function () { singles.splice(singles.indexOf(o), 1); render(); } })]);
     })));
     if (good.length) {
-      var cj = cjRows(good), post = postRows(good);
-      if (cj.length > 1) kids.push(sheet(cj));
-      if (post.length > 1) kids.push(el("h2", { text: "우체국으로 가는 " + (post.length - 1) + "건 (" + fileName("우체국접수", sel) + ")" }), sheet(post));
+      var cj = cjRows(good), post = postRows(good), cjList = good.filter(isCJ), postList = good.filter(function (o) { return !isCJ(o); }), edN = good.filter(function (o) { return o.edited; }).length;
+      kids.push(el("p", { class: "hint", id: "pre-edit-hint", text: "줄을 누르면 그 주문을 고칠 수 있습니다. 고친 내용은 받는 파일과 저장에 그대로 들어갑니다." + (edN ? " 지금 고친 주문 " + edN + "건(색으로 표시)." : "") }));
+      if (cj.length > 1) kids.push(sheet(cj, null, function (i) { openPre(cjList[i]); }, function (i) { return cjList[i].edited; }));
+      if (post.length > 1) kids.push(el("h2", { text: "우체국으로 가는 " + (post.length - 1) + "건 (" + fileName("우체국접수", sel) + ")" }), sheet(post, null, function (i) { openPre(postList[i]); }, function (i) { return postList[i].edited; }));
       var counts = {}, boxCount = {}, giftCount = {}, naverUnknown = 0;
       good.forEach(function (o) {
         o.lines.forEach(function (l) { var parts = itemByLabel[l.label].parts || {}; Object.keys(parts).forEach(function (p) { counts[p] = (counts[p] || 0) + parts[p] * l.qty; }); });
@@ -1011,6 +1072,61 @@ window.HanetteOrders = function (app, DATA, API) {
           singles.push({ channel: "phone", orderNo: stamp() + "-" + seq, name: cur.name, zip: cur.zip, addr: cur.addr, phone: cur.phone, memo: cur.memo, lines: cur.lines.slice(), left: [] });
           cur = parse(""); curRaw = ""; modal = null; sel = "phone"; notes = []; say("건별주문 1건을 담았습니다."); render();
         } }), close()])];
+      wide = true;
+    }
+    else if (m.kind === "preedit") {
+      var po = m.o, pc = calc(po), pmiss = [];
+      if (!po.name) pmiss.push("받는 분");
+      if (!po.addr) pmiss.push("주소");
+      if (!po.lines.length) pmiss.push("품목");
+      kids = [el("h2", { id: "modal-title", text: "주문 고치기 (저장 전)" }),
+        el("p", { class: "hint", text: CH[po.channel] + " · " + PREFIX[po.channel] + "-" + po.orderNo + " · 여기서 고친 내용이 미리보기, 받는 파일, 저장에 들어갑니다. 올린 파일은 바뀌지 않습니다." }),
+        po.channel === "naver" ? el("p", { class: "hint", text: "네이버 주문은 택배 접수 파일에서 배송 메모가 주소 뒤에 붙고, 배송메세지1 칸은 「파손주의」로 나갑니다." }) : null,
+        field("name", "받는 분", true, true, po), field("phone", "전화", true, true, po), field("zip", "우편번호", false, true, po), field("addr", "주소", true, true, po), field("memo", "배송 메모", false, true, po),
+        el("h2", { text: "품목" }), linesEditor(po),
+        el("div", { class: "row" }, [el("button", { type: "button", text: "품목 추가", onclick: function () { po.lines.push({ label: DATA.items[0].label, qty: 1 }); render(); } })]),
+        pc.unknown.length ? el("p", { class: "warn", text: "제품을 고르지 않았거나 무게를 모르는 품목이 있습니다: " + pc.unknown.join(", ") }) : null,
+        pmiss.length ? el("p", { class: "warn", text: "비어 있는 칸: " + pmiss.join(", ") }) : null,
+        el("div", { class: "sum" }, [
+          el("span", {}, [el("span", { text: "총무게 " }), el("b", { text: pc.kg.toFixed(2) + " kg" })]),
+          el("span", {}, [el("span", { text: "박스 " }), el("b", { text: pc.box ? pc.box[0] : "-" })])
+        ]),
+        el("div", { class: "row" }, [
+          el("button", { type: "button", id: "pre-apply", class: "primary", text: "고친 내용 반영", onclick: function () {
+            if (!po.name || !po.addr || !po.lines.length) { render(); return; }
+            var v = { name: po.name, phone: po.phone, zip: po.zip, addr: po.addr, memo: po.memo, lines: po.lines.map(function (l) { return { src: l.src, label: l.label, qty: l.qty }; }) };
+            if (m.single) Object.assign(m.single, v); else edits[m.key] = v;
+            modal = null; notes = []; say("주문 1건을 고쳤습니다. 미리보기와 받는 파일, 저장에 고친 내용이 들어갑니다."); render();
+          } }),
+          !m.single && edits[m.key] ? el("button", { type: "button", id: "pre-undo", text: "올린 파일 내용으로 되돌리기", onclick: function () { delete edits[m.key]; modal = null; notes = []; say("주문 1건을 올린 파일 내용으로 되돌렸습니다."); render(); } }) : null,
+          close("그만두기")])];
+      wide = true;
+    }
+    else if (m.kind === "dupsave") {
+      var LABEL = { "new": "지금 것으로 바꾸기", both: "둘 다 저장", keep: "저장된 것 그대로 두기" };
+      function setAll(v) { return function () { m.diff.forEach(function (x) { x.pick = v; }); render(); }; }
+      kids = [el("h2", { id: "modal-title", text: "이미 저장된 주문과 내용이 다릅니다" }),
+        el("p", { id: "dup-sum", text: "보낸 " + m.total + "건 가운데 새 주문 " + m.fresh.length + "건, 저장된 것과 내용이 같은 주문 " + m.same + "건, 주문번호는 같은데 내용이 다른 주문 " + m.diff.length + "건입니다. 다른 주문을 어떻게 할지 골라 주세요." }),
+        el("p", { class: "hint", text: "「지금 것으로 바꾸기」는 저장된 주문을 지금 내용으로 고칩니다. 「둘 다 저장」은 저장된 것은 두고 지금 것을 새 번호(-2)로 하나 더 저장합니다. 「그대로 두기」는 그 주문만 건너뜁니다." }),
+        el("div", { class: "row" }, [el("span", { class: "hint", text: "한꺼번에:" }),
+          el("button", { type: "button", id: "dup-all-new", text: "모두 지금 것으로", onclick: setAll("new") }),
+          el("button", { type: "button", id: "dup-all-both", text: "모두 둘 다 저장", onclick: setAll("both") }),
+          el("button", { type: "button", id: "dup-all-keep", text: "모두 그대로 두기", onclick: setAll("keep") })])];
+      m.diff.forEach(function (x, i) {
+        var pk = el("select", { id: "dup-pick-" + i, "aria-label": PREFIX[x.o.channel] + "-" + x.o.orderNo + " 처리" });
+        Object.keys(LABEL).forEach(function (v) { var op = el("option", { value: v, text: LABEL[v] }); if (x.pick === v) op.selected = true; pk.appendChild(op); });
+        pk.addEventListener("change", function () { x.pick = pk.value; });
+        var ct = el("table", { class: "holds cmp" }, [el("thead", {}, [el("tr", {}, ["다른 칸", "저장된 것" + (x.s.ship_date ? " (발송일 " + x.s.ship_date + ")" : ""), "지금 것"].map(function (h) { return el("th", { text: h }); }))])]), cb = el("tbody");
+        x.d.forEach(function (r) { cb.appendChild(el("tr", {}, [el("td", { text: r[0] }), el("td", { class: "wide", text: r[1] || "(비어 있음)" }), el("td", { class: "wide bad", text: r[2] || "(비어 있음)" })])); });
+        ct.appendChild(cb);
+        kids.push(el("div", { class: "inner dupcard" }, [
+          el("div", { class: "row", style: "justify-content:space-between" }, [el("b", { text: CH[x.o.channel] + " · " + PREFIX[x.o.channel] + "-" + x.o.orderNo + " · " + x.o.name }), pk]),
+          x.s.tracking_no ? el("p", { class: "warn", text: "저장된 주문에는 이미 송장번호가 붙어 있습니다. 바꾸어도 택배사에 접수된 내용은 그대로입니다." }) : null,
+          el("div", { class: "tablewrap" }, [ct])]));
+      });
+      kids.push(el("div", { class: "row" }, [
+        el("button", { type: "button", id: "dup-go", class: "primary", text: "고른 대로 저장", onclick: function () { commitSave(m.total, m.fresh, m.diff, m.same, m.holdN); } }),
+        el("button", { type: "button", id: "dup-cancel", text: "취소 (아무것도 저장하지 않음)", onclick: function () { modal = null; notes = []; say("저장하지 않았습니다."); render(); } })]));
       wide = true;
     }
     else if (m.kind === "edit") {

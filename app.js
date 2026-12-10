@@ -141,6 +141,39 @@
             });
           });
       },
+      // 저장하려는 주문 가운데 서버에 이미 있는 것을 품목 줄까지 읽는다(저장 전에 견주어 보려고). keys = [{channel, orderNo}]
+      many: function (keys) {
+        var want = {}, nos = [], chunks = [];
+        keys.forEach(function (k) { if (!want["|" + k.orderNo]) { want["|" + k.orderNo] = 1; nos.push(k.orderNo); } want[k.channel + "|" + k.orderNo] = 1; });
+        for (var i = 0; i < nos.length; i += 100) chunks.push(nos.slice(i, i + 100));
+        return Promise.all(chunks.map(function (c) {
+          return db.from("orders").select("id, batch_id, channel, channel_order_no, recipient_name, phone, zip, address, message, tracking_no, updated_at").in("channel_order_no", c).then(ok);
+        })).then(function (parts) {
+          var rows = [], ids = [], idChunks = [], bids = [];
+          parts.forEach(function (d) { d.forEach(function (o) { if (want[o.channel + "|" + o.channel_order_no]) { rows.push(o); ids.push(o.id); if (bids.indexOf(o.batch_id) < 0) bids.push(o.batch_id); } }); });
+          if (!rows.length) return [];
+          for (var j = 0; j < ids.length; j += 100) idChunks.push(ids.slice(j, j + 100));
+          return Promise.all([
+            Promise.all(idChunks.map(function (c) { return db.from("order_lines").select("order_id, source_product, item_id, qty").in("order_id", c).order("id").then(ok); })),
+            db.from("items").select("id, label").then(ok),
+            db.from("batches").select("id, ship_date").in("id", bids).then(ok)
+          ]).then(function (r) {
+            var label = {}, dateOf = {}, lines = {};
+            r[1].forEach(function (i) { label[i.id] = i.label; });
+            r[2].forEach(function (b) { dateOf[b.id] = b.ship_date; });
+            r[0].forEach(function (d) { d.forEach(function (l) { (lines[l.order_id] = lines[l.order_id] || []).push({ src: l.source_product, label: label[l.item_id] || "", qty: l.qty }); }); });
+            return rows.map(function (o) {
+              return { channel: o.channel, orderNo: o.channel_order_no, name: o.recipient_name, phone: o.phone || "", zip: o.zip || "", addr: o.address, memo: o.message || "",
+                tracking_no: o.tracking_no, seen: o.updated_at || null, ship_date: dateOf[o.batch_id] || "", lines: lines[o.id] || [] };
+            });
+          });
+        });
+      },
+      // 「둘 다 저장」 때 쓸 번호를 고르려고, 같은 주문번호 뒤에 -2, -3 … 이 붙어 이미 저장된 번호들을 읽는다
+      copies: function (channel, orderNo) {
+        return db.from("orders").select("channel_order_no").eq("channel", channel).like("channel_order_no", orderNo + "-%").limit(200).then(ok)
+          .then(function (d) { return d.map(function (r) { return r.channel_order_no; }); });
+      },
       edit: function (channel, orderNo, order, seen) { return db.rpc("edit_order", { p_channel: channel, p_order_no: orderNo, p_order: order, p_seen: seen }).then(ok); },
       remove: function (channel, orderNo) { return db.rpc("delete_order", { p_channel: channel, p_order_no: orderNo }).then(ok); },
       // 발송일 기간 안의 저장된 주문(저장된 주문 탭 · 건별주문 송장 목록). 서버는 한 번에 1000줄까지만 주므로 나눠 읽는다.

@@ -189,6 +189,12 @@ table.sheet { width: auto; min-width: 100%; }
 table.sheet th, table.sheet td { border: 1px solid var(--line); padding: 4px 8px; }
 table.sheet thead th { position: sticky; top: 0; background: var(--paper); }
 table.sheet td.rn { color: var(--muted); background: var(--paper); text-align: right; font-size: 11px; }
+table.sheet tr.pick { cursor: pointer; }
+table.sheet tr.pick:hover td { background: var(--paper); }
+table.sheet tr.edited td { background: var(--cond-soft); }
+table.sheet button.rowedit { padding: 0 4px; min-height: 0; font-size: 11px; text-decoration: underline; }
+.dupcard { margin-top: 10px; }
+table.cmp td { vertical-align: top; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .chip { border: 1px solid var(--line); border-radius: 999px; padding: 2px 4px 2px 10px; background: var(--surface); font-size: 13px; }
 .modal-back { position: fixed; inset: 0; background: rgba(0, 0, 0, .45); display: flex; align-items: flex-start; justify-content: center; padding: 6vh 12px; overflow: auto; z-index: 20; }
