@@ -629,7 +629,9 @@ window.HanetteOrders = function (app, DATA, API) {
   var CJ_HEAD = ["받는분성함", "받는분우편번호", "받는분주소(전체, 분할)", "받는분전화번호", "박스타입(국)", "품목코드", "품목명", "박스수량", "기본운임", "운임구분", "배송메세지1", "고객주문번호"];
   var POST_HEAD = ["받는분성함", "받는분우편번호", "받는분주소(전체, 분할)", "받는분전화번호", "박스타입", "부피", "품목명", "고객주문번호"];
   function isCJ(o) { return o.c.box[4] === "CJ"; }
-  function cjRows(list) { return [CJ_HEAD].concat(list.filter(isCJ).map(function (o) { return [o.name, o.zip, o.addr, o.phone, o.c.box[3], "", itemText(o), 1, "", "", o.memo, PREFIX[o.channel] + "-" + o.orderNo].map(plain); })); }
+  // 네이버만(회원님 12-10): 배송메세지1 = 「파손주의」 하나로. 고객이 적은 메세지는 주소 뒤에 붙인다. 서버에 저장하는 주소·메모는 그대로 둔다.
+  function cjAddrMemo(ch, addr, memo) { memo = String(memo == null ? "" : memo).trim(); return ch === "naver" ? [addr + (memo ? " " + memo : ""), "파손주의"] : [addr, memo]; }
+  function cjRows(list) { return [CJ_HEAD].concat(list.filter(isCJ).map(function (o) { var am = cjAddrMemo(o.channel, o.addr, o.memo); return [o.name, o.zip, am[0], o.phone, o.c.box[3], "", itemText(o), 1, "", "", am[1], PREFIX[o.channel] + "-" + o.orderNo].map(plain); })); }
   function postRows(list) { return [POST_HEAD].concat(list.filter(function (o) { return !isCJ(o); }).map(function (o) { return [o.name, o.zip, o.addr, o.phone, o.c.box[0], o.c.box[2], itemText(o), PREFIX[o.channel] + "-" + o.orderNo].map(plain); })); }
   function give(ch, list) {
     var cj = cjRows(list), post = postRows(list);
@@ -923,7 +925,7 @@ window.HanetteOrders = function (app, DATA, API) {
               findBad = !list.length;
               if (list.length) download("CJ접수-" + d + ".xlsx", [CJ_HEAD].concat(list.map(function (r) {
                 var bx = DATA.boxes.filter(function (b) { return b[0] === r.box; })[0];
-                return [r.name, r.zip, r.address, r.phone, bx ? bx[3] : "", "", r.label, 1, "", "", r.memo, (PREFIX[r.channel] || "") + "-" + r.order_no].map(plain);
+                var am = cjAddrMemo(r.channel, r.address, r.memo); return [r.name, r.zip, am[0], r.phone, bx ? bx[3] : "", "", r.label, 1, "", "", am[1], (PREFIX[r.channel] || "") + "-" + r.order_no].map(plain);
               })));
               findNote = list.length ? d + " 발송일의 CJ 주문 가운데 아직 송장번호가 없는 " + list.length + "건을 받았습니다." : d + " 발송일에는 송장번호가 없는 CJ 주문이 없습니다.";
               render();
