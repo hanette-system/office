@@ -1,7 +1,7 @@
-// 하네뜨 백오피스 · 제품 관리
+// 하네뜨 백오피스 · 제품 등록
 // 목록: 제품마다 분류 · 규격 · 가격 · 소비기한 · 원재료 수 · 제조 과정 연결. 한 줄을 누르면 그 제품을 고친다.
 // 제조 과정은 여기서 적지 않는다. 업무 매뉴얼의 「제품별 순서」에 있는 제품을 이어 두면 그 순서를 그대로 보여 준다.
-// 가격과 원재료는 「제품 관리」가 열린 사람만 서버에서 읽는다. 화면 글자는 모두 textContent 로 넣는다.
+// 가격과 원재료는 「제품 등록」이 열린 사람만 서버에서 읽는다. 화면 글자는 모두 textContent 로 넣는다.
 window.HanetteProducts = function (box, db) {
   "use strict";
   function el(tag, attrs, kids) {
@@ -177,7 +177,7 @@ window.HanetteProducts = function (box, db) {
   function render() {
     var keep = document.activeElement && document.activeElement.id;
     box.textContent = "";
-    if (missing) { box.appendChild(el("section", { class: "panel" }, [el("h2", { text: "제품 관리가 아직 서버에 준비되지 않았습니다" }), el("p", { class: "hint", text: "서버 준비(SQL)를 마친 뒤에 쓸 수 있습니다." })])); return; }
+    if (missing) { box.appendChild(el("section", { class: "panel" }, [el("h2", { text: "제품 등록이 아직 서버에 준비되지 않았습니다" }), el("p", { class: "hint", text: "서버 준비(SQL)를 마친 뒤에 쓸 수 있습니다." })])); return; }
     if (!data) { box.appendChild(el("section", { class: "panel" }, [el("p", { class: err ? "warn" : "hint", role: "status", text: err ? "불러오지 못했습니다: " + err : "불러오는 중입니다." })])); return; }
     box.appendChild(form ? formView() : listView());
     var f = keep && document.getElementById(keep); if (f) f.focus();

@@ -81,7 +81,7 @@ window.HanetteAdmin = function (box, db, opts) {
     return el("div", { class: "inner" }, [el("h2", { text: "화면별 권한" }),
       el("p", { class: "hint", text: "켜면 직원 계정에도 그 화면이 보입니다. 바꾼 것은 직원 쪽에서 새로 고친 뒤부터 적용됩니다." }),
       el("div", { class: "tablewrap" }, [el("table", { class: "holds admin", id: "rule-table" }, [el("thead", {}, [el("tr", {}, ["화면", "관리자", "직원"].map(function (h) { return el("th", { text: h }); }))]), tb])]),
-      el("p", { class: "hint", text: "「주문 취합」과 재고관리 전체는 서버에서도 막습니다(꺼져 있으면 직원 계정으로는 자료 자체를 읽지 못합니다). 업무 매뉴얼, 그리고 재고관리 안의 화면 나눔(날짜별 · 임박 · 추이)은 화면에서 가리는 것입니다." })]);
+      el("p", { class: "hint", text: "「주문 취합」과 재고 관리 전체는 서버에서도 막습니다(꺼져 있으면 직원 계정으로는 자료 자체를 읽지 못합니다). 업무 매뉴얼, 그리고 재고 관리 안의 화면 나눔(날짜별 · 임박 · 추이)은 화면에서 가리는 것입니다." })]);
   }
   function render() {
     var keep = document.activeElement && document.activeElement.id;

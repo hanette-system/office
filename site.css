@@ -213,7 +213,7 @@ table.cmp td { vertical-align: top; }
 .tabbar input[type="date"], .tabbar select { height: 40px; padding: 4px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); }
 .tabbody { padding: 14px; }
 
-/* ── 재고관리 · 사용자와 권한 ── */
+/* ── 재고 관리 · 사용자와 권한 ── */
 .home-admin { max-width: 760px; margin: 0 auto; width: 100%; display: flex; justify-content: flex-end; }
 .stock input, .stock select, .stock textarea, .admin input[type="text"], .admin select { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; min-height: 40px; }
 .stock textarea { width: 100%; resize: vertical; }
@@ -256,7 +256,7 @@ table.inv tr.saved td { background: var(--accent-soft); }
 /* 큰 글씨(회원님 12-11): 재고 표의 수량 칸이 .num(큰 숫자) 규칙을 물려받아 혼자 커 보이던 것을 되돌린다 */
 table.inv td.num, table.inv th.num { font-size: inherit; font-weight: inherit; }
 table.inv td.num input { width: 96px; font-weight: 600; }
-/* ── 제품 관리 ── */
+/* ── 제품 등록 ── */
 .products input[type="text"], .products select, .products textarea { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; min-height: 44px; }
 .products textarea { width: 100%; resize: vertical; }
 .products .between { justify-content: space-between; }
@@ -273,3 +273,28 @@ table.inv td.num input { width: 96px; font-weight: 600; }
 .products ol.steps { margin: 0; padding-left: 1.6em; display: flex; flex-direction: column; gap: 4px; }
 .products label.check { display: inline-flex; gap: 8px; align-items: center; }
 .products button.big { padding: 10px 28px; min-height: 48px; font-weight: 600; }
+/* ── 개선사항 게시판 ── */
+.board input[type="text"], .board textarea { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; min-height: 44px; width: 100%; }
+.board textarea { resize: vertical; }
+.board .between { justify-content: space-between; }
+.board .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.board .seg button { border: 0; border-radius: 0; padding: 8px 16px; min-height: 44px; background: var(--surface); }
+.board .seg button.on { background: var(--accent); color: var(--surface); font-weight: 600; }
+.board .posts { display: flex; flex-direction: column; gap: 8px; }
+.board .post { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; display: flex; flex-direction: column; gap: 10px; }
+.board .post.open { border-color: var(--accent); }
+.board .post.isdone .btitle { color: var(--muted); text-decoration: line-through; }
+.board .bhead { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; }
+.board .bhead label.check { display: inline-flex; gap: 6px; align-items: center; white-space: nowrap; }
+.board .bhead input[type="checkbox"] { width: 22px; height: 22px; }
+.board .state { color: var(--danger); font-weight: 600; }
+.board .state.done { color: var(--accent); }
+.board button.btitle { flex: 1 1 240px; text-align: left; border: 0; background: transparent; padding: 4px 0; font-weight: 600; font-size: 18px; overflow-wrap: anywhere; }
+.board button.btitle:hover { text-decoration: underline; }
+.board .btext { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.board .bbody { display: flex; flex-direction: column; gap: 10px; }
+.board h3 { margin: 0; font-size: 16px; font-weight: 600; border-top: 1px solid var(--line); padding-top: 10px; }
+.board .cmts { display: flex; flex-direction: column; gap: 6px; }
+.board .cmt { background: var(--paper); border-radius: 6px; padding: 8px 10px; }
+.board .cmtadd { display: flex; gap: 8px; align-items: flex-start; }
+.board .cmtadd button { white-space: nowrap; min-height: 44px; }

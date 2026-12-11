@@ -1,4 +1,4 @@
-// 하네뜨 백오피스 · 재고관리 (하루 시작·끝에 제품 수를 센다)
+// 하네뜨 백오피스 · 재고 관리 (하루 시작·끝에 제품 수를 센다)
 // 탭: 세기 · 날짜별 보기 · 소비기한 임박 · 추이와 통계 · 설정(관리자). 어느 탭이 보이는지는 관리자 화면의 권한이 정한다.
 // 공용 계정 하나로 여러 사람이 쓰므로, 누가 셌는지는 이름을 골라서 줄마다 남긴다.
 // 화면 글자는 모두 textContent 로 넣는다.
@@ -491,12 +491,12 @@ window.HanetteStock = function (box, db, opts) {
   function render() {
     var keep = focusNext || (document.activeElement && document.activeElement.id), t = tab(), ts = tabs();
     focusNext = null; box.textContent = "";
-    if (missing) { box.appendChild(el("section", { class: "panel" }, [el("h2", { text: "재고관리가 아직 서버에 준비되지 않았습니다" }), el("p", { class: "hint", text: "관리자가 서버 준비(SQL)를 마친 뒤에 쓸 수 있습니다." })])); return; }
+    if (missing) { box.appendChild(el("section", { class: "panel" }, [el("h2", { text: "재고 관리가 아직 서버에 준비되지 않았습니다" }), el("p", { class: "hint", text: "관리자가 서버 준비(SQL)를 마친 뒤에 쓸 수 있습니다." })])); return; }
     if (!loaded) { box.appendChild(el("section", { class: "panel" }, [el("p", { class: loadErr ? "warn" : "hint", role: "status", text: loadErr ? "불러오지 못했습니다: " + loadErr : "불러오는 중입니다." })])); return; }
     if (!ts.length) { box.appendChild(el("section", { class: "panel" }, [el("p", { class: "hint", text: "볼 수 있는 화면이 없습니다. 관리자에게 알려 주세요." })])); return; }
     var body = t === "day" ? dayView() : t === "soon" ? soonView() : t === "stats" ? statsView() : t === "setup" ? setupView() : countView();
     box.appendChild(el("div", { class: "tabwrap stock" }, [
-      el("div", { class: "tabs", role: "navigation", "aria-label": "재고관리 화면" }, ts.map(function (x) { return el("a", { href: "#" + x[0], text: x[1], "aria-current": x[0] === t ? "page" : null }); })),
+      el("div", { class: "tabs", role: "navigation", "aria-label": "재고 관리 화면" }, ts.map(function (x) { return el("a", { href: "#" + x[0], text: x[1], "aria-current": x[0] === t ? "page" : null }); })),
       el("section", { class: "panel tabbody" }, body)]));
     var f = keep && document.getElementById(keep); if (f) f.focus();
   }
