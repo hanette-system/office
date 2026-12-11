@@ -15,7 +15,7 @@
   }
   var app = document.getElementById("app"), who = document.getElementById("who");
   var cfg = window.HANETTE_CONFIG || {};
-  function show(nodes) { app.textContent = ""; nodes.forEach(function (n) { app.appendChild(n); }); }
+  function show(nodes) { app.textContent = ""; nodes.forEach(function (n) { if (n) app.appendChild(n); }); }
 
   if (!cfg.url || !cfg.publishableKey) {
     show([el("section", { class: "panel center" }, [
@@ -53,11 +53,16 @@
   }
 
   var nav = document.getElementById("nav");
-  // 화면은 넷: 처음(버튼 둘) · orders/ (주문 취합) · manual/ (업무 매뉴얼) (발송 준비표는 주문 취합 안의 탭). 어느 화면인지는 body 의 data-page 가 알려 준다.
+  // 화면: 처음(문 셋) · orders/ (주문 취합 · 발송 준비표는 그 안의 탭) · manual/ (업무 매뉴얼) · stock/ (재고관리) · admin/ (사용자와 권한 · 관리자만).
+  // 어느 화면인지는 body 의 data-page 가 알려 준다. 누가 무엇을 쓰는지는 서버의 access_rules 가 정한다(관리자는 언제나 다 쓴다).
   var PAGE = document.body.getAttribute("data-page") || "home";
   var HOME = document.body.getAttribute("data-home") || "./";
   var TABS = [["tasks", "테스크 정의"], ["products", "제품별 순서"], ["board", "배치판"]];
-  var manual = null, orders = null, member = null, userId = null;
+  var manual = null, orders = null, stock = null, admin = null, member = null, userId = null;
+  var rules = null;   // { key: 직원에게 열렸는가 }. null = 서버에 권한 표가 아직 없음(그때는 전처럼 구성원이면 다 쓴다)
+  var NEED = { orders: ["orders"], manual: ["manual"], stock: ["inv_count", "inv_day", "inv_soon", "inv_stats"] };
+  function can(key) { return !!member && (member.role === "owner" || !rules || rules[key] === true); }
+  function canPage(page) { return page === "admin" ? !!member && member.role === "owner" : (NEED[page] || []).some(can); }
   function tab() { var h = location.hash.slice(1); return TABS.some(function (p) { return p[0] === h; }) ? h : "tasks"; }
 
   function drawNav() {
@@ -71,14 +76,16 @@
     });
   }
   function homeView() {
-    show([el("div", { class: "doors" }, [
-      el("a", { class: "door", href: "orders/" }, [
-        el("span", { class: "door-no", text: "1" }), el("span", { class: "door-name", text: "주문 취합" }),
-        el("span", { class: "hint", text: "주문을 택배 양식 하나로 모으고, 송장번호를 다시 나눠 줍니다. 발송 준비표도 여기에 있습니다." })]),
-      el("a", { class: "door", href: "manual/" }, [
-        el("span", { class: "door-no", text: "2" }), el("span", { class: "door-name", text: "업무 매뉴얼" }),
-        el("span", { class: "hint", text: "테스크, 제품별 순서, 누가 언제 하는지 놓는 배치판." })])
-    ])]);
+    var doors = [
+      ["orders", "orders/", "1", "주문 취합", "주문을 택배 양식 하나로 모으고, 송장번호를 다시 나눠 줍니다. 발송 준비표도 여기에 있습니다."],
+      ["manual", "manual/", "2", "업무 매뉴얼", "테스크, 제품별 순서, 누가 언제 하는지 놓는 배치판."],
+      ["stock", "stock/", "3", "재고관리", "하루의 시작과 끝에 어디에 어떤 제품이 몇 개 있는지 세어 남깁니다. 소비기한이 가까운 것도 여기서 봅니다."]
+    ].filter(function (d) { return canPage(d[0]); });
+    show([el("div", { class: "doors" }, doors.map(function (d) {
+      return el("a", { class: "door", href: d[1], id: "door-" + d[0] }, [el("span", { class: "door-no", text: d[2] }), el("span", { class: "door-name", text: d[3] }), el("span", { class: "hint", text: d[4] })]);
+    })),
+    !doors.length ? el("section", { class: "panel center" }, [el("p", { class: "hint", text: "볼 수 있는 화면이 없습니다. 관리자에게 알려 주세요." })]) : null,
+    member.role === "owner" ? el("div", { class: "home-admin" }, [el("a", { class: "button", id: "to-admin", href: "admin/", text: "사용자 · 권한 관리" })]) : null]);
   }
   // 제품 자료는 로그인한 구성원만 서버에서 받는다(사이트 파일에 두지 않는다).
   // 꼴: items[{label, kg, parts}] · names{부르는 이름 → 판매 단위} · aliases{naver, idus}{상품명 → 판매 단위} · boxes[[박스, 최대무게, 부피, 크기, 택배사]]
@@ -229,6 +236,20 @@
     if (!member) return;
     drawNav();
     if (PAGE === "home") { if (!document.querySelector(".doors")) homeView(); return; }
+    if (!canPage(PAGE)) {
+      show([el("section", { class: "panel center" }, [el("h2", { text: "이 화면을 볼 권한이 없습니다" }), el("p", { class: "hint", text: "필요하면 관리자에게 알려 주세요." }), el("div", { class: "row" }, [el("a", { class: "button", href: HOME, text: "처음으로" })])])]);
+      return;
+    }
+    if (PAGE === "stock" || PAGE === "admin") {
+      var holder = PAGE === "stock" ? stock : admin;
+      if (!holder) {
+        holder = el("div", { class: PAGE });
+        if (PAGE === "stock") { stock = holder; window.HanetteStock(holder, db, { can: can, isOwner: member.role === "owner" }); }
+        else { admin = holder; window.HanetteAdmin(holder, db, { userId: userId }); }
+      }
+      if (!holder.isConnected) show([holder]);
+      return;
+    }
     if (PAGE === "orders") {
       // 붙여 넣은 내용은 이 화면 안에서만 계산한다. 서버로 보내거나 저장하지 않는다.
       if (!orders) {
@@ -264,7 +285,7 @@
 
   function signedIn(session) {
     if (userId === session.user.id && member) return; // 토큰 갱신 때마다 화면을 다시 그리지 않는다
-    userId = session.user.id; member = null; manual = null; orders = null; stage = "";
+    userId = session.user.id; member = null; rules = null; manual = null; orders = null; stock = null; admin = null; stage = "";
     who.textContent = "";
     who.appendChild(el("span", { class: "hint", text: session.user.email }));
     who.appendChild(el("button", { type: "button", text: "로그아웃", onclick: function () { db.auth.signOut(); } }));
@@ -281,10 +302,17 @@
       if (!r.data) {
         status.textContent = "로그인은 되었지만 구성원으로 등록되어 있지 않습니다. 관리자에게 등록을 부탁해 주세요."; return;
       }
-      member = r.data; draw();
+      // 화면별 권한을 읽는다. 표가 아직 없으면(서버 준비 전) 전처럼 구성원이면 다 쓴다.
+      db.from("access_rules").select("key, staff").then(function (a) {
+        rules = null;
+        if (!a.error) { rules = {}; a.data.forEach(function (x) { rules[x.key] = !!x.staff; }); }
+        member = r.data;
+        who.insertBefore(el("span", { class: "hint", id: "who-role", text: member.name + " · " + (member.role === "owner" ? "관리자" : "직원") }), who.firstChild);
+        draw();
+      });
     });
   }
-  function signedOut() { userId = null; member = null; manual = null; orders = null; stage = ""; drawNav(); loginView(); }
+  function signedOut() { userId = null; member = null; rules = null; manual = null; orders = null; stock = null; admin = null; stage = ""; drawNav(); loginView(); }
 
   db.auth.onAuthStateChange(function (event, session) {
     // 콜백 안에서 바로 다른 요청을 보내면 멈출 수 있어 한 박자 늦춘다

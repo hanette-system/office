@@ -1,0 +1,506 @@
+// 하네뜨 백오피스 · 재고관리 (하루 시작·끝에 제품 수를 센다)
+// 탭: 세기 · 날짜별 보기 · 소비기한 임박 · 추이와 통계 · 설정(관리자). 어느 탭이 보이는지는 관리자 화면의 권한이 정한다.
+// 공용 계정 하나로 여러 사람이 쓰므로, 누가 셌는지는 이름을 골라서 줄마다 남긴다.
+// 화면 글자는 모두 textContent 로 넣는다.
+window.HanetteStock = function (box, db, opts) {
+  "use strict";
+  function el(tag, attrs, kids) {
+    var n = document.createElement(tag);
+    if (attrs) Object.keys(attrs).forEach(function (k) {
+      var v = attrs[k];
+      if (k === "text") n.textContent = v;
+      else if (k === "class") n.className = v;
+      else if (k.slice(0, 2) === "on") n.addEventListener(k.slice(2), v);
+      else if (v !== false && v != null) n.setAttribute(k, v === true ? "" : v);
+    });
+    (kids || []).forEach(function (c) { if (c) n.appendChild(c); });
+    return n;
+  }
+  var can = opts.can, isOwner = !!opts.isOwner;
+  var TABS = [["count", "세기", "inv_count"], ["day", "날짜별 보기", "inv_day"], ["soon", "소비기한 임박", "inv_soon"], ["stats", "추이와 통계", "inv_stats"], ["setup", "설정", null]];
+  var PHASE = { open: "하루 시작", close: "하루 끝" };
+  var KIND = { expiry: "소비기한", made: "생산일", none: "날짜 없음" };
+  var DOW = ["일", "월", "화", "수", "목", "금", "토"];
+
+  /* ---------- 작은 도구 ---------- */
+  function pad(n) { return (n < 10 ? "0" : "") + n; }
+  function iso(d) { return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()); }
+  function today() { return iso(new Date()); }
+  function parse(s) { var p = String(s).split("-"); return new Date(+p[0], +p[1] - 1, +p[2]); }
+  function addDays(s, n) { var d = parse(s); d.setDate(d.getDate() + n); return iso(d); }
+  function daysBetween(a, b) { return Math.round((parse(b) - parse(a)) / 86400000); }
+  function short(s) { var d = parse(s); return (d.getMonth() + 1) + "/" + d.getDate() + " (" + DOW[d.getDay()] + ")"; }
+  function num(v) { var n = parseFloat(v); return isNaN(n) ? 0 : n; }
+  function fmt(n) { n = Math.round(num(n) * 100) / 100; return String(n); }
+  function signed(n) { n = Math.round(n * 100) / 100; return (n > 0 ? "+" : "") + n; }
+  function ok(r) { if (r.error) throw new Error(r.error.message); return r.data; }
+  function fail(e) { return e && e.message ? e.message : String(e); }
+  function notReady(e) { return /does not exist|schema cache|Could not find|PGRST205|42P01/i.test(fail(e)); }
+  var toastTimer = null;
+  function toast(text, isBad) {
+    var old = document.getElementById("toast"); if (old) old.remove();
+    document.body.appendChild(el("div", { id: "toast", class: "toast" + (isBad ? " bad" : ""), role: "status", text: text }));
+    clearTimeout(toastTimer); toastTimer = setTimeout(function () { var t = document.getElementById("toast"); if (t) t.remove(); }, isBad ? 8000 : 3500);
+  }
+  function chunks(ids, fn) {
+    var parts = []; for (var i = 0; i < ids.length; i += 100) parts.push(ids.slice(i, i + 100));
+    return Promise.all(parts.map(fn)).then(function (rs) { return [].concat.apply([], rs); });
+  }
+
+  /* ---------- 상태 ---------- */
+  var places = [], people = [], products = [], pname = {}, plname = {}, shelf = {};
+  var loaded = false, loadErr = "", missing = false;
+  var date = today(), phase = new Date().getHours() < 14 ? "open" : "close", who = "";
+  var sheet = null, lines = [], sheetState = "", busy = false;          // sheetState: "" | "loading" | "ready" | "error"
+  var dayDate = today(), daySort = "place", day = null;
+  var soonDays = 7, soon = null;
+  var statDays = 14, stats = null;
+
+  function tabs() { return TABS.filter(function (t) { return t[2] ? can(t[2]) : isOwner; }); }
+  function tab() { var h = location.hash.slice(1), ts = tabs(); return ts.some(function (t) { return t[0] === h; }) ? h : (ts[0] ? ts[0][0] : ""); }
+  function expiryOf(l) {
+    if (!l.lot_date) return null;
+    if (l.date_kind === "expiry") return l.lot_date;
+    if (l.date_kind === "made" && shelf[l.product_id] != null) return addDays(l.lot_date, shelf[l.product_id]);
+    return null;
+  }
+  function dateText(l) { return l.date_kind === "none" ? "-" : (l.date_kind === "expiry" ? "소비 " : "생산 ") + l.lot_date; }
+
+  /* ---------- 읽기 ---------- */
+  function loadBase() {
+    return Promise.all([
+      db.from("inv_places").select("id, name, sort, active").order("sort").order("id").then(ok),
+      db.from("inv_people").select("id, name, active").order("name").then(ok),
+      db.from("products").select("id, name, shelf_days, active").order("id").then(ok)
+    ]).then(function (r) {
+      places = r[0]; people = r[1]; products = r[2]; pname = {}; plname = {}; shelf = {};
+      products.forEach(function (p) { pname[p.id] = p.name; shelf[p.id] = p.shelf_days; });
+      places.forEach(function (p) { plname[p.id] = p.name; });
+      loaded = true;
+    });
+  }
+  function readSheet(d, ph) {
+    return db.from("inv_sheets").select("id, count_date, phase, note, done, done_by").eq("count_date", d).eq("phase", ph).maybeSingle().then(ok).then(function (s) {
+      if (!s) return { sheet: null, lines: [] };
+      return db.from("inv_lines").select("id, sheet_id, place_id, product_id, qty, date_kind, lot_date, note, counted_by").eq("sheet_id", s.id).order("id").then(ok).then(function (ls) { return { sheet: s, lines: ls }; });
+    });
+  }
+  function loadSheet() {
+    sheetState = "loading"; sheet = null; lines = [];
+    var d = date, ph = phase;
+    readSheet(d, ph).then(function (r) {
+      if (d !== date || ph !== phase) return;
+      sheet = r.sheet; lines = r.lines; sheetState = "ready"; render();
+    }, function (e) { sheetState = "error"; loadErr = fail(e); render(); });
+  }
+  function ensureSheet() {
+    if (sheet) return Promise.resolve(sheet);
+    return db.from("inv_sheets").insert({ count_date: date, phase: phase }).select("id, count_date, phase, note, done, done_by").single().then(function (r) {
+      if (r.error) return readSheet(date, phase).then(function (x) { if (!x.sheet) throw new Error(r.error.message); sheet = x.sheet; lines = x.lines; return sheet; });   // 다른 기기가 먼저 만들었을 때
+      sheet = r.data; return sheet;
+    });
+  }
+  function locked() { return !!(sheet && sheet.done && !isOwner); }
+
+  /* ---------- 세기 ---------- */
+  function productSelect(id, current, label) {
+    var s = el("select", { id: id, "aria-label": label });
+    s.appendChild(el("option", { value: "", text: "제품 고르기" }));
+    products.forEach(function (p) { if (!p.active && p.id !== current) return; var o = el("option", { value: p.id, text: p.name }); if (p.id === current) o.selected = true; s.appendChild(o); });
+    return s;
+  }
+  function kindSelect(id, current, label) {
+    var s = el("select", { id: id, "aria-label": label });
+    Object.keys(KIND).forEach(function (k) { var o = el("option", { value: k, text: KIND[k] }); if (k === current) o.selected = true; s.appendChild(o); });
+    return s;
+  }
+  function needWho() { if (who) return true; toast("작성자를 먼저 골라 주세요.", true); return false; }
+  function saveLine(l, patch, node) {
+    var next = Object.assign({}, l, patch);
+    if (next.date_kind === "none") next.lot_date = null;
+    if (next.date_kind !== "none" && !next.lot_date) { toast("날짜를 넣어 주세요. 날짜가 없으면 「날짜 없음」을 고릅니다.", true); render(); return; }
+    if (!(num(next.qty) >= 0) || next.qty === "") { toast("수량은 0 이상의 숫자로 넣어 주세요.", true); render(); return; }
+    var row = { place_id: next.place_id, product_id: next.product_id, qty: num(next.qty), date_kind: next.date_kind, lot_date: next.lot_date, note: next.note || "", counted_by: who || l.counted_by };
+    db.from("inv_lines").update(row).eq("id", l.id).then(function (r) {
+      if (r.error) { toast("고치지 못했습니다: " + r.error.message, true); render(); return; }
+      Object.assign(l, row);
+      if (node) { node.classList.add("saved"); setTimeout(function () { node.classList.remove("saved"); }, 900); }
+      var by = document.getElementById("by-" + l.id); if (by) by.textContent = l.counted_by;
+    });
+  }
+  function lineRow(l) {
+    var off = locked();
+    var tr = el("tr", { id: "line-" + l.id });
+    var prod = productSelect("lp-" + l.id, l.product_id, "제품"); prod.disabled = off;
+    var qty = el("input", { type: "number", id: "lq-" + l.id, min: "0", step: "any", inputmode: "decimal", "aria-label": "수량", disabled: off }); qty.value = fmt(l.qty);
+    var kind = kindSelect("lk-" + l.id, l.date_kind, "날짜 종류"); kind.disabled = off;
+    var dt = el("input", { type: "date", id: "ld-" + l.id, "aria-label": "날짜", disabled: off || l.date_kind === "none" }); dt.value = l.lot_date || "";
+    var note = el("input", { type: "text", id: "ln-" + l.id, "aria-label": "특이사항", placeholder: "특이사항", disabled: off }); note.value = l.note || "";
+    function guard(fn) { return function () { if (!needWho()) { render(); return; } fn(); }; }
+    prod.addEventListener("change", guard(function () { if (!prod.value) { render(); return; } saveLine(l, { product_id: +prod.value }, tr); }));
+    qty.addEventListener("change", guard(function () { saveLine(l, { qty: qty.value }, tr); }));
+    kind.addEventListener("change", guard(function () {
+      if (kind.value === "none") { dt.value = ""; dt.disabled = true; saveLine(l, { date_kind: "none", lot_date: null }, tr); }
+      else { dt.disabled = false; if (dt.value) saveLine(l, { date_kind: kind.value, lot_date: dt.value }, tr); else { l.date_kind = kind.value; dt.focus(); } }
+    }));
+    dt.addEventListener("change", guard(function () { if (dt.value) saveLine(l, { date_kind: kind.value, lot_date: dt.value }, tr); }));
+    note.addEventListener("change", guard(function () { saveLine(l, { note: note.value.trim() }, tr); }));
+    var ex = expiryOf(l), left = ex ? daysBetween(today(), ex) : null;
+    [el("td", {}, [prod]), el("td", { class: "num" }, [qty]), el("td", {}, [kind]), el("td", {}, [dt]),
+      el("td", { class: left != null && left <= 3 ? "bad" : "hint", text: left == null ? "" : left < 0 ? "지남" : left === 0 ? "오늘" : "D-" + left }),
+      el("td", { class: "grow" }, [note]), el("td", { class: "hint", id: "by-" + l.id, text: l.counted_by }),
+      el("td", {}, [off ? null : el("button", { type: "button", class: "quiet", text: "×", title: "이 줄 지우기", "aria-label": "이 줄 지우기", onclick: function () {
+        db.from("inv_lines").delete().eq("id", l.id).then(function (r) {
+          if (r.error) { toast("지우지 못했습니다: " + r.error.message, true); return; }
+          lines.splice(lines.indexOf(l), 1); render();
+        });
+      } })])
+    ].forEach(function (td) { tr.appendChild(td); });
+    return tr;
+  }
+  var lastKind = {};   // 제품마다 마지막에 고른 날짜 종류(같은 제품은 보통 같은 종류로 센다)
+  function addRow(place) {
+    var pid = "ap-" + place.id;
+    var prod = productSelect(pid, null, place.name + "에 더할 제품");
+    var qty = el("input", { type: "number", id: "aq-" + place.id, min: "0", step: "any", inputmode: "decimal", placeholder: "수량", "aria-label": "수량" });
+    var kind = kindSelect("ak-" + place.id, "expiry", "날짜 종류");
+    var dt = el("input", { type: "date", id: "ad-" + place.id, "aria-label": "날짜" });
+    var note = el("input", { type: "text", id: "an-" + place.id, placeholder: "특이사항", "aria-label": "특이사항" });
+    prod.addEventListener("change", function () { var k = lastKind[prod.value]; if (k) { kind.value = k; dt.disabled = k === "none"; } });
+    kind.addEventListener("change", function () { dt.disabled = kind.value === "none"; if (dt.disabled) dt.value = ""; });
+    function add() {
+      if (busy || !needWho()) return;
+      if (!prod.value) { toast("제품을 골라 주세요.", true); prod.focus(); return; }
+      if (qty.value === "" || !(num(qty.value) >= 0)) { toast("수량을 넣어 주세요.", true); qty.focus(); return; }
+      if (kind.value !== "none" && !dt.value) { toast("날짜를 넣어 주세요. 날짜가 없으면 「날짜 없음」을 고릅니다.", true); dt.focus(); return; }
+      busy = true;
+      var row = { place_id: place.id, product_id: +prod.value, qty: num(qty.value), date_kind: kind.value, lot_date: kind.value === "none" ? null : dt.value, note: note.value.trim(), counted_by: who };
+      lastKind[prod.value] = kind.value;
+      ensureSheet().then(function (s) {
+        row.sheet_id = s.id;
+        return db.from("inv_lines").insert(row).select("id, sheet_id, place_id, product_id, qty, date_kind, lot_date, note, counted_by").single().then(ok);
+      }).then(function (l) { busy = false; lines.push(l); focusNext = pid; render(); },
+        function (e) { busy = false; toast("더하지 못했습니다: " + fail(e), true); });
+    }
+    [qty, dt, note].forEach(function (i) { i.addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); add(); } }); });
+    return el("tr", { class: "addrow" }, [el("td", {}, [prod]), el("td", { class: "num" }, [qty]), el("td", {}, [kind]), el("td", {}, [dt]), el("td"), el("td", { class: "grow" }, [note]),
+      el("td", { colspan: "2" }, [el("button", { type: "button", class: "primary", id: "add-" + place.id, text: "더하기", onclick: add })])]);
+  }
+  var focusNext = null;
+  // 직전 기록(바로 앞의 시작 또는 끝)을 그대로 가져와서, 달라진 곳만 고치게 한다
+  function copyPrevious() {
+    if (busy || !needWho()) return;
+    busy = true; render();
+    db.from("inv_sheets").select("id, count_date, phase").lte("count_date", date).order("count_date", { ascending: false }).limit(12).then(ok).then(function (ss) {
+      ss = ss.filter(function (s) { return s.count_date < date || (s.count_date === date && phase === "close" && s.phase === "open"); })
+        .sort(function (a, b) { return a.count_date === b.count_date ? (a.phase === "close" ? -1 : 1) : (a.count_date < b.count_date ? 1 : -1); });
+      function tryAt(i) {
+        if (i >= ss.length) return null;
+        return db.from("inv_lines").select("place_id, product_id, qty, date_kind, lot_date").eq("sheet_id", ss[i].id).order("id").then(ok).then(function (ls) { return ls.length ? { from: ss[i], lines: ls } : tryAt(i + 1); });
+      }
+      return tryAt(0);
+    }).then(function (found) {
+      if (!found) { busy = false; toast("가져올 직전 기록이 없습니다."); render(); return; }
+      return ensureSheet().then(function (s) {
+        return db.from("inv_lines").insert(found.lines.map(function (l) { return { sheet_id: s.id, place_id: l.place_id, product_id: l.product_id, qty: num(l.qty), date_kind: l.date_kind, lot_date: l.lot_date, note: "", counted_by: who }; }))
+          .select("id, sheet_id, place_id, product_id, qty, date_kind, lot_date, note, counted_by").then(ok);
+      }).then(function (ls) {
+        busy = false; lines = lines.concat(ls);
+        toast(short(found.from.count_date) + " " + PHASE[found.from.phase] + " 기록 " + ls.length + "줄을 가져왔습니다. 달라진 수량만 고쳐 주세요."); render();
+      });
+    }).then(null, function (e) { busy = false; toast("가져오지 못했습니다: " + fail(e), true); render(); });
+  }
+  function whoPicker() {
+    var act = people.filter(function (p) { return p.active; });
+    var kids = [el("span", { class: "label", text: "작성자" })];
+    act.forEach(function (p) { kids.push(el("button", { type: "button", class: "who" + (who === p.name ? " on" : ""), "aria-pressed": who === p.name ? "true" : "false", text: p.name, onclick: function () { who = p.name; render(); } })); });
+    if (!act.length) {
+      var free = el("input", { type: "text", id: "who-free", placeholder: "이름", "aria-label": "작성자 이름" }); free.value = who;
+      free.addEventListener("change", function () { who = free.value.trim(); render(); });
+      kids.push(free, el("span", { class: "hint", text: isOwner ? "「설정」에서 작성자 이름을 넣어 두면 단추로 고릅니다." : "관리자가 작성자 이름을 넣어 두면 단추로 고릅니다." }));
+    }
+    return el("div", { class: "row whos", id: "who-row" }, kids);
+  }
+  function countView() {
+    var d = el("input", { type: "date", id: "count-date", "aria-label": "날짜" }); d.value = date;
+    d.addEventListener("change", function () { if (d.value) { date = d.value; loadSheet(); render(); } });
+    var kids = [el("div", { class: "row tabbar" }, [el("label", { for: "count-date", text: "날짜" }), d,
+      el("div", { class: "seg", role: "group", "aria-label": "언제 세는가" }, Object.keys(PHASE).map(function (p) {
+        return el("button", { type: "button", id: "phase-" + p, class: phase === p ? "on" : "", "aria-pressed": phase === p ? "true" : "false", text: PHASE[p], onclick: function () { if (phase !== p) { phase = p; loadSheet(); render(); } } });
+      })),
+      date !== today() ? el("span", { class: "warn", text: "오늘이 아닌 날짜입니다." }) : null]), whoPicker()];
+    if (sheetState === "") { loadSheet(); }
+    if (sheetState !== "ready") { kids.push(el("p", { class: sheetState === "error" ? "warn" : "hint", role: "status", text: sheetState === "error" ? "불러오지 못했습니다: " + loadErr : "불러오는 중입니다." })); return kids; }
+    var act = places.filter(function (p) { return p.active || lines.some(function (l) { return l.place_id === p.id; }); });
+    if (!act.length) { kids.push(el("p", { class: "hint", text: isOwner ? "먼저 「설정」에서 공간(어디에 두는지)을 넣어 주세요." : "관리자가 공간을 넣어 두어야 셀 수 있습니다." })); return kids; }
+    var total = 0; lines.forEach(function (l) { total += num(l.qty); });
+    kids.push(el("div", { class: "stats" }, [
+      el("span", { text: short(date) + " " + PHASE[phase] }), el("span", { text: lines.length + "줄 · 합계 " + fmt(total) + "개" }),
+      sheet && sheet.done ? el("span", { class: "done", id: "done-mark", text: "마침" + (sheet.done_by ? " (" + sheet.done_by + ")" : "") }) : el("span", { class: "hint", text: "세는 중" })]));
+    if (locked()) kids.push(el("p", { class: "hint", text: "마친 기록입니다. 고칠 일이 있으면 관리자에게 알려 주세요." }));
+    if (!lines.length && !locked()) kids.push(el("div", { class: "row" }, [
+      el("button", { type: "button", id: "copy-prev", disabled: busy, text: "직전 기록 가져오기", onclick: copyPrevious }),
+      el("span", { class: "hint", text: "바로 앞에 센 기록을 그대로 가져와서, 달라진 수량만 고칩니다. 처음부터 세려면 아래에서 한 줄씩 더합니다." })]));
+    act.forEach(function (p) {
+      var mine = lines.filter(function (l) { return l.place_id === p.id; }), sum = 0;
+      mine.forEach(function (l) { sum += num(l.qty); });
+      var tb = el("tbody"); mine.forEach(function (l) { tb.appendChild(lineRow(l)); });
+      if (!locked()) tb.appendChild(addRow(p));
+      kids.push(el("div", { class: "inner place", id: "place-" + p.id }, [
+        el("div", { class: "row", style: "justify-content:space-between" }, [el("h2", { text: p.name }), el("span", { class: "hint", text: mine.length + "줄 · " + fmt(sum) + "개" })]),
+        el("div", { class: "tablewrap" }, [el("table", { class: "inv" }, [el("thead", {}, [el("tr", {}, ["제품", "수량", "날짜 종류", "날짜", "", "특이사항", "작성자", ""].map(function (h) { return el("th", { text: h }); }))]), tb])])]));
+    });
+    var note = el("textarea", { id: "sheet-note", rows: "2", placeholder: "오늘의 특이사항 (예: 냉장고 2번 온도 높음, 파손 3개 폐기)", "aria-label": "특이사항", disabled: locked() }); note.value = sheet ? sheet.note || "" : "";
+    note.addEventListener("change", function () {
+      var v = note.value.trim();
+      ensureSheet().then(function (s) { return db.from("inv_sheets").update({ note: v }).eq("id", s.id).then(ok); }).then(function () { sheet.note = v; toast("특이사항을 적어 두었습니다."); }, function (e) { toast("적지 못했습니다: " + fail(e), true); });
+    });
+    kids.push(el("div", { class: "inner" }, [el("h2", { text: "특이사항" }), note,
+      el("div", { class: "row" }, [
+        sheet && sheet.done
+          ? (isOwner ? el("button", { type: "button", id: "reopen", text: "다시 열기", onclick: function () {
+              db.from("inv_sheets").update({ done: false, done_by: "" }).eq("id", sheet.id).then(function (r) { if (r.error) { toast("다시 열지 못했습니다: " + r.error.message, true); return; } sheet.done = false; sheet.done_by = ""; render(); });
+            } }) : null)
+          : el("button", { type: "button", class: "primary", id: "finish", disabled: !lines.length, text: PHASE[phase] + " 세기 마침", onclick: function () {
+              if (!needWho()) return;
+              db.from("inv_sheets").update({ done: true, done_by: who }).eq("id", sheet.id).then(function (r) {
+                if (r.error) { toast("마치지 못했습니다: " + r.error.message, true); return; }
+                sheet.done = true; sheet.done_by = who; toast(short(date) + " " + PHASE[phase] + " 세기를 마쳤습니다."); render();
+              });
+            } }),
+        el("span", { class: "hint", text: "줄은 넣는 대로 바로 저장됩니다. 「마침」을 누르면 이 기록을 잠급니다(관리자만 다시 엽니다)." })])]));
+    return kids;
+  }
+
+  /* ---------- 날짜별 보기 ---------- */
+  function loadDay() {
+    var d = dayDate; day = { state: "loading" };
+    Promise.all([readSheet(d, "open"), readSheet(d, "close")]).then(function (r) { if (d !== dayDate) return; day = { state: "ready", open: r[0], close: r[1] }; render(); },
+      function (e) { day = { state: "error", note: fail(e) }; render(); });
+  }
+  function dayView() {
+    var d = el("input", { type: "date", id: "day-date", "aria-label": "날짜" }); d.value = dayDate;
+    d.addEventListener("change", function () { if (d.value) { dayDate = d.value; day = null; render(); } });
+    var sort = el("select", { id: "day-sort", "aria-label": "정렬" });
+    [["place", "공간별"], ["product", "제품별"], ["date", "소비기한 빠른 순"]].forEach(function (o) { var op = el("option", { value: o[0], text: o[1] }); if (daySort === o[0]) op.selected = true; sort.appendChild(op); });
+    sort.addEventListener("change", function () { daySort = sort.value; render(); });
+    var kids = [el("div", { class: "row tabbar" }, [el("label", { for: "day-date", text: "날짜" }), d,
+      el("button", { type: "button", text: "◀ 하루 전", onclick: function () { dayDate = addDays(dayDate, -1); day = null; render(); } }),
+      el("button", { type: "button", text: "하루 뒤 ▶", onclick: function () { dayDate = addDays(dayDate, 1); day = null; render(); } }),
+      el("label", { for: "day-sort", text: "정렬" }), sort])];
+    if (!day) loadDay();
+    if (day.state !== "ready") { kids.push(el("p", { class: day.state === "error" ? "warn" : "hint", role: "status", text: day.state === "error" ? "불러오지 못했습니다: " + day.note : "불러오는 중입니다." })); return kids; }
+    var heads = [];
+    ["open", "close"].forEach(function (ph) {
+      var x = day[ph], n = x.lines.length, by = {};
+      x.lines.forEach(function (l) { if (l.counted_by) by[l.counted_by] = 1; });
+      heads.push(el("div", { class: "inner" }, [el("h2", { text: PHASE[ph] }),
+        el("p", { class: x.sheet ? "" : "hint", text: !x.sheet ? "기록이 없습니다." : n + "줄 · " + (x.sheet.done ? "마침" + (x.sheet.done_by ? " (" + x.sheet.done_by + ")" : "") : "세는 중") + (Object.keys(by).length ? " · 작성자 " + Object.keys(by).join(", ") : "") }),
+        x.sheet && x.sheet.note ? el("p", { class: "note", text: "특이사항: " + x.sheet.note }) : null]));
+    });
+    kids.push(el("div", { class: "pair" }, heads));
+    // 같은 공간 · 제품 · 날짜인 줄을 시작과 끝으로 나란히 놓는다
+    var rows = {}, order = [];
+    ["open", "close"].forEach(function (ph) {
+      day[ph].lines.forEach(function (l) {
+        var k = l.place_id + "|" + l.product_id + "|" + l.date_kind + "|" + (l.lot_date || "");
+        if (!rows[k]) { rows[k] = { place_id: l.place_id, product_id: l.product_id, date_kind: l.date_kind, lot_date: l.lot_date, open: null, close: null, notes: [], by: {} }; order.push(k); }
+        rows[k][ph] = (rows[k][ph] || 0) + num(l.qty);
+        if (l.note) rows[k].notes.push(PHASE[ph] + ": " + l.note);
+        if (l.counted_by) rows[k].by[l.counted_by] = 1;
+      });
+    });
+    var list = order.map(function (k) { return rows[k]; });
+    if (!list.length) { kids.push(el("p", { class: "hint", text: "이 날에 센 기록이 없습니다." })); return kids; }
+    function cmp(a, b) { return a < b ? -1 : a > b ? 1 : 0; }
+    var placeSort = {}; places.forEach(function (p, i) { placeSort[p.id] = i; });
+    list.sort(function (a, b) {
+      var ea = expiryOf(a) || "9999", eb = expiryOf(b) || "9999";
+      if (daySort === "product") return cmp(pname[a.product_id] || "", pname[b.product_id] || "") || cmp(placeSort[a.place_id], placeSort[b.place_id]) || cmp(ea, eb);
+      if (daySort === "date") return cmp(ea, eb) || cmp(pname[a.product_id] || "", pname[b.product_id] || "");
+      return cmp(placeSort[a.place_id], placeSort[b.place_id]) || cmp(pname[a.product_id] || "", pname[b.product_id] || "") || cmp(ea, eb);
+    });
+    var tb = el("tbody"), lastGroup = null;
+    list.forEach(function (r) {
+      var g = daySort === "place" ? r.place_id : daySort === "product" ? r.product_id : null;
+      var diff = r.open != null && r.close != null ? r.close - r.open : null;
+      tb.appendChild(el("tr", { class: g !== lastGroup && lastGroup !== null ? "groupstart" : "" }, [
+        el("td", { text: plname[r.place_id] || "?" }), el("td", { text: pname[r.product_id] || "?" }), el("td", { text: dateText(r) }),
+        el("td", { class: "num", text: r.open == null ? "-" : fmt(r.open) }), el("td", { class: "num", text: r.close == null ? "-" : fmt(r.close) }),
+        el("td", { class: "num" + (diff ? " diff" : ""), text: diff == null ? "" : signed(diff) }),
+        el("td", { class: "wide", text: r.notes.join(" / ") }), el("td", { class: "hint", text: Object.keys(r.by).join(", ") })]));
+      lastGroup = g;
+    });
+    kids.push(el("div", { class: "tablewrap" }, [el("table", { class: "holds inv-day", id: "day-table" }, [el("thead", {}, [el("tr", {}, ["공간", "제품", "날짜", "시작", "끝", "차이", "특이사항", "작성자"].map(function (h) { return el("th", { text: h }); }))]), tb])]));
+    var sum = {}, so = [];
+    list.forEach(function (r) { if (!sum[r.product_id]) { sum[r.product_id] = { open: null, close: null }; so.push(r.product_id); } ["open", "close"].forEach(function (ph) { if (r[ph] != null) sum[r.product_id][ph] = (sum[r.product_id][ph] || 0) + r[ph]; }); });
+    so.sort(function (a, b) { return cmp(pname[a] || "", pname[b] || ""); });
+    var sb = el("tbody");
+    so.forEach(function (id) {
+      var s = sum[id], diff = s.open != null && s.close != null ? s.close - s.open : null;
+      sb.appendChild(el("tr", {}, [el("td", { text: pname[id] || "?" }), el("td", { class: "num", text: s.open == null ? "-" : fmt(s.open) }), el("td", { class: "num", text: s.close == null ? "-" : fmt(s.close) }), el("td", { class: "num" + (diff ? " diff" : ""), text: diff == null ? "" : signed(diff) })]));
+    });
+    kids.push(el("div", { class: "inner" }, [el("h2", { text: "제품별 합계" }), el("p", { class: "hint", text: "차이 = 끝 − 시작. 음수면 그날 줄어든 수(출고·사용), 양수면 늘어난 수(생산·입고)입니다." }),
+      el("div", { class: "tablewrap" }, [el("table", { class: "holds", id: "day-sum" }, [el("thead", {}, [el("tr", {}, ["제품", "시작", "끝", "차이"].map(function (h) { return el("th", { text: h }); }))]), sb])])]));
+    return kids;
+  }
+
+  /* ---------- 소비기한 임박 ---------- */
+  // 가장 최근에 센 기록 하나를 지금의 재고로 본다
+  function latestSheet(upTo) {
+    return db.from("inv_sheets").select("id, count_date, phase, done").lte("count_date", upTo).order("count_date", { ascending: false }).limit(12).then(ok).then(function (ss) {
+      ss.sort(function (a, b) { return a.count_date === b.count_date ? (a.phase === "close" ? -1 : 1) : (a.count_date < b.count_date ? 1 : -1); });
+      function tryAt(i) {
+        if (i >= ss.length) return null;
+        return db.from("inv_lines").select("place_id, product_id, qty, date_kind, lot_date, note").eq("sheet_id", ss[i].id).then(ok).then(function (ls) { return ls.length ? { sheet: ss[i], lines: ls } : tryAt(i + 1); });
+      }
+      return tryAt(0);
+    });
+  }
+  function soonView() {
+    var pick = el("select", { id: "soon-days", "aria-label": "며칠 안" });
+    [3, 7, 14, 30].forEach(function (n) { var o = el("option", { value: n, text: n + "일 안" }); if (n === soonDays) o.selected = true; pick.appendChild(o); });
+    pick.addEventListener("change", function () { soonDays = +pick.value; render(); });
+    var kids = [el("div", { class: "row tabbar" }, [el("label", { for: "soon-days", text: "기준" }), pick, el("button", { type: "button", text: "새로 읽기", onclick: function () { soon = null; render(); } })])];
+    if (!soon) { soon = { state: "loading" }; latestSheet(today()).then(function (x) { soon = { state: "ready", data: x }; render(); }, function (e) { soon = { state: "error", note: fail(e) }; render(); }); }
+    if (soon.state !== "ready") { kids.push(el("p", { class: soon.state === "error" ? "warn" : "hint", role: "status", text: soon.state === "error" ? "불러오지 못했습니다: " + soon.note : "불러오는 중입니다." })); return kids; }
+    if (!soon.data) { kids.push(el("p", { class: "hint", text: "아직 센 기록이 없습니다." })); return kids; }
+    var t = today(), rows = [], unknown = {}, nodate = 0;
+    soon.data.lines.forEach(function (l) {
+      if (!(num(l.qty) > 0)) return;
+      var ex = expiryOf(l);
+      if (!ex) { if (l.date_kind === "none") nodate++; else unknown[pname[l.product_id] || "?"] = 1; return; }
+      var left = daysBetween(t, ex);
+      if (left <= soonDays) rows.push({ l: l, ex: ex, left: left });
+    });
+    rows.sort(function (a, b) { return a.left - b.left || (pname[a.l.product_id] || "").localeCompare(pname[b.l.product_id] || ""); });
+    var past = rows.filter(function (r) { return r.left < 0; }).length;
+    kids.push(el("div", { class: "stats" }, [
+      el("span", { text: "기준 기록: " + short(soon.data.sheet.count_date) + " " + PHASE[soon.data.sheet.phase] + (soon.data.sheet.done ? "" : " (세는 중)") }),
+      el("span", { class: past ? "bad" : "", text: "소비기한 지남 " + past + "줄" }), el("span", { id: "soon-count", text: soonDays + "일 안 " + (rows.length - past) + "줄" })]));
+    if (!rows.length) kids.push(el("p", { class: "hint", text: soonDays + "일 안에 소비기한이 오는 재고가 없습니다." }));
+    else {
+      var tb = el("tbody");
+      rows.forEach(function (r) {
+        tb.appendChild(el("tr", { class: r.left < 0 ? "past" : r.left <= 3 ? "near" : "" }, [
+          el("td", { class: r.left <= 3 ? "bad" : "", text: r.left < 0 ? "지남 " + (-r.left) + "일" : r.left === 0 ? "오늘" : "D-" + r.left }),
+          el("td", { text: r.ex + " (" + DOW[parse(r.ex).getDay()] + ")" }), el("td", { text: pname[r.l.product_id] || "?" }), el("td", { text: plname[r.l.place_id] || "?" }),
+          el("td", { class: "num", text: fmt(r.l.qty) }),
+          el("td", { class: "hint", text: r.l.date_kind === "made" ? "생산 " + r.l.lot_date + " + " + shelf[r.l.product_id] + "일" : "소비기한 표기" }), el("td", { class: "wide", text: r.l.note || "" })]));
+      });
+      kids.push(el("div", { class: "tablewrap" }, [el("table", { class: "holds inv-soon", id: "soon-table" }, [el("thead", {}, [el("tr", {}, ["남은 날", "소비기한", "제품", "공간", "수량", "근거", "특이사항"].map(function (h) { return el("th", { text: h }); }))]), tb])]));
+    }
+    var un = Object.keys(unknown);
+    if (un.length) kids.push(el("p", { class: "warn", text: "생산일로 센 제품 가운데 소비기한 일수를 모르는 것이 있어 임박 계산에서 빠졌습니다: " + un.join(", ") }));
+    if (nodate) kids.push(el("p", { class: "hint", text: "날짜 없이 센 " + nodate + "줄은 여기에 나오지 않습니다." }));
+    return kids;
+  }
+
+  /* ---------- 추이와 통계 ---------- */
+  function loadStats() {
+    var to = today(), from = addDays(to, -(statDays - 1)), n = statDays; stats = { state: "loading" };
+    db.from("inv_sheets").select("id, count_date, phase").gte("count_date", from).lte("count_date", to).order("count_date").limit(400).then(ok).then(function (ss) {
+      if (!ss.length) return { sheets: ss, lines: [] };
+      return chunks(ss.map(function (s) { return s.id; }), function (ids) { return db.from("inv_lines").select("sheet_id, product_id, qty, counted_by").in("sheet_id", ids).limit(10000).then(ok); }).then(function (ls) { return { sheets: ss, lines: ls }; });
+    }).then(function (x) { if (n !== statDays) return; stats = { state: "ready", from: from, to: to, sheets: x.sheets, lines: x.lines }; render(); }, function (e) { stats = { state: "error", note: fail(e) }; render(); });
+  }
+  function spark(vals) {
+    var NS = "http://www.w3.org/2000/svg", w = 120, h = 28, pts = vals.map(function (v, i) { return v == null ? null : [i, v]; }).filter(Boolean);
+    var svg = document.createElementNS(NS, "svg"); svg.setAttribute("viewBox", "0 0 " + w + " " + h); svg.setAttribute("width", w); svg.setAttribute("height", h); svg.setAttribute("class", "spark"); svg.setAttribute("role", "img"); svg.setAttribute("aria-label", "추이");
+    if (pts.length < 2) return svg;
+    var max = Math.max.apply(null, pts.map(function (p) { return p[1]; })), min = Math.min.apply(null, pts.map(function (p) { return p[1]; })), span = max - min || 1, n = vals.length - 1 || 1;
+    var line = document.createElementNS(NS, "polyline");
+    line.setAttribute("points", pts.map(function (p) { return (2 + p[0] / n * (w - 4)).toFixed(1) + "," + (h - 3 - (p[1] - min) / span * (h - 6)).toFixed(1); }).join(" "));
+    line.setAttribute("fill", "none"); line.setAttribute("stroke", "currentColor"); line.setAttribute("stroke-width", "1.5");
+    svg.appendChild(line); return svg;
+  }
+  function statsView() {
+    var pick = el("select", { id: "stat-days", "aria-label": "기간" });
+    [7, 14, 30, 60].forEach(function (n) { var o = el("option", { value: n, text: "최근 " + n + "일" }); if (n === statDays) o.selected = true; pick.appendChild(o); });
+    pick.addEventListener("change", function () { statDays = +pick.value; stats = null; render(); });
+    var kids = [el("div", { class: "row tabbar" }, [el("label", { for: "stat-days", text: "기간" }), pick])];
+    if (!stats) loadStats();
+    if (stats.state !== "ready") { kids.push(el("p", { class: stats.state === "error" ? "warn" : "hint", role: "status", text: stats.state === "error" ? "불러오지 못했습니다: " + stats.note : "불러오는 중입니다." })); return kids; }
+    var tot = {}, by = {}, sheetOf = {};
+    stats.sheets.forEach(function (s) { sheetOf[s.id] = s; });
+    stats.lines.forEach(function (l) {
+      var s = sheetOf[l.sheet_id]; if (!s) return;
+      var k = s.count_date + "|" + s.phase; tot[k] = tot[k] || {}; tot[k][l.product_id] = (tot[k][l.product_id] || 0) + num(l.qty);
+      if (l.counted_by) by[l.counted_by] = (by[l.counted_by] || 0) + 1;
+    });
+    var dates = []; for (var d = stats.from; d <= stats.to; d = addDays(d, 1)) dates.push(d);
+    var ids = products.filter(function (p) { return Object.keys(tot).some(function (k) { return tot[k][p.id] != null; }); }).map(function (p) { return p.id; });
+    if (!ids.length) { kids.push(el("p", { class: "hint", text: "이 기간에 센 기록이 없습니다." })); return kids; }
+    // 그날의 재고 = 끝 기록, 끝이 없으면 시작 기록
+    function stockAt(dt, id) { var c = tot[dt + "|close"], o = tot[dt + "|open"]; return c ? (c[id] || 0) : o ? (o[id] || 0) : null; }
+    var shown = dates.length > 14 ? dates.slice(-14) : dates;
+    var tb = el("tbody");
+    ids.forEach(function (id) {
+      var vals = dates.map(function (dt) { return stockAt(dt, id); }), use = [], last = null;
+      dates.forEach(function (dt) { var o = tot[dt + "|open"], c = tot[dt + "|close"]; if (o && c) use.push((o[id] || 0) - (c[id] || 0)); });
+      vals.forEach(function (v) { if (v != null) last = v; });
+      var avg = use.length ? use.reduce(function (a, b) { return a + b; }, 0) / use.length : null;
+      var tr = el("tr", {}, [el("td", { text: pname[id] }), el("td", {}, [spark(vals)]), el("td", { class: "num", text: last == null ? "-" : fmt(last) }),
+        el("td", { class: "num", text: avg == null ? "-" : fmt(avg) }), el("td", { class: "num", text: avg > 0 && last != null ? fmt(last / avg) + "일" : "-" })]);
+      shown.forEach(function (dt) { var v = stockAt(dt, id); tr.appendChild(el("td", { class: "num cell", text: v == null ? "" : fmt(v) })); });
+      tb.appendChild(tr);
+    });
+    kids.push(el("p", { class: "hint", text: "그날의 재고는 「하루 끝」 기록으로 봅니다(끝이 없는 날은 시작 기록). 하루 평균 줄어듦 = 시작과 끝을 둘 다 센 날의 (시작 − 끝) 평균. 남은 일수 = 마지막 재고 ÷ 하루 평균 줄어듦." }));
+    kids.push(el("div", { class: "tablewrap" }, [el("table", { class: "holds inv-stats", id: "stats-table" }, [el("thead", {}, [el("tr", {}, ["제품", "추이", "마지막 재고", "하루 평균 줄어듦", "남은 일수"].concat(shown.map(function (dt) { var p = parse(dt); return (p.getMonth() + 1) + "/" + p.getDate(); })).map(function (h) { return el("th", { text: h }); }))]), tb])]));
+    if (dates.length > shown.length) kids.push(el("p", { class: "hint", text: "날짜 칸은 최근 14일만 보여 줍니다. 추이 선과 평균은 고른 기간 전체로 계산합니다." }));
+    var names = Object.keys(by).sort(function (a, b) { return by[b] - by[a]; });
+    var counted = {}; stats.sheets.forEach(function (s) { counted[s.count_date] = 1; });
+    kids.push(el("div", { class: "inner" }, [el("h2", { text: "기록 현황" }),
+      el("p", { text: "센 날 " + Object.keys(counted).length + "일 / " + dates.length + "일 · 줄 " + stats.lines.length + "개" }),
+      names.length ? el("p", { class: "hint", text: "작성자별 줄 수: " + names.map(function (n) { return n + " " + by[n]; }).join(" · ") }) : null]));
+    return kids;
+  }
+
+  /* ---------- 설정 (관리자) ---------- */
+  function listEditor(title, hint, table, rows, withSort, idp) {
+    var tb = el("tbody");
+    rows.forEach(function (r) {
+      var name = el("input", { type: "text", "aria-label": "이름" }); name.value = r.name;
+      var act = el("input", { type: "checkbox", "aria-label": r.name + " 쓰는 중" }); act.checked = r.active;
+      var sort = withSort ? el("input", { type: "number", step: "1", "aria-label": "순서" }) : null; if (sort) sort.value = r.sort;
+      function save(patch) { db.from(table).update(patch).eq("id", r.id).then(function (x) { if (x.error) { toast("고치지 못했습니다: " + x.error.message, true); render(); return; } Object.assign(r, patch); places.forEach(function (p) { plname[p.id] = p.name; }); toast("고쳤습니다."); }); }
+      name.addEventListener("change", function () { var v = name.value.trim(); if (!v) { name.value = r.name; return; } save({ name: v }); });
+      act.addEventListener("change", function () { save({ active: act.checked }); });
+      if (sort) sort.addEventListener("change", function () { save({ sort: parseInt(sort.value, 10) || 0 }); });
+      tb.appendChild(el("tr", {}, [el("td", { class: "grow" }, [name]), withSort ? el("td", { class: "num" }, [sort]) : null, el("td", {}, [el("label", { class: "check" }, [act, el("span", { text: "쓰는 중" })])])]));
+    });
+    var add = el("input", { type: "text", id: idp + "-new", placeholder: "새 이름", "aria-label": title + " 새 이름" });
+    function doAdd() {
+      var v = add.value.trim(); if (!v) return;
+      var row = withSort ? { name: v, sort: (rows.length + 1) * 10 } : { name: v };
+      db.from(table).insert(row).select("*").single().then(function (x) { if (x.error) { toast("더하지 못했습니다: " + (/duplicate|unique/i.test(x.error.message) ? "같은 이름이 이미 있습니다." : x.error.message), true); return; } rows.push(x.data); places.forEach(function (p) { plname[p.id] = p.name; }); focusNext = idp + "-new"; render(); });
+    }
+    add.addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); doAdd(); } });
+    return el("div", { class: "inner" }, [el("h2", { text: title }), el("p", { class: "hint", text: hint }),
+      rows.length ? el("div", { class: "tablewrap" }, [el("table", { class: "inv setup" }, [el("thead", {}, [el("tr", {}, ["이름", withSort ? "순서" : null, ""].filter(function (h) { return h !== null; }).map(function (h) { return el("th", { text: h }); }))]), tb])]) : null,
+      el("div", { class: "row" }, [add, el("button", { type: "button", class: "primary", id: idp + "-add", text: "더하기", onclick: doAdd })])]);
+  }
+  function setupView() {
+    return [el("div", { class: "pair" }, [
+      listEditor("공간", "재고를 두는 곳입니다(예: 냉장고 1, 냉동고, 포장실 선반). 순서 숫자가 작은 것부터 세기 화면에 나옵니다. 안 쓰는 곳은 지우지 말고 「쓰는 중」을 끕니다.", "inv_places", places, true, "place"),
+      listEditor("작성자", "세는 사람의 이름입니다. 공용 계정 하나로 여러 사람이 쓰므로, 세기 화면에서 이름 단추를 눌러 누가 셌는지 남깁니다.", "inv_people", people, false, "person")]),
+      el("p", { class: "hint", text: "세는 제품은 서버의 제품 목록(쓰는 중인 제품)을 그대로 씁니다. 생산일로 센 재고의 소비기한은 제품의 소비기한 일수로 계산합니다." })];
+  }
+
+  /* ---------- 그리기 ---------- */
+  function render() {
+    var keep = focusNext || (document.activeElement && document.activeElement.id), t = tab(), ts = tabs();
+    focusNext = null; box.textContent = "";
+    if (missing) { box.appendChild(el("section", { class: "panel" }, [el("h2", { text: "재고관리가 아직 서버에 준비되지 않았습니다" }), el("p", { class: "hint", text: "관리자가 서버 준비(SQL)를 마친 뒤에 쓸 수 있습니다." })])); return; }
+    if (!loaded) { box.appendChild(el("section", { class: "panel" }, [el("p", { class: loadErr ? "warn" : "hint", role: "status", text: loadErr ? "불러오지 못했습니다: " + loadErr : "불러오는 중입니다." })])); return; }
+    if (!ts.length) { box.appendChild(el("section", { class: "panel" }, [el("p", { class: "hint", text: "볼 수 있는 화면이 없습니다. 관리자에게 알려 주세요." })])); return; }
+    var body = t === "day" ? dayView() : t === "soon" ? soonView() : t === "stats" ? statsView() : t === "setup" ? setupView() : countView();
+    box.appendChild(el("div", { class: "tabwrap stock" }, [
+      el("div", { class: "tabs", role: "navigation", "aria-label": "재고관리 화면" }, ts.map(function (x) { return el("a", { href: "#" + x[0], text: x[1], "aria-current": x[0] === t ? "page" : null }); })),
+      el("section", { class: "panel tabbody" }, body)]));
+    var f = keep && document.getElementById(keep); if (f) f.focus();
+  }
+  window.addEventListener("hashchange", function () { if (box.isConnected) render(); });
+  render();
+  loadBase().then(render, function (e) { if (notReady(e)) missing = true; else loadErr = fail(e); render(); });
+};
