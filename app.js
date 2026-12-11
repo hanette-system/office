@@ -307,6 +307,7 @@
         rules = null;
         if (!a.error) { rules = {}; a.data.forEach(function (x) { rules[x.key] = !!x.staff; }); }
         member = r.data;
+        var old = document.getElementById("who-role"); if (old) old.remove();   // 로그인 알림이 두 번 오면 두 번 붙던 것을 막는다
         who.insertBefore(el("span", { class: "hint", id: "who-role", text: member.name + " · " + (member.role === "owner" ? "관리자" : "직원") }), who.firstChild);
         draw();
       });
