@@ -60,7 +60,7 @@
   var DOC = document.body.getAttribute("data-page") || "home";     // 이 문서가 무엇인가: home = 셸
   var SHELL = DOC === "home";
   var HOME = document.body.getAttribute("data-home") || "./";
-  var MOVED = ["board"];
+  var MOVED = ["board", "buy", "admin", "products", "stock", "manual", "orders"];
   var SITE = "하네뜨 - 온라인 오피스";
   var PAGES = {
     home: ["하네뜨 - 온라인 오피스", "주문 취합 · 업무 매뉴얼 · 재고 관리"],
@@ -83,6 +83,7 @@
   function pageHref(key) { return key === "home" ? (SHELL ? "#" : HOME) : MOVED.indexOf(key) >= 0 ? (SHELL ? "#" + key : HOME + "#" + key) : HOME + key + "/"; }
   // 화면 js 가 탭을 읽고 탭 주소를 지을 때 쓴다(화면은 location 을 직접 읽지 않는다)
   window.HanetteRoute = {
+    page: function () { return route().page; },
     tab: function (page) { var r = route(); return r.page === page ? r.tab : ""; },
     href: function (page, tab) { return SHELL ? "#" + page + "/" + tab : "#" + tab; }
   };
@@ -101,7 +102,7 @@
   var NEED = { orders: ["orders"], manual: ["manual"], stock: ["inv_count", "inv_day", "inv_soon", "inv_stats"], products: ["products"], board: ["board"], buy: ["buy"] };
   function can(key) { return !!member && (member.role === "owner" || (!rules && key !== "board") || (!!rules && rules[key] === true)); }
   function canPage(page) { return page === "admin" ? !!member && member.role === "owner" : (NEED[page] || []).some(can); }
-  function tab() { var h = location.hash.slice(1); return TABS.some(function (p) { return p[0] === h; }) ? h : "tasks"; }
+  function tab() { var h = route().tab; return TABS.some(function (p) { return p[0] === h; }) ? h : "tasks"; }
 
   // 맨 위 줄은 화면을 넘길 때마다 새로 그려지므로, 마지막으로 그린 모습(쓸 수 있는 화면 · 이름)을 이 창에 기억해 두었다가
   // 서버 답을 기다리지 않고 바로 그린다. 그래야 줄이 사라졌다 나타나며 흔들리지 않는다. 로그아웃하면 지운다.
@@ -146,7 +147,7 @@
   var manualTabs = null, manualWrap = null;
   function drawManualTabs() {
     var cur = tab(); manualTabs.textContent = "";
-    TABS.forEach(function (p) { manualTabs.appendChild(el("a", { href: "#" + p[0], text: p[1], "aria-current": cur === p[0] ? "page" : null })); });
+    TABS.forEach(function (p) { manualTabs.appendChild(el("a", { href: window.HanetteRoute.href("manual", p[0]), text: p[1], "aria-current": cur === p[0] ? "page" : null })); });
   }
   // 개선사항 메모: 어느 화면에서든 머리 줄의 단추로 짧게 적어 두면 개선사항 게시판에 쌓인다(게시판이 열린 사람에게만 보인다)
   var PAGENAME = { home: "홈", orders: "주문 취합", manual: "업무 매뉴얼", stock: "재고 관리", products: "제품 등록", board: "개선사항 게시판", buy: "구매 요청", admin: "사용자 · 권한 관리" };

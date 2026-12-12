@@ -505,14 +505,14 @@ window.HanetteOrders = function (app, DATA, API) {
   }
   function say(text, bad) { notes.push({ text: text, bad: !!bad }); }
   function info(title, text) { modal = { kind: "info", title: title, text: text }; }
-  function tab() { var h = location.hash.slice(1); return h === "post" || ((h === "find" || h === "prep") && API) ? h : "pre"; }
+  function tab() { var h = window.HanetteRoute.tab("orders"); return h === "post" || ((h === "find" || h === "prep") && API) ? h : "pre"; }
   // 발송 준비표: 이 화면의 셋째 탭. 그리는 일은 prep.js 가 하고, 여기서는 탭 안에 붙였다 떼기만 한다(한 번 만든 것을 그대로 쓴다).
   var prepBox = null, prepCtl = null, prepWant = null, prepFresh = false;
   function prepView() {
     if (!prepBox) { prepBox = el("div", { class: "prepbox" }); prepCtl = window.HanettePrep(prepBox, API.prep); prepCtl.open(prepWant); prepWant = null; prepFresh = true; }
     return prepBox;
   }
-  function goPrep(d) { return function (e) { e.preventDefault(); prepWant = d; if (tab() === "prep") { prepCtl.open(d); prepWant = null; } else location.hash = "#prep"; }; }
+  function goPrep(d) { return function (e) { e.preventDefault(); prepWant = d; if (tab() === "prep") { prepCtl.open(d); prepWant = null; } else location.hash = window.HanetteRoute.href("orders", "prep"); }; }
   function key(o) { return o.channel + "|" + o.orderNo; }
   function pool(ch, list) { return ch === "all" ? list : list.filter(function (o) { return o.channel === ch; }); }
   function fileName(base, ch) { return base + (ch === "all" ? "" : "-" + CH[ch]) + "-" + shipDate + ".xlsx"; }
@@ -739,7 +739,7 @@ window.HanetteOrders = function (app, DATA, API) {
       ]),
       fileBusy && !modal ? el("p", { class: "hint", role: "status", text: "파일을 읽는 중입니다." }) : null,
       notesView(),
-      API && savedDate ? el("div", { class: "row" }, [el("a", { class: "button primary", id: "to-prep", href: "#prep", text: savedDate + " 발송 준비표 보기", onclick: goPrep(savedDate) })]) : null,
+      API && savedDate ? el("div", { class: "row" }, [el("a", { class: "button primary", id: "to-prep", href: window.HanetteRoute.href("orders", "prep"), text: savedDate + " 발송 준비표 보기", onclick: goPrep(savedDate) })]) : null,
       el("p", { class: "hint", text: "파일은 이 줄들 위로 끌어다 놓아도 됩니다. 「받기」는 택배사에 올릴 엑셀을 받고, 「저장」은 서버에 남깁니다." }),
       el("div", { class: "row" }, [
         el("button", { type: "button", id: "open-paste", text: "파일 대신 붙여넣기", onclick: function () { modal = { kind: "paste", text: "" }; render(); } }),
@@ -1173,7 +1173,7 @@ window.HanetteOrders = function (app, DATA, API) {
   function render() {
     var keepFocus = document.activeElement && document.activeElement.id, t = tab();
     app.textContent = "";
-    function a(href, text, on) { return el("a", { href: href, text: text, "aria-current": on ? "page" : null }); }
+    function a(href, text, on) { return el("a", { href: window.HanetteRoute.href("orders", href.slice(1)), text: text, "aria-current": on ? "page" : null }); }
     pick = el("input", { type: "file", id: "file", multiple: true, hidden: true, accept: ".xlsx,.xls,.csv,.txt", "aria-label": "올릴 파일" });
     pick.addEventListener("change", function () { pickFiles(pick.files, pickExpect); });
     var body = t === "post" ? postView() : t === "find" ? findView() : t === "prep" ? prepView() : preView();
@@ -1187,6 +1187,7 @@ window.HanetteOrders = function (app, DATA, API) {
     else if (modal) { f = app.querySelector(".modal input:not([disabled]), .modal textarea, .modal button.primary"); if (f) f.focus(); }
   }
   window.addEventListener("hashchange", function () {
+    if (window.HanetteRoute.page() !== "orders") return;   // 다른 화면에 가 있는 동안에는 그대로 둔다(올린 파일 · 알림이 남는다)
     notes = []; render();
     if (tab() === "prep" && prepCtl && (prepWant || !prepFresh)) prepCtl.open(prepWant);   // 탭에 들어올 때마다 서버에서 새로 읽는다
     prepWant = null; prepFresh = false;

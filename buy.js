@@ -138,6 +138,7 @@ window.HanetteBuy = function (box, db, opts) {
         : el("p", { class: "hint", id: "sup-empty", text: "아직 품목이 없습니다. 구매 요청을 올리면 생깁니다." })]));
   }
   function render() {
+    view = opts.isOwner && window.HanetteRoute.tab("buy") === "sups" ? "sups" : "list";   // 화면 전환은 주소(#buy/sups)가 정한다
     var keep = document.activeElement && document.activeElement.id;
     box.textContent = "";
     if (missing) { box.appendChild(el("section", { class: "panel" }, [el("h2", { text: "구매 요청이 아직 서버에 준비되지 않았습니다" }), el("p", { class: "hint", text: "서버 준비(SQL)를 마친 뒤에 쓸 수 있습니다." })])); return; }
@@ -151,7 +152,7 @@ window.HanetteBuy = function (box, db, opts) {
     var seg = el("div", { class: "row buycount" }, [el("span", { class: "hint", id: "buy-count", text: "진행 중 " + nOpen + " · 수령 " + (items.length - nOpen) }), el("label", { class: "check" }, [hide, el("span", { text: "수령한 것 숨기기" })])]);
     // 화면 전환은 다른 화면과 같은 탭 줄(관리자만 화면이 둘이다)
     if (opts.isOwner) box.appendChild(el("div", { class: "tabs", role: "navigation", "aria-label": "구매 요청 화면" }, [["list", "구매 목록"], ["sups", "품목 정리 " + sups.length]].map(function (f) {
-      return el("a", { href: "#" + f[0], id: "buyview-" + f[0], "aria-current": view === f[0] ? "page" : null, text: f[1], onclick: function (e) { e.preventDefault(); view = f[0]; note = ""; render(); } });
+      return el("a", { href: window.HanetteRoute.href("buy", f[0]), id: "buyview-" + f[0], "aria-current": view === f[0] ? "page" : null, text: f[1] });
     })));
     if (opts.isOwner && view === "sups") { supsView(); var f0 = keep && document.getElementById(keep); if (f0) f0.focus(); return; }
     box.appendChild(el("datalist", { id: "buy-names" }, names.slice(0, 500).map(function (n) { return el("option", { value: n }); })));
@@ -178,6 +179,7 @@ window.HanetteBuy = function (box, db, opts) {
         : el("p", { class: "hint", id: "buy-empty", text: items.length ? "진행 중인 요청이 없습니다. 수령한 것은 숨겨 두었습니다." : "아직 요청이 없습니다." })]));
     var f = keep && document.getElementById(keep); if (f) f.focus();
   }
+  window.addEventListener("hashchange", function () { if (box.isConnected) { note = ""; render(); } });
   render();
   load().then(render);
 };

@@ -149,7 +149,7 @@ window.HanetteProducts = function (box, db) {
     }
     return el("div", { class: "inner" }, [el("h2", { text: "제조 과정" }),
       el("p", { class: "hint", text: "제조 과정은 업무 매뉴얼의 「제품별 순서」에 적습니다. 여기서는 어느 것과 같은 제품인지 이어 두기만 하면, 매뉴얼에서 고친 순서가 그대로 보입니다." }),
-      el("div", { class: "row" }, [sel, el("a", { class: "button", id: "pf-to-manual", href: "../manual/#products", text: "매뉴얼에서 순서 고치기" })]),
+      el("div", { class: "row" }, [sel, el("a", { class: "button", id: "pf-to-manual", href: window.HanetteRoute.href("manual", "products"), text: "매뉴얼에서 순서 고치기" })]),
       !data.manuals.length ? el("p", { class: "hint", text: "매뉴얼에 아직 제품이 없습니다. 매뉴얼의 「제품별 순서」에서 제품을 먼저 만들어 주세요." })
         : form.manual && !steps.length ? el("p", { class: "hint", text: "「" + manualName(form.manual) + "」 에는 아직 적어 둔 순서가 없습니다." }) : list]);
   }

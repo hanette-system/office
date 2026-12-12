@@ -68,7 +68,7 @@ window.HanetteStock = function (box, db, opts) {
   var statDays = 14, stats = null;
 
   function tabs() { return TABS.filter(function (t) { return t[2] ? can(t[2]) : isOwner; }); }
-  function tab() { var h = location.hash.slice(1), ts = tabs(); return ts.some(function (t) { return t[0] === h; }) ? h : (ts[0] ? ts[0][0] : ""); }
+  function tab() { var h = window.HanetteRoute.tab("stock"), ts = tabs(); return ts.some(function (t) { return t[0] === h; }) ? h : (ts[0] ? ts[0][0] : ""); }
   // 날짜는 줄마다 생산일(made) · 소비기한(exp) 두 칸이다. 둘 다 있을 수도, 하나만 있을 수도, 둘 다 모를 수도 있다.
   // dual = 서버에 두 칸이 준비되었는가. 준비 전에는 옛 칸 하나(date_kind · lot_date)에 맞춰 읽고 쓴다.
   var dual = false;
@@ -665,11 +665,11 @@ window.HanetteStock = function (box, db, opts) {
     if (!ts.length) { box.appendChild(el("section", { class: "panel" }, [el("p", { class: "hint", text: "볼 수 있는 화면이 없습니다. 관리자에게 알려 주세요." })])); return; }
     var body = t === "day" ? dayView() : t === "soon" ? soonView() : t === "stats" ? statsView() : t === "setup" ? setupView() : countView();
     box.appendChild(el("div", { class: "tabwrap stock" }, [
-      el("div", { class: "tabs", role: "navigation", "aria-label": "재고 관리 화면" }, ts.map(function (x) { return el("a", { href: "#" + x[0], text: x[1], "aria-current": x[0] === t ? "page" : null }); })),
+      el("div", { class: "tabs", role: "navigation", "aria-label": "재고 관리 화면" }, ts.map(function (x) { return el("a", { href: window.HanetteRoute.href("stock", x[0]), text: x[1], "aria-current": x[0] === t ? "page" : null }); })),
       el("section", { class: "panel tabbody" }, body)]));
     var f = keep && document.getElementById(keep); if (f) f.focus();
   }
-  window.addEventListener("hashchange", function () { if (box.isConnected) render(); });
+  window.addEventListener("hashchange", function () { if (box.isConnected && window.HanetteRoute.page() === "stock") render(); });
   render();
   loadBase().then(render, function (e) { if (notReady(e)) missing = true; else loadErr = fail(e); render(); });
 };
