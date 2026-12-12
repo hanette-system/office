@@ -55,8 +55,46 @@
   var nav = document.getElementById("nav");
   // 화면: 처음(문 셋) · orders/ (주문 취합 · 발송 준비표는 그 안의 탭) · manual/ (업무 매뉴얼) · stock/ (재고 관리) · admin/ (사용자와 권한 · 관리자만).
   // 어느 화면인지는 body 의 data-page 가 알려 준다. 누가 무엇을 쓰는지는 서버의 access_rules 가 정한다(관리자는 언제나 다 쓴다).
-  var PAGE = document.body.getAttribute("data-page") || "home";
+  // 셸(한 문서): index.html 하나가 맨 위 줄 · 로그인 · 권한을 한 번만 올리고, 화면 이동은 #화면/탭 주소로 본문만 바꾼다(docs/SHELL-DESIGN.md).
+  // 아직 옮기지 않은 화면은 제 문서(orders/ 등)에서 전처럼 돈다. 옮긴 화면의 이름은 MOVED 에 있고, 그 화면의 js 는 index.html 이 싣는다.
+  var DOC = document.body.getAttribute("data-page") || "home";     // 이 문서가 무엇인가: home = 셸
+  var SHELL = DOC === "home";
   var HOME = document.body.getAttribute("data-home") || "./";
+  var MOVED = ["board"];
+  var SITE = "하네뜨 - 온라인 오피스";
+  var PAGES = {
+    home: ["하네뜨 - 온라인 오피스", "주문 취합 · 업무 매뉴얼 · 재고 관리"],
+    orders: ["주문 취합", "주문을 택배 양식 하나로 모으고, 송장번호를 나눠 주고, 발송 준비표를 만듭니다."],
+    manual: ["업무 매뉴얼", "테스크를 정의하고, 제품별 순서에 넣고, 누가 언제 하는지 판 위에 놓습니다."],
+    stock: ["재고 관리", "하루의 시작과 끝에, 어디에 어떤 제품이 몇 개 있는지 세어 남깁니다."],
+    products: ["제품 등록", "제품마다 속성, 가격, 원재료를 적어 두고 제조 과정을 매뉴얼과 이어 봅니다."],
+    board: ["개선사항 게시판", "고칠 것을 적어 두고, 댓글로 검토하고, 끝나면 해결 완료로 표시합니다."],
+    buy: ["구매 요청", "살 것을 올리고, 컨펌 · 구매 · 수령을 체크합니다."],
+    admin: ["사용자 · 권한 관리", "누가 들어오고, 직원에게 어느 화면을 열지 정합니다."]
+  };
+  // 주소 읽기: 셸에서는 #화면/탭, 옛 문서에서는 화면 = 문서 · 탭 = # 뒤 글자
+  function route() {
+    var h = location.hash.slice(1);
+    if (!SHELL) return { page: DOC, tab: h };
+    var i = h.indexOf("/"), pg = i < 0 ? h : h.slice(0, i);
+    return MOVED.indexOf(pg) >= 0 ? { page: pg, tab: i < 0 ? "" : h.slice(i + 1) } : { page: "home", tab: "" };
+  }
+  // 화면으로 가는 주소: 옮긴 화면은 셸의 #화면, 아직인 화면은 제 문서
+  function pageHref(key) { return key === "home" ? (SHELL ? "#" : HOME) : MOVED.indexOf(key) >= 0 ? (SHELL ? "#" + key : HOME + "#" + key) : HOME + key + "/"; }
+  // 화면 js 가 탭을 읽고 탭 주소를 지을 때 쓴다(화면은 location 을 직접 읽지 않는다)
+  window.HanetteRoute = {
+    tab: function (page) { var r = route(); return r.page === page ? r.tab : ""; },
+    href: function (page, tab) { return SHELL ? "#" + page + "/" + tab : "#" + tab; }
+  };
+  var PAGE = route().page;
+  var h1 = document.querySelector("header h1"), sub = document.querySelector("header .sub");
+  function drawTitle() {
+    if (!SHELL) return;
+    var p = PAGES[PAGE] || PAGES.home;
+    if (h1 && h1.textContent !== p[0]) h1.textContent = p[0];
+    if (sub && sub.textContent !== p[1]) sub.textContent = p[1];
+    document.title = PAGE === "home" ? SITE : p[0] + " · " + SITE;
+  }
   var TABS = [["tasks", "테스크 정의"], ["products", "제품별 순서"], ["board", "배치판"]];
   var manual = null, orders = null, stock = null, admin = null, prods = null, board = null, buy = null, member = null, userId = null;
   var rules = null;   // { key: 직원에게 열렸는가 }. null = 서버에 권한 표가 아직 없음(그때는 전처럼 구성원이면 다 쓴다)
@@ -99,9 +137,9 @@
     nav.textContent = ""; nav.hidden = !keys;
     if (nav.hidden) return;
     // 머리 줄의 화면 이동: 홈 + 이 사람이 쓸 수 있는 화면들(지금 화면은 색으로 표시)
-    nav.appendChild(el("a", { href: HOME, id: "nav-home", text: "홈", "aria-current": PAGE === "home" ? "page" : null }));
+    nav.appendChild(el("a", { href: pageHref("home"), id: "nav-home", text: "홈", "aria-current": PAGE === "home" ? "page" : null }));
     LINKS.forEach(function (l) {
-      if (keys.indexOf(l[0]) >= 0) nav.appendChild(el("a", { href: HOME + l[0] + "/", id: "nav-" + l[0], text: l[1], "aria-current": PAGE === l[0] ? "page" : null }));
+      if (keys.indexOf(l[0]) >= 0) nav.appendChild(el("a", { href: pageHref(l[0]), id: "nav-" + l[0], text: l[1], "aria-current": PAGE === l[0] ? "page" : null }));
     });
   }
   // 업무 매뉴얼의 탭(주문 취합 · 재고 관리와 같은 꼴): 화면 위쪽 메뉴에는 「홈으로」만 두고, 탭은 본문 위에 붙인다
@@ -161,7 +199,7 @@
     ].filter(function (d) { return canPage(d[0]); });
     if (member.role === "owner") doors.push(["admin", "admin/", "7", "사용자 · 권한 관리", "누가 들어오고 어떤 화면을 쓰는지 정합니다. 관리자만 봅니다."]);
     show([el("div", { class: "doors" }, doors.map(function (d) {
-      return el("a", { class: "door", href: d[1], id: d[0] === "admin" ? "to-admin" : "door-" + d[0] }, [el("span", { class: "door-no", text: d[2] }), el("span", { class: "door-name", text: d[3] }), el("span", { class: "hint", text: d[4] })]);
+      return el("a", { class: "door", href: pageHref(d[0]), id: d[0] === "admin" ? "to-admin" : "door-" + d[0] }, [el("span", { class: "door-no", text: d[2] }), el("span", { class: "door-name", text: d[3] }), el("span", { class: "hint", text: d[4] })]);
     })),
     !doors.length ? el("section", { class: "panel center" }, [el("p", { class: "hint", text: "볼 수 있는 화면이 없습니다. 관리자에게 알려 주세요." })]) : null]);
   }
@@ -310,13 +348,14 @@
       }
     };
   }
-  preBar();
+  drawTitle(); preBar();
   function draw() {
+    PAGE = route().page; drawTitle();
     if (!member) return;
     drawNav();
     if (PAGE === "home") { if (!document.querySelector(".doors")) homeView(); return; }
     if (!canPage(PAGE)) {
-      show([el("section", { class: "panel center" }, [el("h2", { text: "이 화면을 볼 권한이 없습니다" }), el("p", { class: "hint", text: "필요하면 관리자에게 알려 주세요." }), el("div", { class: "row" }, [el("a", { class: "button", href: HOME, text: "홈으로" })])])]);
+      show([el("section", { class: "panel center" }, [el("h2", { text: "이 화면을 볼 권한이 없습니다" }), el("p", { class: "hint", text: "필요하면 관리자에게 알려 주세요." }), el("div", { class: "row" }, [el("a", { class: "button", href: pageHref("home"), text: "홈으로" })])])]);
       return;
     }
     if (PAGE === "buy") {
