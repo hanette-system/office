@@ -15,16 +15,29 @@ window.HanetteBuy = function (box, db, opts) {
     (kids || []).forEach(function (c) { if (c) n.appendChild(c); });
     return n;
   }
-  var items = null, sups = [], supBy = {}, view = "list", filter = "open", draft = { item: "", qty: "", note: "" }, editId = null, edit = { item: "", qty: "", amount: "", note: "" }, sdraft = {};
+  var items = null, sups = [], supBy = {}, view = "list", filter = "open", draft = { item: "", qty: "", note: "", link: "" }, hasLink = false, editId = null, edit = { item: "", qty: "", amount: "", note: "", link: "" }, sdraft = {};
   var KINDS = ["", "원재료", "병·포장재", "소모품", "기타"];
   var note = "", bad = false, err = "", missing = false, busy = false, armed = null;
   function ok(r) { if (r.error) throw r.error; return r.data; }
   function fail(e) { return e && e.message ? e.message : String(e); }
   function say(text, isBad) { note = text; bad = !!isBad; }
   function day(s) { if (!s) return ""; var d = new Date(s); if (isNaN(d)) return ""; function z(n) { return (n < 10 ? "0" : "") + n; } return d.getFullYear() + "-" + z(d.getMonth() + 1) + "-" + z(d.getDate()); }
+  var COLS = "id, supply_id, item, qty, amount, note, author, user_id, confirmed, confirmed_at, bought, bought_at, received, received_at, created_at";
+  // 구매 링크: http(s) 주소만 받는다. 앞머리 없이 치면 https:// 를 붙인다. 빈칸은 "", 주소가 아니면 undefined
+  function linkOf(v) {
+    v = String(v || "").trim(); if (!v) return "";
+    if (!/^https?:\/\//i.test(v)) v = "https://" + v;
+    try { var u = new URL(v); if ((u.protocol !== "https:" && u.protocol !== "http:") || u.hostname.indexOf(".") < 0 || /\s/.test(v) || v.length > 1000) return undefined; return v; } catch (e) { return undefined; }
+  }
+  function host(v) { try { return new URL(v).hostname.replace(/^www\./, ""); } catch (e) { return "링크"; } }
   function load() {
     return Promise.all([
-      db.from("buy_items").select("id, supply_id, item, qty, amount, note, author, user_id, confirmed, confirmed_at, bought, bought_at, received, received_at, created_at").order("id", { ascending: false }).limit(1000).then(ok),
+      // 구매 링크 칸(link)은 서버 준비(SQL) 뒤에만 있다. 없으면 빼고 읽는다.
+      db.from("buy_items").select(COLS + ", link").order("id", { ascending: false }).limit(1000).then(function (r) {
+        if (!r.error) { hasLink = true; return r.data; }
+        if (!/link/i.test(fail(r.error))) throw r.error;
+        hasLink = false; return db.from("buy_items").select(COLS).order("id", { ascending: false }).limit(1000).then(ok);
+      }),
       db.from("supplies").select("id, name, kind, unit, active").order("name").then(ok)])
       .then(function (r) { items = r[0]; sups = r[1]; supBy = {}; sups.forEach(function (x) { supBy[x.id] = x; }); err = ""; missing = false; },
         function (e) { var m = fail(e); if (/Could not find|does not exist|schema cache/i.test(m)) missing = true; else err = m; });
@@ -44,7 +57,9 @@ window.HanetteBuy = function (box, db, opts) {
     var t = draft.item.trim(), q = num(draft.qty);
     if (!t) { say("품목을 넣어 주세요.", true); render(); return; }
     if (q === undefined) { say("수량은 0보다 큰 숫자로 넣어 주세요. 모르면 비워 두셔도 됩니다.", true); render(); return; }
-    run(db.from("buy_items").insert({ item: t, qty: q, note: draft.note.trim() }), function () { draft = { item: "", qty: "", note: "" }; if (filter === "done") filter = "open"; say("「" + t + "」 을(를) 올렸습니다."); });
+    var row = { item: t, qty: q, note: draft.note.trim() };
+    if (hasLink) { row.link = linkOf(draft.link); if (row.link === undefined) { say("구매 링크는 인터넷 주소(https://…)로 넣어 주세요. 없으면 비워 둡니다.", true); render(); return; } }
+    run(db.from("buy_items").insert(row), function () { draft = { item: "", qty: "", note: "", link: "" }; if (filter === "done") filter = "open"; say("「" + t + "」 을(를) 올렸습니다."); });
   }
   var WORD = { confirmed: "컨펌", bought: "구매", received: "수령" };
   function setFlag(r, key, v) {
@@ -55,6 +70,7 @@ window.HanetteBuy = function (box, db, opts) {
     var p = { note: edit.note.trim(), qty: num(edit.qty), amount: num(edit.amount, true) };
     if (p.qty === undefined) { say("수량은 0보다 큰 숫자로 넣어 주세요.", true); render(); return; }
     if (p.amount === undefined) { say("구매 금액은 원 단위 숫자로 넣어 주세요.", true); render(); return; }
+    if (hasLink) { p.link = linkOf(edit.link); if (p.link === undefined) { say("구매 링크는 인터넷 주소(https://…)로 넣어 주세요. 없으면 비워 둡니다.", true); render(); return; } }
     if (mine(r)) { p.item = edit.item.trim(); if (!p.item) { say("품목을 넣어 주세요.", true); render(); return; } }
     run(db.from("buy_items").update(p).eq("id", r.id), function () { editId = null; say("고쳤습니다."); });
   }
@@ -72,13 +88,14 @@ window.HanetteBuy = function (box, db, opts) {
   }
   function rowView(r) {
     if (editId === r.id) {
-      return el("tr", { id: "buy-row-" + r.id, class: "editing" }, [el("td", { colspan: "10" }, [
+      return el("tr", { id: "buy-row-" + r.id, class: "editing" }, [el("td", { colspan: hasLink ? "11" : "10" }, [
         el("div", { class: "field" }, [el("label", { for: "be-item", text: "품목" }), bind(el("input", { type: "text", id: "be-item", maxlength: "200", disabled: !mine(r), list: "buy-names" }), edit, "item")]),
         !mine(r) ? el("p", { class: "hint", text: "품목 이름은 올린 사람과 관리자만 고칠 수 있습니다. 비고는 누구나 고칠 수 있습니다." }) : null,
         el("div", { class: "addrow" }, [
           el("div", { class: "field" }, [el("label", { for: "be-qty", text: "수량" + (unitOf(r) ? " (" + unitOf(r) + ")" : "") }), bind(el("input", { type: "text", id: "be-qty", inputmode: "decimal", maxlength: "12" }), edit, "qty")]),
           el("div", { class: "field" }, [el("label", { for: "be-amount", text: "구매 금액 (원 · 산 뒤에)" }), bind(el("input", { type: "text", id: "be-amount", inputmode: "numeric", maxlength: "12" }), edit, "amount")]),
           el("div", { class: "field grow" }, [el("label", { for: "be-note", text: "비고 (남은 수량, 일부만 샀을 때 등)" }), bind(el("input", { type: "text", id: "be-note", maxlength: "1000" }), edit, "note")])]),
+        hasLink ? el("div", { class: "field" }, [el("label", { for: "be-link", text: "구매 링크 (없으면 비움)" }), bind(el("input", { type: "url", id: "be-link", maxlength: "1000", inputmode: "url", placeholder: "https://" }), edit, "link")]) : null,
         el("div", { class: "row" }, [el("button", { type: "button", class: "primary", id: "be-save", disabled: busy, text: "고친 내용 저장", onclick: function () { saveEdit(r); } }),
           el("button", { type: "button", text: "그만두기", onclick: function () { editId = null; render(); } })])])]);
     }
@@ -90,9 +107,10 @@ window.HanetteBuy = function (box, db, opts) {
       el("td", { text: r.author || "" }),
       flag(r, "confirmed", opts.isOwner), flag(r, "bought", true), flag(r, "received", true),
       el("td", { class: "qty", text: won(r.amount) }),
+      hasLink ? el("td", { class: "link" }, [r.link && linkOf(r.link) ? el("a", { id: "buy-link-" + r.id, href: linkOf(r.link), target: "_blank", rel: "noopener noreferrer", title: r.link, text: host(r.link) + " ↗" }) : null]) : null,
       el("td", { class: "note", text: r.note || "" }),
       el("td", { class: "acts" }, [
-        el("button", { type: "button", id: "buy-edit-" + r.id, disabled: busy, text: "고치기", onclick: function () { editId = r.id; edit = { item: nameOf(r), qty: r.qty == null ? "" : String(Number(r.qty)), amount: r.amount == null ? "" : String(r.amount), note: r.note || "" }; armed = null; render(); } }),
+        el("button", { type: "button", id: "buy-edit-" + r.id, disabled: busy, text: "고치기", onclick: function () { editId = r.id; edit = { item: nameOf(r), qty: r.qty == null ? "" : String(Number(r.qty)), amount: r.amount == null ? "" : String(r.amount), note: r.note || "", link: r.link || "" }; armed = null; render(); } }),
         canDel ? el("button", { type: "button", id: "buy-del-" + r.id, class: armed === r.id ? "armed" : "quiet", disabled: busy, text: armed === r.id ? "정말 지우기" : "지우기",
           onclick: function () { if (armed !== r.id) { armed = r.id; render(); return; } armed = null; run(db.from("buy_items").delete().eq("id", r.id), function () { say("「" + nameOf(r) + "」 을(를) 지웠습니다."); }); } }) : null])]);
   }
@@ -138,20 +156,22 @@ window.HanetteBuy = function (box, db, opts) {
     var itemIn = bind(el("input", { type: "text", id: "buy-item", maxlength: "200", list: "buy-names", autocomplete: "off" }), draft, "item");
     var noteIn = bind(el("input", { type: "text", id: "buy-note-in", maxlength: "1000" }), draft, "note");
     var qtyIn = bind(el("input", { type: "text", id: "buy-qty", inputmode: "decimal", maxlength: "12" }), draft, "qty");
-    [itemIn, qtyIn, noteIn].forEach(function (n) { n.addEventListener("keydown", function (e) { if (e.key === "Enter" && !e.isComposing && !busy) add(); }); });
+    var linkIn = hasLink ? bind(el("input", { type: "url", id: "buy-link", maxlength: "1000", inputmode: "url", placeholder: "https://" }), draft, "link") : null;
+    [itemIn, qtyIn, noteIn, linkIn].filter(Boolean).forEach(function (n) { n.addEventListener("keydown", function (e) { if (e.key === "Enter" && !e.isComposing && !busy) add(); }); });
     box.appendChild(el("section", { class: "panel" }, [
       el("h2", { text: "살 것 올리기" }),
       el("div", { class: "addrow" }, [
         el("div", { class: "field grow" }, [el("label", { for: "buy-item", text: "품목 (전에 쓴 이름이 있으면 골라 주세요)" }), itemIn]),
         el("div", { class: "field" }, [el("label", { for: "buy-qty", text: "수량 (비워도 됨)" }), qtyIn]),
         el("div", { class: "field grow" }, [el("label", { for: "buy-note-in", text: "비고 (남은 수량 등)" }), noteIn]),
+        linkIn ? el("div", { class: "field grow" }, [el("label", { for: "buy-link", text: "구매 링크 (있으면)" }), linkIn]) : null,
         el("button", { type: "button", class: "primary", id: "buy-add", disabled: busy, text: "요청 올리기", onclick: add })]),
       el("p", { class: "hint", text: "입력일과 작성자는 자동으로 들어갑니다. 컨펌은 관리자만, 구매 · 수령 체크는 누구나 할 수 있습니다. 산 뒤에 「고치기」에서 구매 금액을 적어 두면 뒤에 회계에 씁니다." })]));
     box.appendChild(el("section", { class: "panel" }, [
       el("div", { class: "row between" }, [el("h2", { text: "구매 목록" }), seg]),
       note ? el("p", { class: bad ? "warn" : "notice", role: "status", id: "buy-note", text: note }) : null,
       shown.length ? el("div", { class: "scroll" }, [el("table", { class: "buylist", id: "buy-table" }, [
-        el("thead", null, [el("tr", null, ["입력일", "품목", "수량", "작성자", "컨펌", "구매", "수령", "금액", "비고", ""].map(function (h) { return el("th", { scope: "col", text: h }); }))]),
+        el("thead", null, [el("tr", null, ["입력일", "품목", "수량", "작성자", "컨펌", "구매", "수령", "금액", hasLink ? "링크" : null, "비고", ""].filter(function (h) { return h !== null; }).map(function (h) { return el("th", { scope: "col", text: h }); }))]),
         el("tbody", null, shown.map(rowView))])])
         : el("p", { class: "hint", id: "buy-empty", text: filter === "open" ? "진행 중인 요청이 없습니다." : filter === "done" ? "수령 완료한 것이 없습니다." : "아직 요청이 없습니다." })]));
     var f = keep && document.getElementById(keep); if (f) f.focus();

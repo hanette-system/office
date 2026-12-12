@@ -68,7 +68,7 @@
   function drawNav() {
     nav.textContent = ""; nav.hidden = !member || PAGE === "home";
     if (nav.hidden) return;
-    nav.appendChild(el("a", { href: HOME, text: "처음으로" }));
+    nav.appendChild(el("a", { href: HOME, text: "홈으로" }));
     if (PAGE !== "manual") return;
     var cur = tab();
     TABS.forEach(function (p) {
@@ -240,7 +240,7 @@
     drawNav();
     if (PAGE === "home") { if (!document.querySelector(".doors")) homeView(); return; }
     if (!canPage(PAGE)) {
-      show([el("section", { class: "panel center" }, [el("h2", { text: "이 화면을 볼 권한이 없습니다" }), el("p", { class: "hint", text: "필요하면 관리자에게 알려 주세요." }), el("div", { class: "row" }, [el("a", { class: "button", href: HOME, text: "처음으로" })])])]);
+      show([el("section", { class: "panel center" }, [el("h2", { text: "이 화면을 볼 권한이 없습니다" }), el("p", { class: "hint", text: "필요하면 관리자에게 알려 주세요." }), el("div", { class: "row" }, [el("a", { class: "button", href: HOME, text: "홈으로" })])])]);
       return;
     }
     if (PAGE === "buy") {
