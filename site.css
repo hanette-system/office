@@ -346,3 +346,15 @@ table.inv td.num input { width: 96px; font-weight: 600; }
 .stock .bx.under:empty { display: none; }
 .buy table.buylist td.link { white-space: nowrap; }
 .buy table.buylist td.link a { display: inline-block; padding: 8px 0; font-weight: 600; max-width: 14em; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; }
+/* 구매 요청 · 고치기 칸: 이름표와 칸을 한 덩어리로, 덩어리 사이는 넉넉히 */
+.buy table.buylist tr.editing td { padding: 16px 18px 18px; }
+.buy tr.editing .field { display: flex; flex-direction: column; gap: 6px; margin: 0 0 16px; }
+.buy tr.editing .field label { font-size: 15px; font-weight: 600; color: var(--muted); }
+.buy tr.editing .field input { width: 100%; box-sizing: border-box; }
+.buy tr.editing .addrow { gap: 0 16px; align-items: flex-start; }
+.buy tr.editing .addrow .field { flex: 0 0 11em; }
+.buy tr.editing .addrow .field.grow { flex: 1 1 260px; }
+.buy tr.editing .row { margin-top: 4px; gap: 10px; }
+.buy tr.editing p.hint { margin: -8px 0 16px; }
+.buy .panel .addrow { gap: 12px 16px; }
+.buy .panel > .hint { margin-top: 12px; }
