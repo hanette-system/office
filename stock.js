@@ -33,12 +33,7 @@ window.HanetteStock = function (box, db, opts) {
   // 수량 칸: 숫자 옆에 박스 단위를 작게 붙인다
   function qcell(pid, v, cls) { return el("td", { class: "num" + (cls || "") }, [el("span", { text: v == null ? "-" : fmt(v) }), v == null ? null : bx(pid, v)]); }
   function signed(n) { n = Math.round(n * 100) / 100; return (n > 0 ? "+" : "") + n; }
-  var toastTimer = null;
-  function toast(text, isBad) {
-    var old = document.getElementById("toast"); if (old) old.remove();
-    document.body.appendChild(el("div", { id: "toast", class: "toast" + (isBad ? " bad" : ""), role: "status", text: text }));
-    clearTimeout(toastTimer); toastTimer = setTimeout(function () { var t = document.getElementById("toast"); if (t) t.remove(); }, isBad ? 8000 : 3500);
-  }
+  function toast(text, isBad) { UI.toast(text, isBad, 3500); }
   function chunks(ids, fn) {
     var parts = []; for (var i = 0; i < ids.length; i += 100) parts.push(ids.slice(i, i + 100));
     return Promise.all(parts.map(fn)).then(function (rs) { return [].concat.apply([], rs); });

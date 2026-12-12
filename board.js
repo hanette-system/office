@@ -20,7 +20,7 @@ window.HanetteBoard = function (box, db, opts) {
   function run(q, done) {
     busy = true; render();
     q.then(ok).then(function () { return load(); }).then(function () { busy = false; done(); render(); },
-      function (e) { busy = false; say("하지 못했습니다: " + (/row-level security/i.test(fail(e)) ? "이 계정으로는 할 수 없습니다." : fail(e)), true); render(); });
+      function (e) { busy = false; say("하지 못했습니다: " + (UI.rls(e) ? "이 계정으로는 할 수 없습니다." : fail(e)), true); render(); });
   }
   // 제목 칸은 없다. 메모의 첫 줄(60자까지)을 목록에 보이는 제목으로 쓴다.
   function titleOf(b) { var f = String(b || "").trim().split("\n")[0].trim(); return f.length > 60 ? f.slice(0, 60) + "…" : (f || "메모"); }

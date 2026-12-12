@@ -76,7 +76,7 @@ window.HanetteAdmin = function (box, db, opts) {
     box.textContent = "";
     if (missing) { box.appendChild(el("section", { class: "panel" }, [el("h2", { text: "사용자와 권한이 아직 서버에 준비되지 않았습니다" }), el("p", { class: "hint", text: "서버 준비(SQL)를 마친 뒤에 쓸 수 있습니다." })])); return; }
     if (!accounts) { box.appendChild(el("section", { class: "panel" }, [el("p", { class: err ? "warn" : "hint", role: "status", text: err ? "불러오지 못했습니다: " + err : "불러오는 중입니다." })])); return; }
-    box.appendChild(el("section", { class: "panel" }, [
+    box.appendChild(el("div", { class: "stack" }, [
       note ? el("p", { class: bad ? "warn" : "notice", role: "status", id: "admin-note", text: note }) : null,
       accountsView(), rulesView()]));
     var f = keep && document.getElementById(keep); if (f) f.focus();

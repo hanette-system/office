@@ -23,15 +23,12 @@ window.HanetteUI = (function () {
   function won(n) { return n == null || n === "" ? "" : String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ",") + "원"; }
   // 토큰 값 읽기(캔버스처럼 css 변수를 직접 못 쓰는 곳에서)
   function token(name) { return (getComputedStyle(document.documentElement).getPropertyValue("--" + name) || "").trim(); }
-  // 섹션: 머리띠(이름 + 오른쪽 곁글) + 몸
-  function section(title, side, kids, attrs) {
-    var a = Object.assign({ class: "section" }, attrs || {}); if (attrs && attrs.class) a.class = "section " + attrs.class;
-    return el("div", a, [el("div", { class: "section-head" }, [el("h2", { text: title }), side ? (typeof side === "string" ? el("span", { class: "hint", text: side }) : side) : null]),
-      el("div", { class: "section-body" }, kids)]);
+  // 잠깐 떴다 사라지는 알림(화면 아래 가운데). 나쁜 소식은 더 오래 둔다.
+  var toastTimer = null;
+  function toast(text, isBad, ms) {
+    var old = document.getElementById("toast"); if (old) old.remove();
+    document.body.appendChild(el("div", { id: "toast", class: "toast" + (isBad ? " bad" : ""), role: "status", text: text }));
+    clearTimeout(toastTimer); toastTimer = setTimeout(function () { var t = document.getElementById("toast"); if (t) t.remove(); }, isBad ? 8000 : ms || 4000);
   }
-  // 「서버 준비 전」 판
-  function notReadyPanel(name) {
-    return el("section", { class: "panel" }, [el("h2", { text: name + " 아직 서버에 준비되지 않았습니다" }), el("p", { class: "hint", text: "관리자가 서버 준비(SQL)를 마친 뒤에 쓸 수 있습니다." })]);
-  }
-  return { el: el, ok: ok, fail: fail, notReady: notReady, rls: rls, won: won, token: token, section: section, notReadyPanel: notReadyPanel };
+  return { el: el, ok: ok, fail: fail, notReady: notReady, rls: rls, won: won, token: token, toast: toast };
 })();

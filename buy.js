@@ -3,7 +3,7 @@
 // 살 것을 한 줄씩 올린다 → 관리자 컨펌 → 구매 체크 → 수령 체크. 날짜는 서버가 찍는다. 화면 글자는 모두 textContent 로 넣는다.
 window.HanetteBuy = function (box, db, opts) {
   "use strict";
-  var UI = window.HanetteUI, el = UI.el, ok = UI.ok, fail = UI.fail;
+  var UI = window.HanetteUI, el = UI.el, ok = UI.ok, fail = UI.fail, won = UI.won;
   var items = null, sups = [], supBy = {}, view = "list", hideDone = false, draft = { item: "", qty: "", note: "", link: "" }, hasLink = false, editId = null, edit = { item: "", qty: "", amount: "", note: "", link: "" }, sdraft = {};
   var KINDS = ["", "원재료", "병·포장재", "소모품", "기타"];
   var note = "", bad = false, err = "", missing = false, busy = false, armed = null;
@@ -32,14 +32,13 @@ window.HanetteBuy = function (box, db, opts) {
   function run(q, done) {
     busy = true; render();
     q.then(ok).then(function () { return load(); }).then(function () { busy = false; done(); render(); },
-      function (e) { busy = false; say("하지 못했습니다: " + (/row-level security/i.test(fail(e)) ? "이 계정으로는 할 수 없습니다." : fail(e)), true); load().then(render); });
+      function (e) { busy = false; say("하지 못했습니다: " + (UI.rls(e) ? "이 계정으로는 할 수 없습니다." : fail(e)), true); load().then(render); });
   }
   function mine(r) { return opts.isOwner || (!!opts.userId && r.user_id === opts.userId); }
   function nameOf(r) { var x = supBy[r.supply_id]; return x ? x.name : r.item; }
   function unitOf(r) { var x = supBy[r.supply_id]; return x && x.unit ? x.unit : ""; }
   // 빈칸이면 null, 숫자가 아니거나 범위를 벗어나면 undefined
   function num(v, whole) { v = String(v == null ? "" : v).replace(/,/g, "").trim(); if (!v) return null; var n = Number(v); if (!isFinite(n) || n < 0 || (!whole && n === 0) || (whole && n !== Math.floor(n)) || n > 999999999) return undefined; return n; }
-  function won(n) { return n == null ? "" : String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ",") + "원"; }
   function add() {
     var t = draft.item.trim(), q = num(draft.qty);
     if (!t) { say("품목을 넣어 주세요.", true); render(); return; }
@@ -89,9 +88,13 @@ window.HanetteBuy = function (box, db, opts) {
     var canDel = opts.isOwner || (mine(r) && !r.confirmed && !r.bought);
     return el("tr", { id: "buy-row-" + r.id, class: r.received ? "isdone" : "" }, [
       el("td", { class: "date", text: day(r.created_at) }),
-      el("td", { class: "item", text: nameOf(r) }),
+      // 좁은 화면에서는 입력일 · 작성자 · 링크 · 비고 칸을 숨기고, 같은 내용을 품목 아래 한 줄로 보인다(site.css .narrow-sub)
+      el("td", { class: "item" }, [el("span", { text: nameOf(r) }), el("div", { class: "narrow-sub" }, [
+        el("span", { text: [day(r.created_at), r.author || ""].filter(Boolean).join(" · ") }),
+        r.note ? el("span", { text: r.note }) : null,
+        hasLink && r.link && linkOf(r.link) ? el("a", { href: linkOf(r.link), target: "_blank", rel: "noopener noreferrer", title: r.link, text: host(r.link) + " ↗" }) : null])]),
       el("td", { class: "qty", text: r.qty == null ? "" : String(Number(r.qty)) + (unitOf(r) ? " " + unitOf(r) : "") }),
-      el("td", { text: r.author || "" }),
+      el("td", { class: "who", text: r.author || "" }),
       flag(r, "confirmed", opts.isOwner), flag(r, "bought", true), flag(r, "received", true),
       el("td", { class: "qty", text: won(r.amount) }),
       hasLink ? el("td", { class: "link" }, [r.link && linkOf(r.link) ? el("a", { id: "buy-link-" + r.id, href: linkOf(r.link), target: "_blank", rel: "noopener noreferrer", title: r.link, text: host(r.link) + " ↗" }) : null]) : null,
@@ -161,7 +164,7 @@ window.HanetteBuy = function (box, db, opts) {
       el("div", { class: "row between" }, [el("h2", { text: "구매 목록" }), seg]),
       note ? el("p", { class: bad ? "warn" : "notice", role: "status", id: "buy-note", text: note }) : null,
       shown.length ? el("div", { class: "scroll" }, [el("table", { class: "buylist", id: "buy-table" }, [
-        el("thead", null, [el("tr", null, ["입력일", "품목", "수량", "작성자", "컨펌", "구매", "수령", "금액", hasLink ? "링크" : null, "비고", ""].filter(function (h) { return h !== null; }).map(function (h) { return el("th", { scope: "col", text: h }); }))]),
+        el("thead", null, [el("tr", null, ["입력일", "품목", "수량", "작성자", "컨펌", "구매", "수령", "금액", hasLink ? "링크" : null, "비고", ""].filter(function (h) { return h !== null; }).map(function (h) { return el("th", { scope: "col", class: { "입력일": "date", "작성자": "who", "링크": "link", "비고": "note" }[h] || null, text: h }); }))]),
         el("tbody", null, shown.map(rowView))])])
         : el("p", { class: "hint", id: "buy-empty", text: items.length ? "진행 중인 요청이 없습니다. 수령한 것은 숨겨 두었습니다." : "아직 요청이 없습니다." })]));
     var f = keep && document.getElementById(keep); if (f) f.focus();

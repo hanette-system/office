@@ -4,10 +4,9 @@
 // 가격과 원재료는 「제품 등록」이 열린 사람만 서버에서 읽는다. 화면 글자는 모두 textContent 로 넣는다.
 window.HanetteProducts = function (box, db) {
   "use strict";
-  var UI = window.HanetteUI, el = UI.el, ok = UI.ok, fail = UI.fail;
+  var UI = window.HanetteUI, el = UI.el, ok = UI.ok, fail = UI.fail, won = UI.won;
   var data = null, form = null, note = "", bad = false, err = "", missing = false, busy = false, showOff = false;
   function say(text, isBad) { note = text; bad = !!isBad; }
-  function won(v) { return v == null || v === "" ? "" : Number(v).toLocaleString("ko-KR") + "원"; }
   function num(s) { s = String(s == null ? "" : s).replace(/[,\s원]/g, ""); if (s === "") return null; var v = Number(s); return isFinite(v) && v >= 0 ? v : NaN; }
 
   var UNITS = [["ml", "ml (밀리리터)"], ["L", "L (리터)"], ["g", "g (그램)"], ["kg", "kg (킬로그램)"]];

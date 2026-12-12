@@ -24,12 +24,7 @@ window.HanettePrep = function (app, API) {
     if (typeof extra.memo !== "string") extra.memo = MEMO;
   }
   // 잠깐 떴다 사라지는 안내(화면 아래). 캡처 결과처럼 그때만 알면 되는 것에 쓴다.
-  var toastTimer = null;
-  function toast(text, isBad) {
-    var old = document.getElementById("toast"); if (old) old.remove();
-    document.body.appendChild(el("div", { id: "toast", class: "toast" + (isBad ? " bad" : ""), role: "status", text: text }));
-    clearTimeout(toastTimer); toastTimer = setTimeout(function () { var t = document.getElementById("toast"); if (t) t.remove(); }, isBad ? 8000 : 4500);
-  }
+  function toast(text, isBad) { UI.toast(text, isBad, 4500); }
   function saveExtra() { keep("hanette-prep-" + cur.ship_date, extra); }
 
   // 화면과 그림이 같이 쓰는 표의 내용
