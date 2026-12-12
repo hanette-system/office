@@ -314,7 +314,12 @@ table.inv td.num input { width: 96px; font-weight: 600; }
 .buy table.buylist td.flag input[type="checkbox"] { width: 24px; height: 24px; }
 .buy table.buylist td.acts { white-space: nowrap; text-align: right; }
 .buy table.buylist td.acts button { margin-left: 6px; }
-.buy table.buylist tr.isdone td.item { color: var(--muted); text-decoration: line-through; }
+.buy table.buylist tr.isdone td { color: var(--muted); background: var(--paper); }
+.buy table.buylist tr.isdone td.item { font-weight: 400; }
+.buy table.buylist tr.isdone td.link a { color: var(--muted); }
+.buy .buycount { gap: 16px; align-items: center; }
+.buy .buycount label.check { display: inline-flex; gap: 8px; align-items: center; min-height: 44px; }
+.buy .buycount input[type="checkbox"] { width: 24px; height: 24px; }
 .buy table.buylist tr.editing td { background: var(--paper); }
 .buy .viewseg { justify-self: start; }
 .buy table.buylist td.qty { white-space: nowrap; text-align: right; }
