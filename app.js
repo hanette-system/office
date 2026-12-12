@@ -1,18 +1,7 @@
 // 하네뜨 백오피스 · 로그인과 화면 전환
 (function () {
   "use strict";
-  function el(tag, attrs, kids) {
-    var n = document.createElement(tag);
-    if (attrs) Object.keys(attrs).forEach(function (k) {
-      var v = attrs[k];
-      if (k === "text") n.textContent = v;
-      else if (k === "class") n.className = v;
-      else if (k.slice(0, 2) === "on") n.addEventListener(k.slice(2), v);
-      else if (v !== false && v != null) n.setAttribute(k, v === true ? "" : v);
-    });
-    (kids || []).forEach(function (c) { if (c) n.appendChild(c); });
-    return n;
-  }
+  var UI = window.HanetteUI, el = UI.el;
   var app = document.getElementById("app"), who = document.getElementById("who");
   var cfg = window.HANETTE_CONFIG || {};
   function show(nodes) { app.textContent = ""; nodes.forEach(function (n) { if (n) app.appendChild(n); }); }

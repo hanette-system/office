@@ -3,23 +3,11 @@
 // 제품 이름·일수는 서버에서 받는다(이 파일에 두지 않는다). 고객 정보는 읽지 않는다.
 window.HanettePrep = function (app, API) {
   "use strict";
-  function el(tag, attrs, kids) {
-    var n = document.createElement(tag);
-    if (attrs) Object.keys(attrs).forEach(function (k) {
-      var v = attrs[k];
-      if (k === "text") n.textContent = v;
-      else if (k === "class") n.className = v;
-      else if (k.slice(0, 2) === "on") n.addEventListener(k.slice(2), v);
-      else if (v !== false && v != null) n.setAttribute(k, v === true ? "" : v);
-    });
-    (kids || []).forEach(function (c) { if (c) n.appendChild(c); });
-    return n;
-  }
+  var UI = window.HanetteUI, el = UI.el, fail = UI.fail;
   // 박스 한 묶음에 든 장수(기존 수량 취합 시트의 묶음변환 나눗셈 그대로)
   var BUNDLE = { "2kg": 28, "5kg-1": 24, "5kg-2": 12, "10kg": 10, "20kg": 5 };
   var DAYS = ["일", "월", "화", "수", "목", "금", "토"];
   var MEMO = "* 이번 주 제품 외 제품은 대표님 주문 건입니다.\n* 제품 준비는 대표님께 문의";
-  function fail(e) { return e && e.message ? e.message : String(e); }
   function addDays(date, n) { var d = new Date(date + "T00:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
   function dayName(date) { return DAYS[new Date(date + "T00:00:00Z").getUTCDay()]; }
   // 이 브라우저에만 남기는 것: 스티커 표시(제품별) · 발송일별로 고친 소비기한·사은품 수·메모. 고객 정보는 없다.
@@ -98,31 +86,33 @@ window.HanettePrep = function (app, API) {
     var g = c.getContext("2d"); g.scale(S, S);
     // 사이트와 같은 글꼴(site.css 의 --font-system)을 쓴다
     var FONT = (getComputedStyle(document.documentElement).getPropertyValue("--font-system") || "").trim() || "sans-serif";
+    // 색도 사이트의 토큰(site.css :root)을 읽는다. 그림은 늘 밝은 종이 꼴이다.
+    var C = {}; ["panel", "muted", "ink", "line-strong", "mark", "accent-soft", "print-line", "accent-strong"].forEach(function (k) { C[k] = UI.token(k); });
     function font(px, bold) { g.font = (bold ? "700 " : "500 ") + px + "px " + FONT; }
     function text(t, x, y, w, align, color) {
-      g.fillStyle = color || "#1b2926"; g.textBaseline = "middle"; g.textAlign = align || "center";
+      g.fillStyle = color || C["ink"]; g.textBaseline = "middle"; g.textAlign = align || "center";
       g.fillText(String(t), align === "left" ? x + 10 : align === "right" ? x + w - 12 : x + w / 2, y, w - 12);
     }
     function grid(x, y, widths, heads, lines) {
       var w = widths.reduce(function (a, b) { return a + b; }, 0), cx = x;
-      g.fillStyle = "#1f4d43"; g.fillRect(x, y, w, HH); font(14, true);
-      heads.forEach(function (h, i) { text(h, cx, y + HH / 2 + 1, widths[i], "center", "#ffffff"); cx += widths[i]; });
+      g.fillStyle = C["accent-strong"]; g.fillRect(x, y, w, HH); font(14, true);
+      heads.forEach(function (h, i) { text(h, cx, y + HH / 2 + 1, widths[i], "center", C["panel"]); cx += widths[i]; });
       lines.forEach(function (ln, r) {
         var ry = y + HH + r * RH; cx = x;
-        g.fillStyle = ln.fill || "#ffffff"; g.fillRect(x, ry, w, RH);
+        g.fillStyle = ln.fill || C["panel"]; g.fillRect(x, ry, w, RH);
         ln.cells.forEach(function (cell, i) { font(cell.size || 15, cell.bold); text(cell.t, cx, ry + RH / 2 + 1, widths[i], cell.align, cell.color); cx += widths[i]; });
       });
-      g.strokeStyle = "#b9c4c0"; g.lineWidth = 1;
+      g.strokeStyle = C["print-line"]; g.lineWidth = 1;
       for (var r = 0; r <= lines.length + 1; r++) { var ly = Math.round(y + (r === 0 ? 0 : HH + (r - 1) * RH)) + 0.5; g.beginPath(); g.moveTo(x, ly); g.lineTo(x + w, ly); g.stroke(); }
       cx = x; [0].concat(widths).forEach(function (wd) { cx += wd; g.beginPath(); g.moveTo(Math.round(cx) + 0.5, y); g.lineTo(Math.round(cx) + 0.5, y + HH + lines.length * RH); g.stroke(); });
       return y + HH + lines.length * RH;
     }
-    g.fillStyle = "#ffffff"; g.fillRect(0, 0, W, H);
+    g.fillStyle = C["panel"]; g.fillRect(0, 0, W, H);
     font(22, true); text(m.title, PAD - 10, PAD + 16, W, "left");
-    font(13, false); text(m.sub, PAD - 10, PAD + 44, W, "left", "#5d6b67");
+    font(13, false); text(m.sub, PAD - 10, PAD + 44, W, "left", C["muted"]);
     grid(PAD, top, W1, ["제품", "수량", "소비기한", "완"], m.rows.map(function (r) {
-      var on = r.qty > 0, ink = on ? "#1b2926" : "#a3aeaa";
-      return { fill: on ? "#fff6d8" : "#ffffff", cells: [
+      var on = r.qty > 0, ink = on ? C["ink"] : C["line-strong"];
+      return { fill: on ? C["mark"] : C["panel"], cells: [
         { t: r.name, bold: on, align: "left", color: ink }, { t: r.qty, bold: on, size: 17, align: "right", color: ink },
         { t: r.exp || "-", bold: on, color: ink }, { t: r.sticker ? "완" : "", color: ink }] };
     }));
@@ -131,11 +121,11 @@ window.HanettePrep = function (app, API) {
       return { cells: [{ t: gf[0] }, { t: gf[1], bold: true, size: 17, align: "right" }] };
     })) + 20;
     grid(rx, ry, W2, ["박스", "수량", "묶음변환"], m.boxes.map(function (b) {
-      var on = b.qty > 0, ink = on ? "#1b2926" : "#a3aeaa";
+      var on = b.qty > 0, ink = on ? C["ink"] : C["line-strong"];
       return { cells: [{ t: b.box, bold: on, color: ink }, { t: b.qty, bold: on, size: 17, align: "right", color: ink }, { t: b.bundle, color: ink }] };
-    }).concat([{ fill: "#dcebe6", cells: [{ t: "총수량", bold: true }, { t: m.boxTotal, bold: true, size: 17, align: "right" }, { t: "" }] }]));
+    }).concat([{ fill: C["accent-soft"], cells: [{ t: "총수량", bold: true }, { t: m.boxTotal, bold: true, size: 17, align: "right" }, { t: "" }] }]));
     font(13, false);
-    feet.forEach(function (l, i) { font(13, i < m.foot.length); text(l, PAD - 10, top + Math.max(leftH, rightH) + 28 + i * 22, W, "left", i < m.foot.length ? "#1b2926" : "#5d6b67"); });
+    feet.forEach(function (l, i) { font(13, i < m.foot.length); text(l, PAD - 10, top + Math.max(leftH, rightH) + 28 + i * 22, W, "left", i < m.foot.length ? C["ink"] : C["muted"]); });
     return c;
   }
   function capture(mode) {

@@ -3,21 +3,9 @@
 // 계정을 새로 만드는 일은 Supabase 화면에서 한다(이 사이트는 가입을 받지 않는다). 화면 글자는 모두 textContent 로 넣는다.
 window.HanetteAdmin = function (box, db, opts) {
   "use strict";
-  function el(tag, attrs, kids) {
-    var n = document.createElement(tag);
-    if (attrs) Object.keys(attrs).forEach(function (k) {
-      var v = attrs[k];
-      if (k === "text") n.textContent = v;
-      else if (k === "class") n.className = v;
-      else if (k.slice(0, 2) === "on") n.addEventListener(k.slice(2), v);
-      else if (v !== false && v != null) n.setAttribute(k, v === true ? "" : v);
-    });
-    (kids || []).forEach(function (c) { if (c) n.appendChild(c); });
-    return n;
-  }
+  var UI = window.HanetteUI, el = UI.el, fail = UI.fail;
   var ROLE = { owner: "관리자", staff: "직원", director: "직원(디렉터)", none: "등록 안 됨" };
   var accounts = null, rules = null, note = "", bad = false, err = "", missing = false, busy = false;
-  function fail(e) { return e && e.message ? e.message : String(e); }
   function say(text, isBad) { note = text; bad = !!isBad; }
   function load() {
     return Promise.all([db.rpc("list_accounts"), db.from("access_rules").select("key, label, staff, sort").order("sort")]).then(function (r) {

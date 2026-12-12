@@ -1,6 +1,7 @@
 // tools/build_product_seed.py 가 prototypes/paste-order/src.html 에서 만든다. 직접 고치지 않는다.
 window.HanetteOrders = function (app, DATA, API) {
   "use strict";
+  var UI = window.HanetteUI, el = UI.el, fail = UI.fail;
   var SAMPLE = "받는분: 시험-홍길동\n010-0000-0000\n(00000) 경기도 시험시 시험구 시험로 12, 101동 202호\n우유1000 2개, 플대 1, 그릭 2병\n스트링 3\n문 앞에 놓아 주세요";
   var SAMPLE_NAVER = ["상품주문번호\t주문번호\t수취인명\t상품명\t옵션정보\t수량\t상품별 총 주문금액\t배송지\t수취인연락처1\t배송메세지\t우편번호\t구매자명\t1년 주문건수",
     "900000001\t800000001\t시험-가나\t하네뜨목장 1000ml 아침에 목장에서 바로짠 무항생제 우유\t\t2\t20000\t서울특별시 시험구 시험로 1\t010-0000-0000\t\t00000\t시험-가나\t1",
@@ -8,18 +9,6 @@ window.HanetteOrders = function (app, DATA, API) {
     "900000003\t800000002\t시험-다라\t하네뜨목장 짜지않은 스트링 치즈 110g, 손으로 만드는 우유치즈, 아이들 안심간식\t\t3\t31000\t부산광역시 시험구 시험길 2\t010-0000-0000\t=부재 시 문 앞\t00000\t시험-다라\t5",
     "900000004\t800000003\t시험-마바\t지어낸 새 상품 이름\t\t1\t5000\t대전광역시 시험구 시험로 3\t010-0000-0000\t\t00000\t시험-마바\t40"].join("\n");
 
-  function el(tag, attrs, kids) {
-    var n = document.createElement(tag);
-    if (attrs) Object.keys(attrs).forEach(function (k) {
-      var v = attrs[k];
-      if (k === "text") n.textContent = v;
-      else if (k === "class") n.className = v;
-      else if (k.slice(0, 2) === "on") n.addEventListener(k.slice(2), v);
-      else if (v !== false && v != null) n.setAttribute(k, v === true ? "" : v);
-    });
-    (kids || []).forEach(function (c) { if (c) n.appendChild(c); });
-    return n;
-  }
   var itemByLabel = {};
   DATA.items.forEach(function (i) { itemByLabel[i.label] = i; });
   var nameKeys = Object.keys(DATA.names).sort(function (a, b) { return b.length - a.length; });
@@ -429,7 +418,6 @@ window.HanetteOrders = function (app, DATA, API) {
   // 카톡·전화 주문의 우리 번호: 담은 때(연월일-시분초) + 차례. 날이 달라도, 창을 새로 열어도 겹치지 않는다.
   function stamp() { var d = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString(); return d.slice(2, 10).replace(/-/g, "") + "-" + d.slice(11, 19).replace(/:/g, ""); }
   var fileBusy = false, savedDate = "", busy = false;
-  function fail(e) { return e && e.message ? e.message : String(e); }
   function digits(v) { return String(v || "").replace(/\D/g, ""); }
 
   /* ---------- 후처리: 송장번호를 주문에 맞춘다 ---------- */

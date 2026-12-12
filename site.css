@@ -12,7 +12,7 @@
   --band-ink: #174f44;
   --field: #ffffff;         /* 3 입력 칸 */
   --field-empty: #f3f5f4;   /*   아직 넣지 않은 칸 */
-  --line: #d5dcd9; --line-strong: #a3aeaa;
+  --line: #d5dcd9; --line-strong: #a3aeaa; --print-line: #b9c4c0;
   --ink: #1b2926; --muted: #5d6b67;
   --accent: #1f6b5c; --accent-soft: #dcebe6; --accent-strong: #1f4d43; --on-accent: #ffffff;
   --warn: #8a5a12; --warn-soft: #f3e6cf; --warn-soft-2: #f1e4cc; --mark: #fff6d8;
@@ -390,9 +390,9 @@ table.inv td.num input { width: 96px; font-weight: var(--fw-bold); }
 .products .pform .field input, .products .sizerow select { min-height: 46px; box-sizing: border-box; }
 .products .inner > label.check { margin-top: 8px; }
 /* 재고 세기: 공간(완제품실 · 건조실 …)마다 회색 머리띠와 회색 바탕 여백으로 덩어리를 가른다 */
-.stock .panel.tabbody { background: var(--bg); gap: 18px; }
-.stock .inner.place { padding: 0; gap: 0; overflow: hidden; border-color: color-mix(in srgb, var(--muted) 45%, var(--line)); }
-.stock .inner.place > .row:first-child { background: color-mix(in srgb, var(--line) 55%, var(--panel)); padding: 10px 14px; border-bottom: 1px solid var(--line); }
+.stock .panel.tabbody { gap: 18px; }
+.stock .inner.place { padding: 0; gap: 0; overflow: hidden; }
+.stock .inner.place > .row:first-child { background: var(--band); color: var(--band-ink); padding: 10px 14px; border-bottom: 1px solid var(--line); }
 .stock .inner.place > .row:first-child h2 { margin: 0; }
 .stock .inner.place > .tablewrap { padding: 6px 10px 12px; }
 .stock .inner.place > p { padding: 12px 14px; }
@@ -445,3 +445,15 @@ header > .row > nav { margin-right: auto; }
 /* 맨 위 줄의 높이는 내용이 붙기 전부터 같다(메뉴가 늦게 붙어 본문이 밀리지 않게) */
 header > .row { min-height: 70px; }
 nav { min-height: 48px; }
+/* ── 섹션: 판 안의 한 덩어리. 머리띠(이름)와 몸으로 되어 있다. 모든 화면이 같은 띠를 쓴다(docs/SHELL-DESIGN.md 3장). ── */
+.inner { overflow: hidden; }
+.inner > h2:first-child, .section-head { margin: -10px -10px 2px; padding: 8px 14px; background: var(--band); color: var(--band-ink); border-bottom: 1px solid var(--line); font-size: var(--fs-body); font-weight: var(--fw-bold); }
+.section { border: 1px solid var(--line); border-radius: var(--r-2); overflow: hidden; background: var(--panel); min-width: 0; }
+.section-head { margin: 0; display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); }
+.section-head h2 { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-bold); }
+.section-body { padding: var(--sp-3); display: flex; flex-direction: column; gap: var(--sp-2); }
+/* 표의 칸 우선순위: 좁은 화면에서는 덜 중요한 칸부터 숨긴다(.p3 → 900px, .p2 → 700px). 숨긴 값은 줄을 열면 볼 수 있어야 한다. */
+@media (max-width: 900px) { .p3 { display: none; } }
+@media (max-width: 700px) { .p2 { display: none; } }
+/* 사용자 표: 넷째 칸(마지막 비밀번호 로그인)은 좁은 화면에서 숨긴다 */
+@media (max-width: 900px) { #acc-table th:nth-child(4), #acc-table td:nth-child(4) { display: none; } }

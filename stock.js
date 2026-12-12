@@ -4,18 +4,7 @@
 // 화면 글자는 모두 textContent 로 넣는다.
 window.HanetteStock = function (box, db, opts) {
   "use strict";
-  function el(tag, attrs, kids) {
-    var n = document.createElement(tag);
-    if (attrs) Object.keys(attrs).forEach(function (k) {
-      var v = attrs[k];
-      if (k === "text") n.textContent = v;
-      else if (k === "class") n.className = v;
-      else if (k.slice(0, 2) === "on") n.addEventListener(k.slice(2), v);
-      else if (v !== false && v != null) n.setAttribute(k, v === true ? "" : v);
-    });
-    (kids || []).forEach(function (c) { if (c) n.appendChild(c); });
-    return n;
-  }
+  var UI = window.HanetteUI, el = UI.el, ok = UI.ok, fail = UI.fail, notReady = UI.notReady;
   var can = opts.can, isOwner = !!opts.isOwner;
   var TABS = [["count", "세기", "inv_count"], ["day", "날짜별 보기", "inv_day"], ["soon", "소비기한 임박", "inv_soon"], ["stats", "추이와 통계", "inv_stats"], ["setup", "설정", null]];
   var PHASE = { open: "하루 시작", close: "하루 끝" };
@@ -44,9 +33,6 @@ window.HanetteStock = function (box, db, opts) {
   // 수량 칸: 숫자 옆에 박스 단위를 작게 붙인다
   function qcell(pid, v, cls) { return el("td", { class: "num" + (cls || "") }, [el("span", { text: v == null ? "-" : fmt(v) }), v == null ? null : bx(pid, v)]); }
   function signed(n) { n = Math.round(n * 100) / 100; return (n > 0 ? "+" : "") + n; }
-  function ok(r) { if (r.error) throw new Error(r.error.message); return r.data; }
-  function fail(e) { return e && e.message ? e.message : String(e); }
-  function notReady(e) { return /does not exist|schema cache|Could not find|PGRST205|42P01/i.test(fail(e)); }
   var toastTimer = null;
   function toast(text, isBad) {
     var old = document.getElementById("toast"); if (old) old.remove();

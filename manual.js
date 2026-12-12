@@ -4,6 +4,7 @@
 // 화면 글자는 모두 textContent 로 넣는다.
 window.HanetteManual = function (db, opts) {
   "use strict";
+  var UI = window.HanetteUI, el = UI.el;
   opts = opts || {};
   var isOwner = !!opts.isOwner;
 
@@ -177,18 +178,6 @@ window.HanetteManual = function (db, opts) {
   function byId(list, id) { for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i]; return null; }
 
   // 화면 글자는 모두 textContent로 넣는다(붙여넣은 글이 코드로 실행되지 않게).
-  function el(tag, attrs, kids) {
-    var n = document.createElement(tag);
-    if (attrs) Object.keys(attrs).forEach(function (k) {
-      var v = attrs[k];
-      if (k === "text") n.textContent = v;
-      else if (k === "class") n.className = v;
-      else if (k.slice(0, 2) === "on") n.addEventListener(k.slice(2), v);
-      else if (v !== false && v != null) n.setAttribute(k, v === true ? "" : v);
-    });
-    (kids || []).forEach(function (c) { if (c) n.appendChild(c); });
-    return n;
-  }
 
   // 두 번 눌러야 지워지는 버튼
   function dangerButton(label, armedLabel, action, cls) {

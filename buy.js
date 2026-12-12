@@ -3,23 +3,10 @@
 // 살 것을 한 줄씩 올린다 → 관리자 컨펌 → 구매 체크 → 수령 체크. 날짜는 서버가 찍는다. 화면 글자는 모두 textContent 로 넣는다.
 window.HanetteBuy = function (box, db, opts) {
   "use strict";
-  function el(tag, attrs, kids) {
-    var n = document.createElement(tag);
-    if (attrs) Object.keys(attrs).forEach(function (k) {
-      var v = attrs[k];
-      if (k === "text") n.textContent = v;
-      else if (k === "class") n.className = v;
-      else if (k.slice(0, 2) === "on") n.addEventListener(k.slice(2), v);
-      else if (v !== false && v != null) n.setAttribute(k, v === true ? "" : v);
-    });
-    (kids || []).forEach(function (c) { if (c) n.appendChild(c); });
-    return n;
-  }
+  var UI = window.HanetteUI, el = UI.el, ok = UI.ok, fail = UI.fail;
   var items = null, sups = [], supBy = {}, view = "list", hideDone = false, draft = { item: "", qty: "", note: "", link: "" }, hasLink = false, editId = null, edit = { item: "", qty: "", amount: "", note: "", link: "" }, sdraft = {};
   var KINDS = ["", "원재료", "병·포장재", "소모품", "기타"];
   var note = "", bad = false, err = "", missing = false, busy = false, armed = null;
-  function ok(r) { if (r.error) throw r.error; return r.data; }
-  function fail(e) { return e && e.message ? e.message : String(e); }
   function say(text, isBad) { note = text; bad = !!isBad; }
   function day(s) { if (!s) return ""; var d = new Date(s); if (isNaN(d)) return ""; function z(n) { return (n < 10 ? "0" : "") + n; } return d.getFullYear() + "-" + z(d.getMonth() + 1) + "-" + z(d.getDate()); }
   var COLS = "id, supply_id, item, qty, amount, note, author, user_id, confirmed, confirmed_at, bought, bought_at, received, received_at, created_at";

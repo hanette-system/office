@@ -4,21 +4,8 @@
 // 가격과 원재료는 「제품 등록」이 열린 사람만 서버에서 읽는다. 화면 글자는 모두 textContent 로 넣는다.
 window.HanetteProducts = function (box, db) {
   "use strict";
-  function el(tag, attrs, kids) {
-    var n = document.createElement(tag);
-    if (attrs) Object.keys(attrs).forEach(function (k) {
-      var v = attrs[k];
-      if (k === "text") n.textContent = v;
-      else if (k === "class") n.className = v;
-      else if (k.slice(0, 2) === "on") n.addEventListener(k.slice(2), v);
-      else if (v !== false && v != null) n.setAttribute(k, v === true ? "" : v);
-    });
-    (kids || []).forEach(function (c) { if (c) n.appendChild(c); });
-    return n;
-  }
+  var UI = window.HanetteUI, el = UI.el, ok = UI.ok, fail = UI.fail;
   var data = null, form = null, note = "", bad = false, err = "", missing = false, busy = false, showOff = false;
-  function ok(r) { if (r.error) throw r.error; return r.data; }
-  function fail(e) { return e && e.message ? e.message : String(e); }
   function say(text, isBad) { note = text; bad = !!isBad; }
   function won(v) { return v == null || v === "" ? "" : Number(v).toLocaleString("ko-KR") + "원"; }
   function num(s) { s = String(s == null ? "" : s).replace(/[,\s원]/g, ""); if (s === "") return null; var v = Number(s); return isFinite(v) && v >= 0 ? v : NaN; }
