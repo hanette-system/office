@@ -496,3 +496,9 @@ nav { min-height: 48px; }
   .stock table.inv td.grow { min-width: 84px; }
   .buy table.buylist td.acts button { display: block; margin: 0 0 4px auto; }
 }
+@media (max-width: 900px) {
+  .stock table.inv td.num input { width: 76px; padding-left: 4px; padding-right: 6px; }
+  .buy table.buylist td.acts { padding-right: 2px; }
+  .buy table.buylist td.acts button { padding: 6px 8px; font-size: var(--fs-note); min-width: 0; }
+  .buy table.buylist td.flag { padding-left: 2px; padding-right: 2px; }
+}
