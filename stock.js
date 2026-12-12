@@ -413,13 +413,14 @@ window.HanetteStock = function (box, db, opts) {
       var g = daySort === "place" ? r.place_id : daySort === "product" ? r.product_id : null;
       var diff = r.open != null && r.close != null ? r.close - r.open : null;
       tb.appendChild(el("tr", { class: g !== lastGroup && lastGroup !== null ? "groupstart" : "" }, [
-        el("td", { text: plname[r.place_id] || "?" }), el("td", { text: pname[r.product_id] || "?" }), el("td", { text: dateText(r) }),
+        el("td", { class: "pn", text: pname[r.product_id] || "?" }),
         el("td", { class: "num", text: r.open == null ? "-" : fmt(r.open) }), el("td", { class: "num", text: r.close == null ? "-" : fmt(r.close) }),
         el("td", { class: "num" + (diff ? " diff" : ""), text: diff == null ? "" : signed(diff) }),
+        el("td", { text: plname[r.place_id] || "?" }), el("td", { text: dateText(r) }), el("td", { class: dday(r)[1], text: dday(r)[0] }),
         el("td", { class: "wide", text: r.notes.join(" / ") }), el("td", { class: "hint", text: Object.keys(r.by).join(", ") })]));
       lastGroup = g;
     });
-    kids.push(el("div", { class: "tablewrap" }, [el("table", { class: "holds inv-day", id: "day-table" }, [el("thead", {}, [el("tr", {}, ["공간", "제품", "날짜", "시작", "끝", "차이", "특이사항", "작성자"].map(function (h) { return el("th", { text: h }); }))]), tb])]));
+    kids.push(el("div", { class: "tablewrap" }, [el("table", { class: "holds inv-day", id: "day-table" }, [el("thead", {}, [el("tr", {}, ["제품", "시작", "끝", "차이", "공간", "날짜", "임박", "특이사항", "작성자"].map(function (h) { return el("th", { text: h }); }))]), tb])]));
     var sum = {}, so = [];
     list.forEach(function (r) { if (!sum[r.product_id]) { sum[r.product_id] = { open: null, close: null }; so.push(r.product_id); } ["open", "close"].forEach(function (ph) { if (r[ph] != null) sum[r.product_id][ph] = (sum[r.product_id][ph] || 0) + r[ph]; }); });
     so.sort(function (a, b) { return cmp(pname[a] || "", pname[b] || ""); });

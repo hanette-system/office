@@ -334,3 +334,9 @@ table.inv td.num input { width: 96px; font-weight: 600; }
 .stock table.inv th button.sorth:hover { text-decoration: underline; }
 .stock table.inv th button.sorth.on { color: var(--accent); }
 .stock table.inv.psum td { padding: 8px 10px; }
+/* 재고 보기 표: 도장판처럼 촘촘하게. 제품 이름 바로 옆에 수량, 가로로 늘어지지 않게 내용만큼만 넓다 */
+.stock table.inv-day, .stock table.inv-soon, .stock table#day-sum, .stock table.psum { width: auto; max-width: 100%; }
+.stock table.inv-day th, .stock table.inv-day td, .stock table.inv-soon th, .stock table.inv-soon td, .stock table#day-sum th, .stock table#day-sum td, .stock table.psum th, .stock table.psum td { padding: 5px 12px; white-space: nowrap; vertical-align: middle; }
+.stock table.inv-day td.wide, .stock table.inv-soon td.wide { white-space: normal; min-width: 160px; max-width: 420px; }
+.stock table.inv-day td.num, .stock table.inv-soon td.num, .stock table#day-sum td.num, .stock table.psum td.num { font-size: 20px; font-weight: 700; text-align: right; }
+.stock table.inv-day td.pn, .stock table#day-sum td:first-child, .stock table.psum td:first-child { font-weight: 600; }
