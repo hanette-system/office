@@ -316,3 +316,9 @@ table.inv td.num input { width: 96px; font-weight: 600; }
 .buy table.buylist td.acts button { margin-left: 6px; }
 .buy table.buylist tr.isdone td.item { color: var(--muted); text-decoration: line-through; }
 .buy table.buylist tr.editing td { background: var(--paper); }
+.buy .viewseg { justify-self: start; }
+.buy table.buylist td.qty { white-space: nowrap; text-align: right; }
+.buy table.buylist select { min-height: 44px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); }
+.buy table.buylist input.short { width: 9em; }
+.buy .addrow .field { margin: 0; }
+.buy #buy-qty, .buy #be-qty, .buy #be-amount { width: 9em; }
