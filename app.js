@@ -65,14 +65,43 @@
   function canPage(page) { return page === "admin" ? !!member && member.role === "owner" : (NEED[page] || []).some(can); }
   function tab() { var h = location.hash.slice(1); return TABS.some(function (p) { return p[0] === h; }) ? h : "tasks"; }
 
+  // 맨 위 줄은 화면을 넘길 때마다 새로 그려지므로, 마지막으로 그린 모습(쓸 수 있는 화면 · 이름)을 이 창에 기억해 두었다가
+  // 서버 답을 기다리지 않고 바로 그린다. 그래야 줄이 사라졌다 나타나며 흔들리지 않는다. 로그아웃하면 지운다.
+  var BAR_KEY = "hanette.bar", bar = null;
+  try { bar = JSON.parse(sessionStorage.getItem(BAR_KEY) || "null"); if (!bar || !Array.isArray(bar.pages)) bar = null; } catch (e) { bar = null; }
+  var LINKS = [["orders", "주문"], ["manual", "매뉴얼"], ["stock", "재고"], ["products", "제품"], ["board", "개선사항"], ["buy", "구매"], ["admin", "관리"]];
+  function keepBar() {
+    if (!member) return;
+    bar = { pages: LINKS.map(function (l) { return l[0]; }).filter(canPage), board: can("board"), who: member.name + " · " + (member.role === "owner" ? "관리자" : "직원"), email: whoEmail };
+    try { sessionStorage.setItem(BAR_KEY, JSON.stringify(bar)); } catch (e) {}
+  }
+  function dropBar() { bar = null; try { sessionStorage.removeItem(BAR_KEY); } catch (e) {} }
+  function preBar() {
+    if (!bar) return;
+    drawNav(); drawWho(String(bar.who || ""), String(bar.email || ""));
+  }
+  // 누구인지: 맨 위 줄에는 이름만 보이고, 이름을 누르면 역할 · 이메일 · 로그아웃이 아래에 뜬다(바깥을 누르면 닫힌다)
+  var whoOpen = false, whoEmail = "";
+  function drawWho(role, email) {
+    whoEmail = email || "";
+    var name = role ? role.split(" · ")[0] : email;
+    who.textContent = ""; if (!name) return;
+    who.appendChild(el("button", { type: "button", id: "who-btn", "aria-expanded": whoOpen ? "true" : "false", text: name + " ▾", onclick: function () { whoOpen = !whoOpen; drawWho(role, email); } }));
+    who.appendChild(el("div", { class: "who-box", id: "who-box", hidden: !whoOpen }, [
+      role ? el("strong", { id: "who-role", text: role }) : null, el("span", { class: "hint", text: email }),
+      el("button", { type: "button", id: "who-out", text: "로그아웃", onclick: function () { db.auth.signOut(); } })]));
+  }
+  document.addEventListener("pointerdown", function (e) { if (whoOpen && !who.contains(e.target)) { whoOpen = false; var b = document.getElementById("who-box"), t = document.getElementById("who-btn"); if (b) b.hidden = true; if (t) t.setAttribute("aria-expanded", "false"); } });
   function drawNav() {
+    if (member) keepBar();
     drawMemo();
-    nav.textContent = ""; nav.hidden = !member || PAGE === "home";
+    var keys = member ? LINKS.map(function (l) { return l[0]; }).filter(canPage) : bar ? bar.pages : null;
+    nav.textContent = ""; nav.hidden = !keys;
     if (nav.hidden) return;
     // 머리 줄의 화면 이동: 홈 + 이 사람이 쓸 수 있는 화면들(지금 화면은 색으로 표시)
-    nav.appendChild(el("a", { href: HOME, id: "nav-home", text: "홈" }));
-    [["orders", "주문"], ["manual", "매뉴얼"], ["stock", "재고"], ["products", "제품"], ["board", "개선사항"], ["buy", "구매"], ["admin", "관리"]].forEach(function (l) {
-      if (canPage(l[0])) nav.appendChild(el("a", { href: HOME + l[0] + "/", id: "nav-" + l[0], text: l[1], "aria-current": PAGE === l[0] ? "page" : null }));
+    nav.appendChild(el("a", { href: HOME, id: "nav-home", text: "홈", "aria-current": PAGE === "home" ? "page" : null }));
+    LINKS.forEach(function (l) {
+      if (keys.indexOf(l[0]) >= 0) nav.appendChild(el("a", { href: HOME + l[0] + "/", id: "nav-" + l[0], text: l[1], "aria-current": PAGE === l[0] ? "page" : null }));
     });
   }
   // 업무 매뉴얼의 탭(주문 취합 · 재고 관리와 같은 꼴): 화면 위쪽 메뉴에는 「홈으로」만 두고, 탭은 본문 위에 붙인다
@@ -86,15 +115,15 @@
   var memo = { open: false, text: "", busy: false, note: "", bad: false }, memoNode = null;
   function drawMemo() {
     if (memoNode) { memoNode.remove(); memoNode = null; }
-    if (!member || !can("board") || PAGE === "board") return;
+    if (!(member ? can("board") : bar && bar.board) || PAGE === "board") { memo.open = false; return; }
     var kids = [], host = document.querySelector("header > .row");
     if (!host) return;
-    kids.push(el("button", { type: "button", class: "memo-fab", id: "memo-fab", "aria-expanded": memo.open ? "true" : "false", text: "✎ 메모", title: "개선사항 메모", onclick: function () { memo.open = !memo.open; memo.note = ""; drawMemo(); var t = document.getElementById("memo-text"); if (t) t.focus(); } }));
+    kids.push(el("button", { type: "button", class: "memo-fab", id: "memo-fab", "aria-expanded": memo.open ? "true" : "false", text: "✎ 메모", title: "개선사항 메모", onclick: function () { if (memo.open) { closeMemo(); return; } memo.open = true; memo.note = ""; drawMemo(); var t = document.getElementById("memo-text"); if (t) t.focus(); } }));
     if (memo.open) {
       var ta = el("textarea", { id: "memo-text", rows: "4", maxlength: "5000", placeholder: "고쳤으면 하는 점을 적어 주세요", "aria-label": "개선사항 메모" }); ta.value = memo.text;
       ta.addEventListener("input", function () { memo.text = ta.value; });
       kids.push(el("div", { class: "memo-box", id: "memo-box", role: "dialog", "aria-label": "개선사항 메모" }, [
-        el("div", { class: "row between" }, [el("strong", { text: "개선사항 메모" }), el("button", { type: "button", class: "quiet", id: "memo-close", text: "닫기", onclick: function () { memo.open = false; memo.note = ""; drawMemo(); } })]),
+        el("div", { class: "row between" }, [el("strong", { text: "개선사항 메모" }), el("button", { type: "button", class: "quiet memo-x", id: "memo-close", text: "×", title: "닫기", "aria-label": "닫기", onclick: closeMemo })]),
         ta,
         memo.note ? el("p", { class: memo.bad ? "warn" : "hint", id: "memo-note", role: "status", text: memo.note }) : null,
         el("div", { class: "row" }, [el("button", { type: "button", class: "primary", id: "memo-save", disabled: memo.busy, text: memo.busy ? "저장하는 중…" : "메모 저장", onclick: saveMemo }),
@@ -102,6 +131,13 @@
     }
     memoNode = el("div", { class: "memo" }, kids); host.insertBefore(memoNode, document.getElementById("who"));
   }
+  // 닫기: × 를 누르거나 바깥을 누르면 닫힌다. 적던 내용이 있으면 지울지 먼저 묻는다(아니오면 그대로 둔다).
+  function closeMemo() {
+    if (!memo.open) return;
+    if (memo.text.trim() && !window.confirm("적던 내용을 삭제하시겠습니까?")) return;
+    memo.text = ""; memo.open = false; memo.note = ""; drawMemo();
+  }
+  document.addEventListener("pointerdown", function (e) { if (memo.open && memoNode && !memoNode.contains(e.target)) closeMemo(); });
   function saveMemo() {
     var t = memo.text.trim();
     if (!t) { memo.note = "메모를 적어 주세요."; memo.bad = true; drawMemo(); return; }
@@ -274,6 +310,7 @@
       }
     };
   }
+  preBar();
   function draw() {
     if (!member) return;
     drawNav();
@@ -348,9 +385,7 @@
   function signedIn(session) {
     if (userId === session.user.id && member) return; // 토큰 갱신 때마다 화면을 다시 그리지 않는다
     userId = session.user.id; member = null; rules = null; manual = null; orders = null; stock = null; admin = null; prods = null; board = null; buy = null; stage = "";
-    who.textContent = "";
-    who.appendChild(el("span", { class: "hint", text: session.user.email }));
-    who.appendChild(el("button", { type: "button", text: "로그아웃", onclick: function () { db.auth.signOut(); } }));
+    if (!(bar && bar.email === session.user.email)) drawWho("", session.user.email); else whoEmail = session.user.email;
     show([el("section", { class: "panel" }, [el("p", { class: "hint", role: "status", text: "확인하는 중입니다." })])]);
     enter(session);
   }
@@ -369,13 +404,12 @@
         rules = null;
         if (!a.error) { rules = {}; a.data.forEach(function (x) { rules[x.key] = !!x.staff; }); }
         member = r.data;
-        var old = document.getElementById("who-role"); if (old) old.remove();   // 로그인 알림이 두 번 오면 두 번 붙던 것을 막는다
-        who.insertBefore(el("span", { class: "hint", id: "who-role", text: member.name + " · " + (member.role === "owner" ? "관리자" : "직원") }), who.firstChild);
+        drawWho(member.name + " · " + (member.role === "owner" ? "관리자" : "직원"), whoEmail);
         draw();
       });
     });
   }
-  function signedOut() { userId = null; member = null; rules = null; manual = null; orders = null; stock = null; admin = null; prods = null; board = null; buy = null; stage = ""; drawNav(); loginView(); }
+  function signedOut() { dropBar(); userId = null; member = null; rules = null; manual = null; orders = null; stock = null; admin = null; prods = null; board = null; buy = null; stage = ""; drawNav(); loginView(); }
 
   db.auth.onAuthStateChange(function (event, session) {
     // 콜백 안에서 바로 다른 요청을 보내면 멈출 수 있어 한 박자 늦춘다

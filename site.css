@@ -413,10 +413,19 @@ header > .row { flex: 0 1 auto; margin-left: auto; max-width: 100%; min-width: 0
 /* 특이사항 글에 손을 올리거나 한 번 누르면 언제 적었는지 뜬다 */
 .stock .nt { position: relative; cursor: help; outline: none; }
 .stock .nt:hover::after, .stock .nt:focus::after { content: attr(data-tip); position: absolute; left: 0; bottom: calc(100% + 4px); z-index: 5; white-space: nowrap; background: var(--ink); color: var(--surface); font-size: var(--fs-small); padding: 4px 10px; border-radius: 6px; }
-/* 머리 줄은 위에 붙어 있고, 본문이 그 아래로 지나간다 */
-header { position: sticky; top: 0; z-index: 30; background: var(--paper); margin: 0 calc(-1 * var(--pad)); padding: 14px var(--pad) 10px; border-bottom: 1px solid var(--line); align-items: center; }
-header h1 { font-size: var(--fs-head); }
+/* 맨 위 줄(화면 이동 · 메모 · 누구인지 · 로그아웃)은 위에 붙어 있고, 화면 제목과 본문이 그 아래로 지나간다 */
+header { display: contents; }
+header > .row { order: -1; position: sticky; top: 0; z-index: 30; background: var(--paper); margin: 0 calc(-1 * var(--pad)); padding: 10px var(--pad); border-bottom: 1px solid var(--line); max-width: none; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
+header > div:first-child { flex: 0 0 auto; }
 nav { flex-wrap: wrap; }
 nav a { white-space: nowrap; }
-@media (max-width: 1100px) { header .sub { display: none; } }
-header .sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* 맨 위 줄의 높이를 미리 잡아 둔다(내용이 그려지기 전에도 자리가 흔들리지 않게) */
+header > .row { min-height: 62px; }
+.memo-x { font-size: var(--fs-head); line-height: 1; min-width: 40px; min-height: 40px; padding: 0; }
+/* 누구인지: 이름 단추와 그 아래에 뜨는 작은 칸 */
+#who { position: relative; }
+#who-btn { min-height: 40px; white-space: nowrap; }
+.who-box { position: absolute; right: 0; top: calc(100% + 10px); z-index: 45; min-width: 220px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 14px; display: flex; flex-direction: column; gap: 8px; align-items: flex-start; box-shadow: 0 6px 24px rgba(0, 0, 0, .18); }
+.who-box[hidden] { display: none; }
+header > .row { justify-content: flex-start; }
+header > .row > nav { margin-right: auto; }
