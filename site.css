@@ -330,7 +330,6 @@ table.inv td.num input { width: 96px; font-weight: var(--fw-bold); }
 .buy .buycount label.check { display: inline-flex; gap: 8px; align-items: center; min-height: 44px; }
 .buy .buycount input[type="checkbox"] { width: 24px; height: 24px; }
 .buy table.buylist tr.editing td { background: var(--paper); }
-.buy .viewseg { justify-self: start; }
 .buy table.buylist td.qty { white-space: nowrap; text-align: right; }
 .buy table.buylist select { min-height: 44px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); }
 .buy table.buylist input.short { width: 9em; }

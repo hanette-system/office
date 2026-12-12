@@ -149,8 +149,9 @@ window.HanetteBuy = function (box, db, opts) {
     var hide = el("input", { type: "checkbox", id: "buy-hide-done" }); hide.checked = hideDone;
     hide.addEventListener("change", function () { hideDone = hide.checked; render(); });
     var seg = el("div", { class: "row buycount" }, [el("span", { class: "hint", id: "buy-count", text: "진행 중 " + nOpen + " · 수령 " + (items.length - nOpen) }), el("label", { class: "check" }, [hide, el("span", { text: "수령한 것 숨기기" })])]);
-    if (opts.isOwner) box.appendChild(el("div", { class: "seg viewseg", role: "group", "aria-label": "화면" }, [["list", "구매 목록"], ["sups", "품목 정리 " + sups.length]].map(function (f) {
-      return el("button", { type: "button", id: "buyview-" + f[0], class: view === f[0] ? "on" : "", "aria-pressed": view === f[0] ? "true" : "false", text: f[1], onclick: function () { view = f[0]; note = ""; render(); } });
+    // 화면 전환은 다른 화면과 같은 탭 줄(관리자만 화면이 둘이다)
+    if (opts.isOwner) box.appendChild(el("div", { class: "tabs", role: "navigation", "aria-label": "구매 요청 화면" }, [["list", "구매 목록"], ["sups", "품목 정리 " + sups.length]].map(function (f) {
+      return el("a", { href: "#" + f[0], id: "buyview-" + f[0], "aria-current": view === f[0] ? "page" : null, text: f[1], onclick: function (e) { e.preventDefault(); view = f[0]; note = ""; render(); } });
     })));
     if (opts.isOwner && view === "sups") { supsView(); var f0 = keep && document.getElementById(keep); if (f0) f0.focus(); return; }
     box.appendChild(el("datalist", { id: "buy-names" }, names.slice(0, 500).map(function (n) { return el("option", { value: n }); })));
