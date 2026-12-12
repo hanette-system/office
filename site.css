@@ -389,3 +389,6 @@ table.inv td.num input { width: 96px; font-weight: 600; }
 .memo-box textarea { width: 100%; min-height: 110px; font: inherit; }
 .memo-box .row { gap: 10px; align-items: center; }
 .wrap { padding-bottom: 96px; }
+/* 머리 줄: 설명 글이 길어도 오른쪽 메뉴가 아래로 떨어지지 않게(설명 글이 제 칸 안에서 줄을 바꾼다) */
+header > div:first-child { flex: 1 1 280px; min-width: 0; }
+header > .row { flex: 0 1 auto; margin-left: auto; max-width: 100%; min-width: 0; flex-wrap: wrap; }
