@@ -330,3 +330,6 @@ table.inv td.num input { width: 96px; font-weight: 600; }
 .products .sizerow { display: flex; gap: 6px; }
 .products .sizerow input { flex: 1 1 auto; min-width: 0; }
 .products .sizerow select { flex: 0 0 auto; min-height: 44px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); }
+.stock table.inv th button.sorth { border: 0; background: transparent; padding: 6px 4px; min-height: 36px; font: inherit; color: inherit; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.stock table.inv th button.sorth:hover { text-decoration: underline; }
+.stock table.inv th button.sorth.on { color: var(--accent); }

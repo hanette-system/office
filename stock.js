@@ -83,7 +83,8 @@ window.HanetteStock = function (box, db, opts) {
     return Promise.all([
       db.from("inv_places").select("id, name, sort, active").order("sort").order("id").then(ok),
       db.from("inv_people").select("id, name, active").order("name").then(ok),
-      db.from("products").select("id, name, shelf_days, active").order("id").then(ok),
+      // 약식 이름 칸(short_name)은 서버 준비(SQL) 뒤에만 있다. 없으면 정식 이름만 읽는다.
+      db.from("products").select("id, name, short_name, shelf_days, active").order("id").then(function (r) { return r.error ? db.from("products").select("id, name, shelf_days, active").order("id").then(ok) : r.data; }),
       db.from("inv_lines").select("made_date").limit(1).then(function (r) { return !r.error; })
     ]).then(function (r) {
       dual = r[3];
@@ -120,7 +121,7 @@ window.HanetteStock = function (box, db, opts) {
   function productSelect(id, current, label) {
     var s = el("select", { id: id, "aria-label": label });
     s.appendChild(el("option", { value: "", text: "제품 고르기" }));
-    products.forEach(function (p) { if (!p.active && p.id !== current) return; var o = el("option", { value: p.id, text: p.name }); if (p.id === current) o.selected = true; s.appendChild(o); });
+    products.forEach(function (p) { if (!p.active && p.id !== current) return; var o = el("option", { value: p.id, text: p.short_name || p.name }); if (p.id === current) o.selected = true; s.appendChild(o); });
     return s;
   }
   // 작성자: 들어올 때 한 번 고르면 이 기기에 기억해 두고 이어 쓴다. 한동안(30분) 손을 대지 않았으면 같은 사람인지 다시 묻는다.
@@ -265,6 +266,24 @@ window.HanetteStock = function (box, db, opts) {
     kids.push(el("span", { class: "hint", text: "한 번 고르면 이 기기에서 계속 이어집니다. 넣던 내용은 지워지지 않습니다." }));
     return el("div", { class: "row whos pick", id: "who-row" }, kids);
   }
+  // 세기 표의 줄 순서: 칸 이름을 누르면 그 칸으로, 한 번 더 누르면 거꾸로, 또 누르면 넣은 순서로 돌아간다. 빈 값은 늘 아래.
+  var csort = { key: "", dir: 1 };
+  var SORTV = { prod: function (l) { var p = products.filter(function (x) { return x.id === l.product_id; })[0]; return p ? p.short_name || p.name : ""; }, qty: function (l) { return num(l.qty); },
+    made: function (l) { return l.made || ""; }, exp: function (l) { return l.exp || ""; }, note: function (l) { return l.note || ""; }, by: function (l) { return l.counted_by || ""; } };
+  function sorted(ls) {
+    var f = SORTV[csort.key]; if (!f) return ls;
+    return ls.map(function (l, i) { return [f(l), i, l]; }).sort(function (a, b) {
+      var ea = a[0] === "", eb = b[0] === ""; if (ea !== eb) return ea ? 1 : -1;
+      var d = typeof a[0] === "number" ? a[0] - b[0] : String(a[0]).localeCompare(String(b[0]), "ko");
+      return d ? d * csort.dir : a[1] - b[1];
+    }).map(function (x) { return x[2]; });
+  }
+  function sortHead(text, key) {
+    if (!key) return el("th", { text: text });
+    var on = csort.key === key;
+    return el("th", { "aria-sort": on ? (csort.dir > 0 ? "ascending" : "descending") : null }, [el("button", { type: "button", class: "sorth" + (on ? " on" : ""), "data-sort": key, title: "누르면 이 칸으로 줄을 세웁니다",
+      text: text + (on ? (csort.dir > 0 ? " ▲" : " ▼") : ""), onclick: function () { if (!on) csort = { key: key, dir: 1 }; else if (csort.dir > 0) csort.dir = -1; else csort = { key: "", dir: 1 }; render(); } })]);
+  }
   function countView() {
     var d = el("input", { type: "date", id: "count-date", "aria-label": "날짜" }); d.value = date;
     d.addEventListener("change", function () { if (d.value) { date = d.value; loadSheet(); render(); } });
@@ -288,11 +307,11 @@ window.HanetteStock = function (box, db, opts) {
     act.forEach(function (p) {
       var mine = lines.filter(function (l) { return l.place_id === p.id; }), sum = 0;
       mine.forEach(function (l) { sum += num(l.qty); });
-      var tb = el("tbody"); mine.forEach(function (l) { tb.appendChild(lineRow(l)); });
+      var tb = el("tbody"); sorted(mine).forEach(function (l) { tb.appendChild(lineRow(l)); });
       if (!locked()) tb.appendChild(addRow(p));
       kids.push(el("div", { class: "inner place", id: "place-" + p.id }, [
         el("div", { class: "row", style: "justify-content:space-between" }, [el("h2", { text: p.name }), el("span", { class: "hint", text: mine.length + "줄 · " + fmt(sum) + "개" })]),
-        el("div", { class: "tablewrap" }, [el("table", { class: "inv" }, [el("thead", {}, [el("tr", {}, ["제품", "수량", "생산일", "소비기한", "알 수 없음", "", "특이사항", "작성자", ""].map(function (h) { return el("th", { text: h }); }))]), tb])])]));
+        el("div", { class: "tablewrap" }, [el("table", { class: "inv" }, [el("thead", {}, [el("tr", {}, [["제품", "prod"], ["수량", "qty"], ["생산일", "made"], ["소비기한", "exp"], ["알 수 없음"], [""], ["특이사항", "note"], ["작성자", "by"], [""]].map(function (h) { return sortHead(h[0], h[1]); }))]), tb])])]));
     });
     var note = el("textarea", { id: "sheet-note", rows: "2", placeholder: "오늘의 특이사항 (예: 냉장고 2번 온도 높음, 파손 3개 폐기)", "aria-label": "특이사항", disabled: locked() }); note.value = sheet ? sheet.note || "" : "";
     note.addEventListener("change", function () {
