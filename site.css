@@ -480,3 +480,19 @@ nav { min-height: 48px; }
 /* 판이 이름으로 시작하면 그 이름이 머리띠가 된다(모든 화면 공통). 로그인처럼 가운데 놓인 판은 빼 둔다. */
 .panel:not(.center):not(.tabbody) > h2:first-child, .panel:not(.center):not(.tabbody) > .row:first-child:has(> h2) { margin: -14px -14px 4px; padding: 10px 14px; background: var(--band); color: var(--band-ink); border-bottom: 1px solid var(--line); border-radius: 9px 9px 0 0; }
 .panel > .row:first-child:has(> h2) h2 { margin: 0; }
+/* 좁은 화면(태블릿 세로): 맨 위 줄이 한 줄에 들어가게 메뉴를 조금 촘촘히 한다 */
+@media (max-width: 900px) {
+  header > .row { gap: 8px; padding-left: 14px; padding-right: 14px; margin-left: -14px; margin-right: -14px; }
+  nav { gap: 0; padding: 3px; }
+  nav a { padding: 6px 8px; font-size: var(--fs-note); }
+  #memo-fab { padding-left: 10px; padding-right: 10px; font-size: var(--fs-note); }
+  #who-btn { padding-left: 8px; padding-right: 8px; font-size: var(--fs-note); max-width: 9em; overflow: hidden; text-overflow: ellipsis; }
+  .wrap { padding-left: 14px; padding-right: 14px; }
+  .stock .inner.place > .tablewrap { padding: 6px 0 12px; }
+  .stock table.inv input[type="date"] { width: 128px; }
+  .stock table.inv td.num input { width: 62px; }
+  .stock table.inv select { max-width: 124px; }
+  .stock table.inv th { white-space: normal; }
+  .stock table.inv td.grow { min-width: 84px; }
+  .buy table.buylist td.acts button { display: block; margin: 0 0 4px auto; }
+}
