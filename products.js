@@ -28,8 +28,8 @@ window.HanetteProducts = function (box, db) {
   var hasShort = false;
   function load() {
     return Promise.all([
-      // 약식 이름 칸(short_name)은 서버 준비(SQL) 뒤에만 있다
-      db.from("products").select("id, name, short_name, weight_kg, shelf_days, active").order("id").then(function (r) { if (!r.error) { hasShort = true; return r.data; } hasShort = false; return db.from("products").select("id, name, weight_kg, shelf_days, active").order("id").then(ok); }),
+      // 약식 이름 · 박스 단위 칸(short_name · box_qty)은 서버 준비(SQL) 뒤에만 있다
+      db.from("products").select("id, name, short_name, box_qty, weight_kg, shelf_days, active").order("id").then(function (r) { if (!r.error) { hasShort = true; return r.data; } hasShort = false; return db.from("products").select("id, name, weight_kg, shelf_days, active").order("id").then(ok); }),
       db.from("product_details").select("product_id, category, volume, storage, price, price_wholesale, note, manual_product_id").then(ok),
       db.from("product_ingredients").select("id, product_id, name, amount, origin, sort").order("sort").then(ok),
       db.from("manual_products").select("id, name, sort_order").order("sort_order").then(ok),
@@ -62,7 +62,7 @@ window.HanetteProducts = function (box, db) {
     form = {
       id: p ? p.id : null, hasDetail: !!d, oldKg: p && p.weight_kg != null ? Number(p.weight_kg) : 0, oldVolume: d ? d.volume || "" : "",
       size: sz ? sz.v : "", unit: sz ? sz.u : "ml",
-      name: p ? p.name : "", short: p && p.short_name ? p.short_name : "", shelf: p && p.shelf_days != null ? String(p.shelf_days) : "", active: p ? p.active !== false : true,
+      name: p ? p.name : "", short: p && p.short_name ? p.short_name : "", box: p && p.box_qty != null ? String(p.box_qty) : "", shelf: p && p.shelf_days != null ? String(p.shelf_days) : "", active: p ? p.active !== false : true,
       category: d ? d.category : "", storage: d ? d.storage : "",
       price: d && d.price != null ? String(d.price) : "", whole: d && d.price_wholesale != null ? String(d.price_wholesale) : "",
       note: d ? d.note : "", manual: mid,
@@ -72,7 +72,7 @@ window.HanetteProducts = function (box, db) {
   }
 
   function save() {
-    var f = form, name = f.name.trim(), size = num(f.size), shelf = num(f.shelf), price = num(f.price), whole = num(f.whole);
+    var f = form, name = f.name.trim(), size = num(f.size), shelf = num(f.shelf), boxq = hasShort ? num(f.box) : null, price = num(f.price), whole = num(f.whole);
     if (!name) { say("제품 이름을 넣어 주세요.", true); render(); return; }
     if (isNaN(size) || size === 0) { say("용량 · 무게는 0보다 큰 숫자로 넣어 주세요. 모르면 비워 두셔도 됩니다.", true); render(); return; }
     // 택배 계산용 무게 칸(kg): 단위가 g · kg 일 때만 맞춰 넣고, 그 밖에는 전 값을 그대로 둔다
@@ -81,9 +81,10 @@ window.HanetteProducts = function (box, db) {
     if (isNaN(shelf) || isNaN(price) || isNaN(whole) || (shelf != null && shelf % 1) || (price != null && price % 1) || (whole != null && whole % 1)) { say("소비기한 일수와 가격은 숫자(소수점 없이)로 넣어 주세요.", true); render(); return; }
     var ings = f.ings.map(function (g) { return { name: g.name.trim(), amount: g.amount.trim(), origin: g.origin.trim() }; }).filter(function (g) { return g.name || g.amount || g.origin; });
     if (ings.some(function (g) { return !g.name; })) { say("원재료 이름이 빈 줄이 있습니다. 이름을 넣거나 그 줄을 지워 주세요.", true); render(); return; }
+    if (isNaN(boxq) || (boxq != null && (boxq % 1 || boxq < 1 || boxq > 9999))) { say("1박스에 몇 개인지는 1 이상의 숫자(소수점 없이)로 넣어 주세요. 박스로 세지 않으면 비워 둡니다.", true); render(); return; }
     busy = true; render();
     var base = { name: name, weight_kg: kg, shelf_days: shelf, active: f.active };
-    if (hasShort) base.short_name = f.short.trim();
+    if (hasShort) { base.short_name = f.short.trim(); base.box_qty = boxq; }
     var det = { category: f.category.trim(), volume: volume, storage: f.storage.trim(), price: price, price_wholesale: whole, note: f.note.trim(), manual_product_id: f.manual };
     var first = f.id ? db.from("products").update(base).eq("id", f.id).then(ok).then(function () { return f.id; })
       : db.from("products").insert(base).select("id").single().then(ok).then(function (r) { return r.id; });
@@ -159,7 +160,7 @@ window.HanetteProducts = function (box, db) {
       el("div", { class: "row between" }, [el("h2", { text: form.id ? "제품 고치기" : "새 제품" }), el("button", { type: "button", id: "pf-close", text: "목록으로", onclick: function () { form = null; note = ""; render(); } })]),
       note ? el("p", { class: bad ? "warn" : "notice", role: "status", id: "prod-note", text: note }) : null,
       el("div", { class: "inner" }, [el("h2", { text: "기본" }), el("div", { class: "pform" }, [
-        field("pf-name", "제품 이름 (정식 명칭)", "name"), hasShort ? field("pf-short", "약식 명칭 (표에서 고를 때 보이는 짧은 이름)", "short", { ph: "비우면 정식 명칭을 씁니다" }) : null, field("pf-cat", "분류", "category", { ph: "예: 우유 · 요거트 · 치즈" }), sizeField(), field("pf-shelf", "소비기한 (만든 날부터 며칠)", "shelf", { mode: "numeric" }), field("pf-storage", "보관 방법", "storage", { ph: "예: 냉장 0~10℃" })]),
+        field("pf-name", "제품 이름 (정식 명칭)", "name"), hasShort ? field("pf-short", "약식 명칭 (표에서 고를 때 보이는 짧은 이름)", "short", { ph: "비우면 정식 명칭을 씁니다" }) : null, field("pf-cat", "분류", "category", { ph: "예: 우유 · 요거트 · 치즈" }), sizeField(), field("pf-shelf", "소비기한 (만든 날부터 며칠)", "shelf", { mode: "numeric" }), hasShort ? field("pf-box", "1박스에 몇 개 (박스 단위)", "box", { mode: "numeric", ph: "예: 2 · 박스로 세지 않으면 비움" }) : null, field("pf-storage", "보관 방법", "storage", { ph: "예: 냉장 0~10℃" })]),
         el("label", { class: "check" }, [act, el("span", { text: "지금 만드는 제품 (끄면 재고 세기의 제품 고르기에서 빠집니다)" })])]),
       el("div", { class: "inner" }, [el("h2", { text: "가격" }), el("div", { class: "pform" }, [
         field("pf-price", "판매가 (원)", "price", { mode: "numeric" }), field("pf-whole", "납품가 (원)", "whole", { mode: "numeric" })])]),
@@ -176,7 +177,7 @@ window.HanetteProducts = function (box, db) {
       var tr = el("tr", { class: "pick" + (p.active === false ? " off" : ""), id: "prod-row-" + p.id, tabindex: "0", onclick: function () { open(p); }, onkeydown: function (e) { if (e.key === "Enter") open(p); } }, [
         el("td", { class: "pname" }, [el("span", { text: p.name + (p.active === false ? " (안 만듦)" : "") }), p.short_name ? el("span", { class: "hint", text: "  " + p.short_name }) : null]), el("td", { text: d.category || "" }), el("td", { text: d.volume || "" }),
         el("td", { class: "num", text: won(d.price) }), el("td", { class: "num", text: won(d.price_wholesale) }),
-        el("td", { class: "num", text: p.shelf_days != null ? p.shelf_days + "일" : "" }),
+        el("td", { class: "num", text: p.shelf_days != null ? p.shelf_days + "일" : "" }), hasShort ? el("td", { class: "num", text: p.box_qty ? p.box_qty + "개" : "" }) : null,
         el("td", { class: "num", text: n ? n + "가지" : "" }), el("td", { text: d.manual_product_id ? manualName(d.manual_product_id) || "이어짐" : "" })]);
       tb.appendChild(tr);
     });
@@ -189,7 +190,7 @@ window.HanetteProducts = function (box, db) {
       note ? el("p", { class: bad ? "warn" : "notice", role: "status", id: "prod-note", text: note }) : null,
       el("p", { class: "hint", text: "제품 한 줄을 누르면 속성, 가격, 원재료를 고치고 제조 과정을 볼 수 있습니다." }),
       rows.length ? el("div", { class: "tablewrap" }, [el("table", { class: "plist", id: "prod-list" }, [
-        el("thead", {}, [el("tr", {}, [["제품"], ["분류"], ["규격"], ["판매가", 1], ["납품가", 1], ["소비기한", 1], ["원재료", 1], ["제조 과정"]].map(function (h) { return el("th", { class: h[1] ? "num" : "", text: h[0] }); }))]), tb])])
+        el("thead", {}, [el("tr", {}, [["제품"], ["분류"], ["규격"], ["판매가", 1], ["납품가", 1], ["소비기한", 1], hasShort ? ["1박스", 1] : null, ["원재료", 1], ["제조 과정"]].filter(Boolean).map(function (h) { return el("th", { class: h[1] ? "num" : "", text: h[0] }); }))]), tb])])
         : el("p", { class: "hint", text: "아직 제품이 없습니다. 「새 제품」으로 넣어 주세요." }),
       el("p", { class: "hint", text: "여기의 제품은 재고 세기와 발송 준비표가 쓰는 제품 목록입니다. 주문 취합의 판매 단위(묶음)와 사이트별 상품명 연결은 따로 관리됩니다." })]);
   }

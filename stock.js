@@ -31,6 +31,18 @@ window.HanetteStock = function (box, db, opts) {
   function short(s) { var d = parse(s); return (d.getMonth() + 1) + "/" + d.getDate() + " (" + DOW[d.getDay()] + ")"; }
   function num(v) { var n = parseFloat(v); return isNaN(n) ? 0 : n; }
   function fmt(n) { n = Math.round(num(n) * 100) / 100; return String(n); }
+  // 박스 단위로 읽기: 제품마다 1박스에 몇 개인지(box_qty)가 있으면 「1박스 반」처럼 말로 바꾼다. 없으면 빈 글.
+  var box1 = {};
+  function boxText(pid, q) {
+    var b = box1[pid]; q = num(q); if (!b || !(q > 0)) return "";
+    var whole = Math.floor(q / b + 1e-9), rem = Math.round((q - whole * b) * 100) / 100;
+    if (!rem) return whole + "박스";
+    if (rem * 2 === b) return whole ? whole + "박스 반" : "반 박스";
+    return whole ? whole + "박스 " + fmt(rem) + "개" : "낱개 " + fmt(rem) + "개";
+  }
+  function bx(pid, q) { var t = boxText(pid, q); return t ? el("span", { class: "bx", text: t }) : null; }
+  // 수량 칸: 숫자 옆에 박스 단위를 작게 붙인다
+  function qcell(pid, v, cls) { return el("td", { class: "num" + (cls || "") }, [el("span", { text: v == null ? "-" : fmt(v) }), v == null ? null : bx(pid, v)]); }
   function signed(n) { n = Math.round(n * 100) / 100; return (n > 0 ? "+" : "") + n; }
   function ok(r) { if (r.error) throw new Error(r.error.message); return r.data; }
   function fail(e) { return e && e.message ? e.message : String(e); }
@@ -83,13 +95,13 @@ window.HanetteStock = function (box, db, opts) {
     return Promise.all([
       db.from("inv_places").select("id, name, sort, active").order("sort").order("id").then(ok),
       db.from("inv_people").select("id, name, active").order("name").then(ok),
-      // 약식 이름 칸(short_name)은 서버 준비(SQL) 뒤에만 있다. 없으면 정식 이름만 읽는다.
-      db.from("products").select("id, name, short_name, shelf_days, active").order("id").then(function (r) { return r.error ? db.from("products").select("id, name, shelf_days, active").order("id").then(ok) : r.data; }),
+      // 약식 이름 · 박스 단위 칸(short_name · box_qty)은 서버 준비(SQL) 뒤에만 있다. 없으면 정식 이름만 읽는다.
+      db.from("products").select("id, name, short_name, box_qty, shelf_days, active").order("id").then(function (r) { return r.error ? db.from("products").select("id, name, shelf_days, active").order("id").then(ok) : r.data; }),
       db.from("inv_lines").select("made_date").limit(1).then(function (r) { return !r.error; })
     ]).then(function (r) {
       dual = r[3];
-      places = r[0]; people = r[1]; products = r[2]; pname = {}; plname = {}; shelf = {};
-      products.forEach(function (p) { pname[p.id] = p.name; shelf[p.id] = p.shelf_days; });
+      places = r[0]; people = r[1]; products = r[2]; pname = {}; plname = {}; shelf = {}; box1 = {};
+      products.forEach(function (p) { pname[p.id] = p.name; shelf[p.id] = p.shelf_days; if (p.box_qty > 0) box1[p.id] = +p.box_qty; });
       places.forEach(function (p) { plname[p.id] = p.name; });
       loaded = true;
     });
@@ -153,6 +165,13 @@ window.HanetteStock = function (box, db, opts) {
     });
   }
   function dday(l) { var ex = expiryOf(l), left = ex ? daysBetween(today(), ex) : null; return [left == null ? "" : left < 0 ? "지남" : left === 0 ? "오늘" : "D-" + left, left != null && left <= 3 ? "bad" : "hint"]; }
+  // 수량 칸 아래에 박스 단위를 바로 보여 준다(넣는 동안에도 바뀐다)
+  function boxHint(prod, qty, id) {
+    var sp = el("span", { class: "bx under", id: id });
+    function up() { sp.textContent = boxText(+prod.value, qty.value); }
+    prod.addEventListener("change", up); qty.addEventListener("input", up); up();
+    return sp;
+  }
   function lineRow(l) {
     var off = locked();
     var tr = el("tr", { id: "line-" + l.id });
@@ -176,7 +195,7 @@ window.HanetteStock = function (box, db, opts) {
     }));
     note.addEventListener("change", guard(function () { saveLine(l, { note: note.value.trim() }, tr); }));
     var dd = dday(l);
-    [el("td", {}, [prod]), el("td", { class: "num" }, [qty]), el("td", {}, [made]), el("td", {}, [exp]), el("td", { class: "unk" }, [unk]),
+    [el("td", {}, [prod]), el("td", { class: "num" }, [qty, boxHint(prod, qty, "lb-" + l.id)]), el("td", {}, [made]), el("td", {}, [exp]), el("td", { class: "unk" }, [unk]),
       el("td", { class: dd[1], id: "dd-" + l.id, text: dd[0] }),
       el("td", { class: "grow" }, [note]), el("td", { class: "hint", id: "by-" + l.id, text: l.counted_by }),
       el("td", {}, [off ? null : el("button", { type: "button", class: "quiet", text: "×", title: "이 줄 지우기", "aria-label": "이 줄 지우기", onclick: function () {
@@ -219,7 +238,7 @@ window.HanetteStock = function (box, db, opts) {
         function (e) { busy = false; toast("더하지 못했습니다: " + fail(e), true); });
     }
     [qty, made, exp, note].forEach(function (i) { i.addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); add(); } }); });
-    return el("tr", { class: "addrow" }, [el("td", {}, [prod]), el("td", { class: "num" }, [qty]), el("td", {}, [made]), el("td", {}, [exp]), el("td", { class: "unk" }, [unk]), el("td"), el("td", { class: "grow" }, [note]),
+    return el("tr", { class: "addrow" }, [el("td", {}, [prod]), el("td", { class: "num" }, [qty, boxHint(prod, qty, "ab-" + place.id)]), el("td", {}, [made]), el("td", {}, [exp]), el("td", { class: "unk" }, [unk]), el("td"), el("td", { class: "grow" }, [note]),
       el("td", { colspan: "2" }, [el("button", { type: "button", class: "primary", id: "add-" + place.id, text: "더하기", onclick: add })])]);
   }
   var focusNext = null;
@@ -296,7 +315,7 @@ window.HanetteStock = function (box, db, opts) {
     order.sort(function (a, b) { return nm(a).localeCompare(nm(b), "ko"); });
     var tb = el("tbody", {}, order.map(function (g) {
       var left = g.first ? daysBetween(today(), g.first) : null;
-      return el("tr", {}, [el("td", { text: nm(g) }), el("td", { class: "num", text: fmt(g.qty) }), el("td", { class: "num", text: g.n + "줄" }),
+      return el("tr", {}, [el("td", { text: nm(g) }), qcell(g.id, g.qty), el("td", { class: "num", text: g.n + "줄" }),
         el("td", { class: left != null && left <= 3 ? "bad" : "", text: g.first ? g.first + " (" + (left < 0 ? "지남" : left === 0 ? "오늘" : "D-" + left) + ")" : "" })]);
     }));
     return el("div", { class: "inner place", id: "place-" + p.id }, [
@@ -414,7 +433,7 @@ window.HanetteStock = function (box, db, opts) {
       var diff = r.open != null && r.close != null ? r.close - r.open : null;
       tb.appendChild(el("tr", { class: g !== lastGroup && lastGroup !== null ? "groupstart" : "" }, [
         el("td", { class: "pn", text: pname[r.product_id] || "?" }),
-        el("td", { class: "num", text: r.open == null ? "-" : fmt(r.open) }), el("td", { class: "num", text: r.close == null ? "-" : fmt(r.close) }),
+        qcell(r.product_id, r.open), qcell(r.product_id, r.close),
         el("td", { class: "num" + (diff ? " diff" : ""), text: diff == null ? "" : signed(diff) }),
         el("td", { text: plname[r.place_id] || "?" }), el("td", { text: dateText(r) }), el("td", { class: dday(r)[1], text: dday(r)[0] }),
         el("td", { class: "wide", text: r.notes.join(" / ") }), el("td", { class: "hint", text: Object.keys(r.by).join(", ") })]));
@@ -427,7 +446,7 @@ window.HanetteStock = function (box, db, opts) {
     var sb = el("tbody");
     so.forEach(function (id) {
       var s = sum[id], diff = s.open != null && s.close != null ? s.close - s.open : null;
-      sb.appendChild(el("tr", {}, [el("td", { text: pname[id] || "?" }), el("td", { class: "num", text: s.open == null ? "-" : fmt(s.open) }), el("td", { class: "num", text: s.close == null ? "-" : fmt(s.close) }), el("td", { class: "num" + (diff ? " diff" : ""), text: diff == null ? "" : signed(diff) })]));
+      sb.appendChild(el("tr", {}, [el("td", { text: pname[id] || "?" }), qcell(id, s.open), qcell(id, s.close), el("td", { class: "num" + (diff ? " diff" : ""), text: diff == null ? "" : signed(diff) })]));
     });
     kids.push(el("div", { class: "inner" }, [el("h2", { text: "제품별 합계" }), el("p", { class: "hint", text: "차이 = 끝 − 시작. 음수면 그날 줄어든 수(출고·사용), 양수면 늘어난 수(생산·입고)입니다." }),
       el("div", { class: "tablewrap" }, [el("table", { class: "holds", id: "day-sum" }, [el("thead", {}, [el("tr", {}, ["제품", "시작", "끝", "차이"].map(function (h) { return el("th", { text: h }); }))]), sb])])]));
@@ -474,7 +493,7 @@ window.HanetteStock = function (box, db, opts) {
         tb.appendChild(el("tr", { class: r.left < 0 ? "past" : r.left <= 3 ? "near" : "" }, [
           el("td", { class: r.left <= 3 ? "bad" : "", text: r.left < 0 ? "지남 " + (-r.left) + "일" : r.left === 0 ? "오늘" : "D-" + r.left }),
           el("td", { text: r.ex + " (" + DOW[parse(r.ex).getDay()] + ")" }), el("td", { text: pname[r.l.product_id] || "?" }), el("td", { text: plname[r.l.place_id] || "?" }),
-          el("td", { class: "num", text: fmt(r.l.qty) }),
+          qcell(r.l.product_id, r.l.qty),
           el("td", { class: "hint", text: r.l.exp ? "소비기한 표기" + (r.l.made ? " (생산 " + r.l.made + ")" : "") : "생산 " + r.l.made + " + " + shelf[r.l.product_id] + "일" }), el("td", { class: "wide", text: r.l.note || "" })]));
       });
       kids.push(el("div", { class: "tablewrap" }, [el("table", { class: "holds inv-soon", id: "soon-table" }, [el("thead", {}, [el("tr", {}, ["남은 날", "소비기한", "제품", "공간", "수량", "근거", "특이사항"].map(function (h) { return el("th", { text: h }); }))]), tb])]));
@@ -529,7 +548,7 @@ window.HanetteStock = function (box, db, opts) {
       dates.forEach(function (dt) { var o = tot[dt + "|open"], c = tot[dt + "|close"]; if (o && c) use.push((o[id] || 0) - (c[id] || 0)); });
       vals.forEach(function (v) { if (v != null) last = v; });
       var avg = use.length ? use.reduce(function (a, b) { return a + b; }, 0) / use.length : null;
-      var tr = el("tr", {}, [el("td", { text: pname[id] }), el("td", {}, [spark(vals)]), el("td", { class: "num", text: last == null ? "-" : fmt(last) }),
+      var tr = el("tr", {}, [el("td", { text: pname[id] }), el("td", {}, [spark(vals)]), qcell(id, last),
         el("td", { class: "num", text: avg == null ? "-" : fmt(avg) }), el("td", { class: "num", text: avg > 0 && last != null ? fmt(last / avg) + "일" : "-" })]);
       shown.forEach(function (dt) { var v = stockAt(dt, id); tr.appendChild(el("td", { class: "num cell", text: v == null ? "" : fmt(v) })); });
       tb.appendChild(tr);
