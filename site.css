@@ -322,3 +322,6 @@ table.inv td.num input { width: 96px; font-weight: 600; }
 .buy table.buylist input.short { width: 9em; }
 .buy .addrow .field { margin: 0; }
 .buy #buy-qty, .buy #be-qty, .buy #be-amount { width: 9em; }
+.stock .whos.pick, .stock .whos.ask { background: var(--notice-bg, #f1e4cc); border-left: 4px solid var(--accent); border-radius: 6px; padding: 12px 14px; }
+.stock .whos strong { font-size: 18px; }
+.stock .whos button { min-height: 44px; padding: 8px 18px; }

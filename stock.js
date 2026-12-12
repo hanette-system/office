@@ -114,7 +114,21 @@ window.HanetteStock = function (box, db, opts) {
     Object.keys(KIND).forEach(function (k) { var o = el("option", { value: k, text: KIND[k] }); if (k === current) o.selected = true; s.appendChild(o); });
     return s;
   }
-  function needWho() { if (who) return true; toast("작성자를 먼저 골라 주세요.", true); return false; }
+  // 작성자: 들어올 때 한 번 고르면 이 기기에 기억해 두고 이어 쓴다. 한동안(30분) 손을 대지 않았으면 같은 사람인지 다시 묻는다.
+  var WHO_KEY = "hanette.stock.who", STALE = 30 * 60 * 1000, whoAt = 0, whoAsk = false, pending = null;
+  try { var sv = JSON.parse(localStorage.getItem(WHO_KEY) || "null"); if (sv && sv.name) { who = String(sv.name).slice(0, 40); whoAt = +sv.at || 0; whoAsk = Date.now() - whoAt > STALE; } } catch (e) {}
+  function keepWho() { whoAt = Date.now(); try { if (who) localStorage.setItem(WHO_KEY, JSON.stringify({ name: who, at: whoAt })); else localStorage.removeItem(WHO_KEY); } catch (e) {} }
+  function setWho(name) { who = name; whoAsk = false; keepWho(); var fn = who ? pending : null; pending = null; render(); if (fn) fn(); }
+  // 하던 일(fn)은 작성자를 고르거나 확인한 바로 뒤에 이어서 한다. 넣던 글자는 지우지 않는다.
+  function needWho(fn) {
+    if (who && !whoAsk && Date.now() - whoAt > STALE) whoAsk = true;
+    if (who && !whoAsk) { keepWho(); return true; }
+    pending = fn || null;
+    toast(who ? "작성자가 " + who + " 님이 맞는지 위에서 확인해 주세요." : "작성자를 먼저 골라 주세요.", true);
+    render(); var r = document.getElementById("who-row"); if (r && r.scrollIntoView) r.scrollIntoView({ block: "center" });
+    return false;
+  }
+  document.addEventListener("visibilitychange", function () { if (!document.hidden && who && !whoAsk && Date.now() - whoAt > STALE && box.isConnected && tab() === "count") { whoAsk = true; render(); } });
   function saveLine(l, patch, node) {
     var next = Object.assign({}, l, patch);
     if (next.date_kind === "none") next.lot_date = null;
@@ -136,7 +150,7 @@ window.HanetteStock = function (box, db, opts) {
     var kind = kindSelect("lk-" + l.id, l.date_kind, "날짜 종류"); kind.disabled = off;
     var dt = el("input", { type: "date", id: "ld-" + l.id, "aria-label": "날짜", disabled: off || l.date_kind === "none" }); dt.value = l.lot_date || "";
     var note = el("input", { type: "text", id: "ln-" + l.id, "aria-label": "특이사항", placeholder: "특이사항", disabled: off }); note.value = l.note || "";
-    function guard(fn) { return function () { if (!needWho()) { render(); return; } fn(); }; }
+    function guard(fn) { return function () { if (!needWho(fn)) return; fn(); }; }
     prod.addEventListener("change", guard(function () { if (!prod.value) { render(); return; } saveLine(l, { product_id: +prod.value }, tr); }));
     qty.addEventListener("change", guard(function () { saveLine(l, { qty: qty.value }, tr); }));
     kind.addEventListener("change", guard(function () {
@@ -158,6 +172,7 @@ window.HanetteStock = function (box, db, opts) {
     ].forEach(function (td) { tr.appendChild(td); });
     return tr;
   }
+  var drafts = {};     // 공간마다 「더하기」 줄에 넣던 값
   var lastKind = {};   // 제품마다 마지막에 고른 날짜 종류(같은 제품은 보통 같은 종류로 센다)
   function addRow(place) {
     var pid = "ap-" + place.id;
@@ -166,10 +181,15 @@ window.HanetteStock = function (box, db, opts) {
     var kind = kindSelect("ak-" + place.id, "expiry", "날짜 종류");
     var dt = el("input", { type: "date", id: "ad-" + place.id, "aria-label": "날짜" });
     var note = el("input", { type: "text", id: "an-" + place.id, placeholder: "특이사항", "aria-label": "특이사항" });
-    prod.addEventListener("change", function () { var k = lastKind[prod.value]; if (k) { kind.value = k; dt.disabled = k === "none"; } });
-    kind.addEventListener("change", function () { dt.disabled = kind.value === "none"; if (dt.disabled) dt.value = ""; });
+    // 넣던 값은 화면을 다시 그려도 남는다(작성자를 고르거나 다른 칸을 저장해도 지워지지 않게)
+    var df = drafts[place.id] = drafts[place.id] || { prod: "", qty: "", kind: "expiry", dt: "", note: "" };
+    prod.value = df.prod; if (prod.value !== df.prod) df.prod = ""; qty.value = df.qty; kind.value = df.kind; dt.value = df.dt; dt.disabled = df.kind === "none"; note.value = df.note;
+    function keep() { df.prod = prod.value; df.qty = qty.value; df.kind = kind.value; df.dt = dt.value; df.note = note.value; }
+    prod.addEventListener("change", function () { var k = lastKind[prod.value]; if (k) { kind.value = k; dt.disabled = k === "none"; } keep(); });
+    kind.addEventListener("change", function () { dt.disabled = kind.value === "none"; if (dt.disabled) dt.value = ""; keep(); });
+    [qty, dt, note].forEach(function (i) { i.addEventListener("input", keep); i.addEventListener("change", keep); });
     function add() {
-      if (busy || !needWho()) return;
+      if (busy || !needWho(add)) return;
       if (!prod.value) { toast("제품을 골라 주세요.", true); prod.focus(); return; }
       if (qty.value === "" || !(num(qty.value) >= 0)) { toast("수량을 넣어 주세요.", true); qty.focus(); return; }
       if (kind.value !== "none" && !dt.value) { toast("날짜를 넣어 주세요. 날짜가 없으면 「날짜 없음」을 고릅니다.", true); dt.focus(); return; }
@@ -179,7 +199,7 @@ window.HanetteStock = function (box, db, opts) {
       ensureSheet().then(function (s) {
         row.sheet_id = s.id;
         return db.from("inv_lines").insert(row).select("id, sheet_id, place_id, product_id, qty, date_kind, lot_date, note, counted_by").single().then(ok);
-      }).then(function (l) { busy = false; lines.push(l); focusNext = pid; render(); },
+      }).then(function (l) { busy = false; lines.push(l); delete drafts[place.id]; focusNext = pid; render(); },
         function (e) { busy = false; toast("더하지 못했습니다: " + fail(e), true); });
     }
     [qty, dt, note].forEach(function (i) { i.addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); add(); } }); });
@@ -189,7 +209,7 @@ window.HanetteStock = function (box, db, opts) {
   var focusNext = null;
   // 직전 기록(바로 앞의 시작 또는 끝)을 그대로 가져와서, 달라진 곳만 고치게 한다
   function copyPrevious() {
-    if (busy || !needWho()) return;
+    if (busy || !needWho(copyPrevious)) return;
     busy = true; render();
     db.from("inv_sheets").select("id, count_date, phase").lte("count_date", date).order("count_date", { ascending: false }).limit(12).then(ok).then(function (ss) {
       ss = ss.filter(function (s) { return s.count_date < date || (s.count_date === date && phase === "close" && s.phase === "open"); })
@@ -212,14 +232,23 @@ window.HanetteStock = function (box, db, opts) {
   }
   function whoPicker() {
     var act = people.filter(function (p) { return p.active; });
-    var kids = [el("span", { class: "label", text: "작성자" })];
-    act.forEach(function (p) { kids.push(el("button", { type: "button", class: "who" + (who === p.name ? " on" : ""), "aria-pressed": who === p.name ? "true" : "false", text: p.name, onclick: function () { who = p.name; render(); } })); });
+    if (who && whoAsk) return el("div", { class: "row whos ask", id: "who-row", role: "alert" }, [
+      el("strong", { text: "작성자가 " + who + " 님이 맞나요?" }),
+      el("button", { type: "button", class: "primary", id: "who-yes", text: "네, 맞습니다", onclick: function () { setWho(who); } }),
+      el("button", { type: "button", id: "who-no", text: "아니요, 다른 사람입니다", onclick: function () { who = ""; whoAsk = false; keepWho(); render(); } }),
+      el("span", { class: "hint", text: "한동안 쓰지 않아 다시 여쭙니다. 넣던 내용은 그대로 있습니다." })]);
+    if (who) return el("div", { class: "row whos", id: "who-row" }, [el("span", { class: "label", text: "작성자" }), el("strong", { id: "who-now", text: who }),
+      el("button", { type: "button", id: "who-change", text: "바꾸기", onclick: function () { who = ""; keepWho(); render(); } })]);
+    var kids = [el("strong", { text: "누가 세나요? 이름을 눌러 주세요." })];
+    act.forEach(function (p) { kids.push(el("button", { type: "button", class: "who", text: p.name, onclick: function () { setWho(p.name); } })); });
     if (!act.length) {
-      var free = el("input", { type: "text", id: "who-free", placeholder: "이름", "aria-label": "작성자 이름" }); free.value = who;
-      free.addEventListener("change", function () { who = free.value.trim(); render(); });
-      kids.push(free, el("span", { class: "hint", text: isOwner ? "「설정」에서 작성자 이름을 넣어 두면 단추로 고릅니다." : "관리자가 작성자 이름을 넣어 두면 단추로 고릅니다." }));
+      var free = el("input", { type: "text", id: "who-free", placeholder: "이름", "aria-label": "작성자 이름" });
+      function take() { var v = free.value.trim(); if (v) setWho(v); }
+      free.addEventListener("change", take);
+      kids.push(free, el("button", { type: "button", class: "primary", id: "who-ok", text: "확인", onclick: take }), el("span", { class: "hint", text: isOwner ? "「설정」에서 작성자 이름을 넣어 두면 단추로 고릅니다." : "관리자가 작성자 이름을 넣어 두면 단추로 고릅니다." }));
     }
-    return el("div", { class: "row whos", id: "who-row" }, kids);
+    kids.push(el("span", { class: "hint", text: "한 번 고르면 이 기기에서 계속 이어집니다. 넣던 내용은 지워지지 않습니다." }));
+    return el("div", { class: "row whos pick", id: "who-row" }, kids);
   }
   function countView() {
     var d = el("input", { type: "date", id: "count-date", "aria-label": "날짜" }); d.value = date;
