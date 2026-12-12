@@ -58,9 +58,9 @@
   var PAGE = document.body.getAttribute("data-page") || "home";
   var HOME = document.body.getAttribute("data-home") || "./";
   var TABS = [["tasks", "테스크 정의"], ["products", "제품별 순서"], ["board", "배치판"]];
-  var manual = null, orders = null, stock = null, admin = null, prods = null, board = null, member = null, userId = null;
+  var manual = null, orders = null, stock = null, admin = null, prods = null, board = null, buy = null, member = null, userId = null;
   var rules = null;   // { key: 직원에게 열렸는가 }. null = 서버에 권한 표가 아직 없음(그때는 전처럼 구성원이면 다 쓴다)
-  var NEED = { orders: ["orders"], manual: ["manual"], stock: ["inv_count", "inv_day", "inv_soon", "inv_stats"], products: ["products"], board: ["board"] };
+  var NEED = { orders: ["orders"], manual: ["manual"], stock: ["inv_count", "inv_day", "inv_soon", "inv_stats"], products: ["products"], board: ["board"], buy: ["buy"] };
   function can(key) { return !!member && (member.role === "owner" || (!rules && key !== "board") || (!!rules && rules[key] === true)); }
   function canPage(page) { return page === "admin" ? !!member && member.role === "owner" : (NEED[page] || []).some(can); }
   function tab() { var h = location.hash.slice(1); return TABS.some(function (p) { return p[0] === h; }) ? h : "tasks"; }
@@ -81,7 +81,8 @@
       ["manual", "manual/", "2", "업무 매뉴얼", "테스크, 제품별 순서, 누가 언제 하는지 놓는 배치판."],
       ["stock", "stock/", "3", "재고 관리", "하루의 시작과 끝에 어디에 어떤 제품이 몇 개 있는지 세어 남깁니다. 소비기한이 가까운 것도 여기서 봅니다."],
       ["products", "products/", "4", "제품 등록", "제품마다 속성, 가격, 원재료를 적어 두고, 제조 과정을 매뉴얼과 이어 봅니다."],
-      ["board", "board/", "5", "개선사항 게시판", "고칠 것을 적어 두고, 댓글로 검토하고, 끝나면 해결 완료로 표시합니다."]
+      ["board", "board/", "5", "개선사항 게시판", "고칠 것을 적어 두고, 댓글로 검토하고, 끝나면 해결 완료로 표시합니다."],
+      ["buy", "buy/", "6", "구매 요청", "살 것을 올리고, 컨펌 · 구매 · 수령을 체크합니다."]
     ].filter(function (d) { return canPage(d[0]); });
     show([el("div", { class: "doors" }, doors.map(function (d) {
       return el("a", { class: "door", href: d[1], id: "door-" + d[0] }, [el("span", { class: "door-no", text: d[2] }), el("span", { class: "door-name", text: d[3] }), el("span", { class: "hint", text: d[4] })]);
@@ -242,6 +243,11 @@
       show([el("section", { class: "panel center" }, [el("h2", { text: "이 화면을 볼 권한이 없습니다" }), el("p", { class: "hint", text: "필요하면 관리자에게 알려 주세요." }), el("div", { class: "row" }, [el("a", { class: "button", href: HOME, text: "처음으로" })])])]);
       return;
     }
+    if (PAGE === "buy") {
+      if (!buy) { buy = el("div", { class: "board buy" }); window.HanetteBuy(buy, db, { name: member.name, isOwner: member.role === "owner", userId: userId }); }
+      if (!buy.isConnected) show([buy]);
+      return;
+    }
     if (PAGE === "board") {
       if (!board) { board = el("div", { class: "board" }); window.HanetteBoard(board, db, { name: member.name, isOwner: member.role === "owner" }); }
       if (!board.isConnected) show([board]);
@@ -297,7 +303,7 @@
 
   function signedIn(session) {
     if (userId === session.user.id && member) return; // 토큰 갱신 때마다 화면을 다시 그리지 않는다
-    userId = session.user.id; member = null; rules = null; manual = null; orders = null; stock = null; admin = null; prods = null; board = null; stage = "";
+    userId = session.user.id; member = null; rules = null; manual = null; orders = null; stock = null; admin = null; prods = null; board = null; buy = null; stage = "";
     who.textContent = "";
     who.appendChild(el("span", { class: "hint", text: session.user.email }));
     who.appendChild(el("button", { type: "button", text: "로그아웃", onclick: function () { db.auth.signOut(); } }));
@@ -325,7 +331,7 @@
       });
     });
   }
-  function signedOut() { userId = null; member = null; rules = null; manual = null; orders = null; stock = null; admin = null; prods = null; board = null; stage = ""; drawNav(); loginView(); }
+  function signedOut() { userId = null; member = null; rules = null; manual = null; orders = null; stock = null; admin = null; prods = null; board = null; buy = null; stage = ""; drawNav(); loginView(); }
 
   db.auth.onAuthStateChange(function (event, session) {
     // 콜백 안에서 바로 다른 요청을 보내면 멈출 수 있어 한 박자 늦춘다

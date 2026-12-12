@@ -298,3 +298,21 @@ table.inv td.num input { width: 96px; font-weight: 600; }
 .board .cmt { background: var(--paper); border-radius: 6px; padding: 8px 10px; }
 .board .cmtadd { display: flex; gap: 8px; align-items: flex-start; }
 .board .cmtadd button { white-space: nowrap; min-height: 44px; }
+/* 구매 요청 */
+.board.buy { grid-template-columns: minmax(0, 1fr); }
+.buy .addrow { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; }
+.buy .addrow .grow { flex: 1 1 240px; margin: 0; }
+.buy .addrow button { min-height: 44px; white-space: nowrap; }
+.buy .scroll { overflow-x: auto; }
+.buy table.buylist { width: 100%; border-collapse: collapse; }
+.buy table.buylist th, .buy table.buylist td { padding: 8px 10px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: middle; }
+.buy table.buylist th { font-size: 15px; color: var(--muted); font-weight: 600; white-space: nowrap; }
+.buy table.buylist td.date { white-space: nowrap; color: var(--muted); }
+.buy table.buylist td.item { font-weight: 600; font-size: 18px; min-width: 160px; overflow-wrap: anywhere; }
+.buy table.buylist td.note { min-width: 140px; overflow-wrap: anywhere; }
+.buy table.buylist td.flag label.check { display: inline-flex; gap: 6px; align-items: center; white-space: nowrap; min-height: 44px; }
+.buy table.buylist td.flag input[type="checkbox"] { width: 24px; height: 24px; }
+.buy table.buylist td.acts { white-space: nowrap; text-align: right; }
+.buy table.buylist td.acts button { margin-left: 6px; }
+.buy table.buylist tr.isdone td.item { color: var(--muted); text-decoration: line-through; }
+.buy table.buylist tr.editing td { background: var(--paper); }
