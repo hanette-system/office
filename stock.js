@@ -19,7 +19,6 @@ window.HanetteStock = function (box, db, opts) {
   var can = opts.can, isOwner = !!opts.isOwner;
   var TABS = [["count", "세기", "inv_count"], ["day", "날짜별 보기", "inv_day"], ["soon", "소비기한 임박", "inv_soon"], ["stats", "추이와 통계", "inv_stats"], ["setup", "설정", null]];
   var PHASE = { open: "하루 시작", close: "하루 끝" };
-  var KIND = { expiry: "소비기한", made: "생산일", none: "날짜 없음" };
   var DOW = ["일", "월", "화", "수", "목", "금", "토"];
 
   /* ---------- 작은 도구 ---------- */
@@ -58,21 +57,36 @@ window.HanetteStock = function (box, db, opts) {
 
   function tabs() { return TABS.filter(function (t) { return t[2] ? can(t[2]) : isOwner; }); }
   function tab() { var h = location.hash.slice(1), ts = tabs(); return ts.some(function (t) { return t[0] === h; }) ? h : (ts[0] ? ts[0][0] : ""); }
+  // 날짜는 줄마다 생산일(made) · 소비기한(exp) 두 칸이다. 둘 다 있을 수도, 하나만 있을 수도, 둘 다 모를 수도 있다.
+  // dual = 서버에 두 칸이 준비되었는가. 준비 전에는 옛 칸 하나(date_kind · lot_date)에 맞춰 읽고 쓴다.
+  var dual = false;
+  function cols(base) { return base + ", date_kind, lot_date" + (dual ? ", made_date, exp_date" : ""); }
+  function norm(l) {
+    l.made = l.made_date || null; l.exp = l.exp_date || null;
+    if (!l.made && !l.exp && l.lot_date) { if (l.date_kind === "made") l.made = l.lot_date; else if (l.date_kind === "expiry") l.exp = l.lot_date; }
+    return l;
+  }
+  function dateCols(made, exp) {
+    var r = { date_kind: exp ? "expiry" : made ? "made" : "none", lot_date: exp || made || null };
+    if (dual) { r.made_date = made || null; r.exp_date = exp || null; }
+    return r;
+  }
   function expiryOf(l) {
-    if (!l.lot_date) return null;
-    if (l.date_kind === "expiry") return l.lot_date;
-    if (l.date_kind === "made" && shelf[l.product_id] != null) return addDays(l.lot_date, shelf[l.product_id]);
+    if (l.exp) return l.exp;
+    if (l.made && shelf[l.product_id] != null) return addDays(l.made, shelf[l.product_id]);
     return null;
   }
-  function dateText(l) { return l.date_kind === "none" ? "-" : (l.date_kind === "expiry" ? "소비 " : "생산 ") + l.lot_date; }
+  function dateText(l) { var a = []; if (l.made) a.push("생산 " + l.made); if (l.exp) a.push("소비 " + l.exp); return a.length ? a.join(" · ") : "모름"; }
 
   /* ---------- 읽기 ---------- */
   function loadBase() {
     return Promise.all([
       db.from("inv_places").select("id, name, sort, active").order("sort").order("id").then(ok),
       db.from("inv_people").select("id, name, active").order("name").then(ok),
-      db.from("products").select("id, name, shelf_days, active").order("id").then(ok)
+      db.from("products").select("id, name, shelf_days, active").order("id").then(ok),
+      db.from("inv_lines").select("made_date").limit(1).then(function (r) { return !r.error; })
     ]).then(function (r) {
+      dual = r[3];
       places = r[0]; people = r[1]; products = r[2]; pname = {}; plname = {}; shelf = {};
       products.forEach(function (p) { pname[p.id] = p.name; shelf[p.id] = p.shelf_days; });
       places.forEach(function (p) { plname[p.id] = p.name; });
@@ -82,7 +96,7 @@ window.HanetteStock = function (box, db, opts) {
   function readSheet(d, ph) {
     return db.from("inv_sheets").select("id, count_date, phase, note, done, done_by").eq("count_date", d).eq("phase", ph).maybeSingle().then(ok).then(function (s) {
       if (!s) return { sheet: null, lines: [] };
-      return db.from("inv_lines").select("id, sheet_id, place_id, product_id, qty, date_kind, lot_date, note, counted_by").eq("sheet_id", s.id).order("id").then(ok).then(function (ls) { return { sheet: s, lines: ls }; });
+      return db.from("inv_lines").select(cols("id, sheet_id, place_id, product_id, qty, note, counted_by")).eq("sheet_id", s.id).order("id").then(ok).then(function (ls) { return { sheet: s, lines: ls.map(norm) }; });
     });
   }
   function loadSheet() {
@@ -109,11 +123,6 @@ window.HanetteStock = function (box, db, opts) {
     products.forEach(function (p) { if (!p.active && p.id !== current) return; var o = el("option", { value: p.id, text: p.name }); if (p.id === current) o.selected = true; s.appendChild(o); });
     return s;
   }
-  function kindSelect(id, current, label) {
-    var s = el("select", { id: id, "aria-label": label });
-    Object.keys(KIND).forEach(function (k) { var o = el("option", { value: k, text: KIND[k] }); if (k === current) o.selected = true; s.appendChild(o); });
-    return s;
-  }
   // 작성자: 들어올 때 한 번 고르면 이 기기에 기억해 두고 이어 쓴다. 한동안(30분) 손을 대지 않았으면 같은 사람인지 다시 묻는다.
   var WHO_KEY = "hanette.stock.who", STALE = 30 * 60 * 1000, whoAt = 0, whoAsk = false, pending = null;
   try { var sv = JSON.parse(localStorage.getItem(WHO_KEY) || "null"); if (sv && sv.name) { who = String(sv.name).slice(0, 40); whoAt = +sv.at || 0; whoAsk = Date.now() - whoAt > STALE; } } catch (e) {}
@@ -131,37 +140,43 @@ window.HanetteStock = function (box, db, opts) {
   document.addEventListener("visibilitychange", function () { if (!document.hidden && who && !whoAsk && Date.now() - whoAt > STALE && box.isConnected && tab() === "count") { whoAsk = true; render(); } });
   function saveLine(l, patch, node) {
     var next = Object.assign({}, l, patch);
-    if (next.date_kind === "none") next.lot_date = null;
-    if (next.date_kind !== "none" && !next.lot_date) { toast("날짜를 넣어 주세요. 날짜가 없으면 「날짜 없음」을 고릅니다.", true); render(); return; }
     if (!(num(next.qty) >= 0) || next.qty === "") { toast("수량은 0 이상의 숫자로 넣어 주세요.", true); render(); return; }
-    var row = { place_id: next.place_id, product_id: next.product_id, qty: num(next.qty), date_kind: next.date_kind, lot_date: next.lot_date, note: next.note || "", counted_by: who || l.counted_by };
+    if (!dual && next.made && next.exp) toast("서버 준비(SQL) 전이라 소비기한만 저장합니다.", true);
+    var row = Object.assign({ place_id: next.place_id, product_id: next.product_id, qty: num(next.qty), note: next.note || "", counted_by: who || l.counted_by }, dateCols(next.made, next.exp));
     db.from("inv_lines").update(row).eq("id", l.id).then(function (r) {
       if (r.error) { toast("고치지 못했습니다: " + r.error.message, true); render(); return; }
-      Object.assign(l, row);
+      Object.assign(l, row); norm(l);
       if (node) { node.classList.add("saved"); setTimeout(function () { node.classList.remove("saved"); }, 900); }
       var by = document.getElementById("by-" + l.id); if (by) by.textContent = l.counted_by;
+      var dd = document.getElementById("dd-" + l.id); if (dd) { var c = dday(l); dd.textContent = c[0]; dd.className = c[1]; }
     });
   }
+  function dday(l) { var ex = expiryOf(l), left = ex ? daysBetween(today(), ex) : null; return [left == null ? "" : left < 0 ? "지남" : left === 0 ? "오늘" : "D-" + left, left != null && left <= 3 ? "bad" : "hint"]; }
   function lineRow(l) {
     var off = locked();
     var tr = el("tr", { id: "line-" + l.id });
     var prod = productSelect("lp-" + l.id, l.product_id, "제품"); prod.disabled = off;
     var qty = el("input", { type: "number", id: "lq-" + l.id, min: "0", step: "any", inputmode: "decimal", "aria-label": "수량", disabled: off }); qty.value = fmt(l.qty);
-    var kind = kindSelect("lk-" + l.id, l.date_kind, "날짜 종류"); kind.disabled = off;
-    var dt = el("input", { type: "date", id: "ld-" + l.id, "aria-label": "날짜", disabled: off || l.date_kind === "none" }); dt.value = l.lot_date || "";
+    var made = el("input", { type: "date", id: "lm-" + l.id, "aria-label": "생산일", disabled: off }); made.value = l.made || "";
+    var exp = el("input", { type: "date", id: "le-" + l.id, "aria-label": "소비기한", disabled: off }); exp.value = l.exp || "";
+    var unk = el("input", { type: "checkbox", id: "lu-" + l.id, "aria-label": "생산일 · 소비기한 알 수 없음", disabled: off }); unk.checked = !l.made && !l.exp; made.disabled = exp.disabled = off || unk.checked;
     var note = el("input", { type: "text", id: "ln-" + l.id, "aria-label": "특이사항", placeholder: "특이사항", disabled: off }); note.value = l.note || "";
     function guard(fn) { return function () { if (!needWho(fn)) return; fn(); }; }
     prod.addEventListener("change", guard(function () { if (!prod.value) { render(); return; } saveLine(l, { product_id: +prod.value }, tr); }));
     qty.addEventListener("change", guard(function () { saveLine(l, { qty: qty.value }, tr); }));
-    kind.addEventListener("change", guard(function () {
-      if (kind.value === "none") { dt.value = ""; dt.disabled = true; saveLine(l, { date_kind: "none", lot_date: null }, tr); }
-      else { dt.disabled = false; if (dt.value) saveLine(l, { date_kind: kind.value, lot_date: dt.value }, tr); else { l.date_kind = kind.value; dt.focus(); } }
+    function dates() {
+      if (!made.value && !exp.value && !unk.checked) { toast("생산일이나 소비기한을 넣어 주세요. 둘 다 모르면 「알 수 없음」에 체크합니다.", true); return; }
+      saveLine(l, { made: made.value || null, exp: exp.value || null }, tr);
+    }
+    made.addEventListener("change", guard(dates)); exp.addEventListener("change", guard(dates));
+    unk.addEventListener("change", guard(function () {
+      if (unk.checked) { made.value = ""; exp.value = ""; made.disabled = exp.disabled = true; saveLine(l, { made: null, exp: null }, tr); }
+      else { made.disabled = exp.disabled = false; made.focus(); }
     }));
-    dt.addEventListener("change", guard(function () { if (dt.value) saveLine(l, { date_kind: kind.value, lot_date: dt.value }, tr); }));
     note.addEventListener("change", guard(function () { saveLine(l, { note: note.value.trim() }, tr); }));
-    var ex = expiryOf(l), left = ex ? daysBetween(today(), ex) : null;
-    [el("td", {}, [prod]), el("td", { class: "num" }, [qty]), el("td", {}, [kind]), el("td", {}, [dt]),
-      el("td", { class: left != null && left <= 3 ? "bad" : "hint", text: left == null ? "" : left < 0 ? "지남" : left === 0 ? "오늘" : "D-" + left }),
+    var dd = dday(l);
+    [el("td", {}, [prod]), el("td", { class: "num" }, [qty]), el("td", {}, [made]), el("td", {}, [exp]), el("td", { class: "unk" }, [unk]),
+      el("td", { class: dd[1], id: "dd-" + l.id, text: dd[0] }),
       el("td", { class: "grow" }, [note]), el("td", { class: "hint", id: "by-" + l.id, text: l.counted_by }),
       el("td", {}, [off ? null : el("button", { type: "button", class: "quiet", text: "×", title: "이 줄 지우기", "aria-label": "이 줄 지우기", onclick: function () {
         db.from("inv_lines").delete().eq("id", l.id).then(function (r) {
@@ -173,37 +188,37 @@ window.HanetteStock = function (box, db, opts) {
     return tr;
   }
   var drafts = {};     // 공간마다 「더하기」 줄에 넣던 값
-  var lastKind = {};   // 제품마다 마지막에 고른 날짜 종류(같은 제품은 보통 같은 종류로 센다)
   function addRow(place) {
     var pid = "ap-" + place.id;
     var prod = productSelect(pid, null, place.name + "에 더할 제품");
     var qty = el("input", { type: "number", id: "aq-" + place.id, min: "0", step: "any", inputmode: "decimal", placeholder: "수량", "aria-label": "수량" });
-    var kind = kindSelect("ak-" + place.id, "expiry", "날짜 종류");
-    var dt = el("input", { type: "date", id: "ad-" + place.id, "aria-label": "날짜" });
+    var made = el("input", { type: "date", id: "am-" + place.id, "aria-label": "생산일" });
+    var exp = el("input", { type: "date", id: "ae-" + place.id, "aria-label": "소비기한" });
+    var unk = el("input", { type: "checkbox", id: "au-" + place.id, "aria-label": "생산일 · 소비기한 알 수 없음" });
     var note = el("input", { type: "text", id: "an-" + place.id, placeholder: "특이사항", "aria-label": "특이사항" });
     // 넣던 값은 화면을 다시 그려도 남는다(작성자를 고르거나 다른 칸을 저장해도 지워지지 않게)
-    var df = drafts[place.id] = drafts[place.id] || { prod: "", qty: "", kind: "expiry", dt: "", note: "" };
-    prod.value = df.prod; if (prod.value !== df.prod) df.prod = ""; qty.value = df.qty; kind.value = df.kind; dt.value = df.dt; dt.disabled = df.kind === "none"; note.value = df.note;
-    function keep() { df.prod = prod.value; df.qty = qty.value; df.kind = kind.value; df.dt = dt.value; df.note = note.value; }
-    prod.addEventListener("change", function () { var k = lastKind[prod.value]; if (k) { kind.value = k; dt.disabled = k === "none"; } keep(); });
-    kind.addEventListener("change", function () { dt.disabled = kind.value === "none"; if (dt.disabled) dt.value = ""; keep(); });
-    [qty, dt, note].forEach(function (i) { i.addEventListener("input", keep); i.addEventListener("change", keep); });
+    var df = drafts[place.id] = drafts[place.id] || { prod: "", qty: "", made: "", exp: "", unk: false, note: "" };
+    prod.value = df.prod; if (prod.value !== df.prod) df.prod = ""; qty.value = df.qty; made.value = df.made; exp.value = df.exp; unk.checked = df.unk; made.disabled = exp.disabled = df.unk; note.value = df.note;
+    function keep() { df.prod = prod.value; df.qty = qty.value; df.made = made.value; df.exp = exp.value; df.unk = unk.checked; df.note = note.value; }
+    prod.addEventListener("change", keep);
+    unk.addEventListener("change", function () { made.disabled = exp.disabled = unk.checked; if (unk.checked) { made.value = ""; exp.value = ""; } keep(); });
+    [qty, made, exp, note].forEach(function (i) { i.addEventListener("input", keep); i.addEventListener("change", keep); });
     function add() {
       if (busy || !needWho(add)) return;
       if (!prod.value) { toast("제품을 골라 주세요.", true); prod.focus(); return; }
       if (qty.value === "" || !(num(qty.value) >= 0)) { toast("수량을 넣어 주세요.", true); qty.focus(); return; }
-      if (kind.value !== "none" && !dt.value) { toast("날짜를 넣어 주세요. 날짜가 없으면 「날짜 없음」을 고릅니다.", true); dt.focus(); return; }
+      if (!made.value && !exp.value && !unk.checked) { toast("생산일이나 소비기한을 넣어 주세요. 둘 다 모르면 「알 수 없음」에 체크합니다.", true); made.focus(); return; }
+      if (!dual && made.value && exp.value) toast("서버 준비(SQL) 전이라 소비기한만 저장합니다.", true);
       busy = true;
-      var row = { place_id: place.id, product_id: +prod.value, qty: num(qty.value), date_kind: kind.value, lot_date: kind.value === "none" ? null : dt.value, note: note.value.trim(), counted_by: who };
-      lastKind[prod.value] = kind.value;
+      var row = Object.assign({ place_id: place.id, product_id: +prod.value, qty: num(qty.value), note: note.value.trim(), counted_by: who }, dateCols(made.value, exp.value));
       ensureSheet().then(function (s) {
         row.sheet_id = s.id;
-        return db.from("inv_lines").insert(row).select("id, sheet_id, place_id, product_id, qty, date_kind, lot_date, note, counted_by").single().then(ok);
-      }).then(function (l) { busy = false; lines.push(l); delete drafts[place.id]; focusNext = pid; render(); },
+        return db.from("inv_lines").insert(row).select(cols("id, sheet_id, place_id, product_id, qty, note, counted_by")).single().then(ok);
+      }).then(function (l) { busy = false; lines.push(norm(l)); delete drafts[place.id]; focusNext = pid; render(); },
         function (e) { busy = false; toast("더하지 못했습니다: " + fail(e), true); });
     }
-    [qty, dt, note].forEach(function (i) { i.addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); add(); } }); });
-    return el("tr", { class: "addrow" }, [el("td", {}, [prod]), el("td", { class: "num" }, [qty]), el("td", {}, [kind]), el("td", {}, [dt]), el("td"), el("td", { class: "grow" }, [note]),
+    [qty, made, exp, note].forEach(function (i) { i.addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); add(); } }); });
+    return el("tr", { class: "addrow" }, [el("td", {}, [prod]), el("td", { class: "num" }, [qty]), el("td", {}, [made]), el("td", {}, [exp]), el("td", { class: "unk" }, [unk]), el("td"), el("td", { class: "grow" }, [note]),
       el("td", { colspan: "2" }, [el("button", { type: "button", class: "primary", id: "add-" + place.id, text: "더하기", onclick: add })])]);
   }
   var focusNext = null;
@@ -216,16 +231,16 @@ window.HanetteStock = function (box, db, opts) {
         .sort(function (a, b) { return a.count_date === b.count_date ? (a.phase === "close" ? -1 : 1) : (a.count_date < b.count_date ? 1 : -1); });
       function tryAt(i) {
         if (i >= ss.length) return null;
-        return db.from("inv_lines").select("place_id, product_id, qty, date_kind, lot_date").eq("sheet_id", ss[i].id).order("id").then(ok).then(function (ls) { return ls.length ? { from: ss[i], lines: ls } : tryAt(i + 1); });
+        return db.from("inv_lines").select(cols("place_id, product_id, qty")).eq("sheet_id", ss[i].id).order("id").then(ok).then(function (ls) { return ls.length ? { from: ss[i], lines: ls } : tryAt(i + 1); });
       }
       return tryAt(0);
     }).then(function (found) {
       if (!found) { busy = false; toast("가져올 직전 기록이 없습니다."); render(); return; }
       return ensureSheet().then(function (s) {
-        return db.from("inv_lines").insert(found.lines.map(function (l) { return { sheet_id: s.id, place_id: l.place_id, product_id: l.product_id, qty: num(l.qty), date_kind: l.date_kind, lot_date: l.lot_date, note: "", counted_by: who }; }))
-          .select("id, sheet_id, place_id, product_id, qty, date_kind, lot_date, note, counted_by").then(ok);
+        return db.from("inv_lines").insert(found.lines.map(function (l) { norm(l); return Object.assign({ sheet_id: s.id, place_id: l.place_id, product_id: l.product_id, qty: num(l.qty), note: "", counted_by: who }, dateCols(l.made, l.exp)); }))
+          .select(cols("id, sheet_id, place_id, product_id, qty, note, counted_by")).then(ok);
       }).then(function (ls) {
-        busy = false; lines = lines.concat(ls);
+        busy = false; lines = lines.concat(ls.map(norm));
         toast(short(found.from.count_date) + " " + PHASE[found.from.phase] + " 기록 " + ls.length + "줄을 가져왔습니다. 달라진 수량만 고쳐 주세요."); render();
       });
     }).then(null, function (e) { busy = false; toast("가져오지 못했습니다: " + fail(e), true); render(); });
@@ -277,7 +292,7 @@ window.HanetteStock = function (box, db, opts) {
       if (!locked()) tb.appendChild(addRow(p));
       kids.push(el("div", { class: "inner place", id: "place-" + p.id }, [
         el("div", { class: "row", style: "justify-content:space-between" }, [el("h2", { text: p.name }), el("span", { class: "hint", text: mine.length + "줄 · " + fmt(sum) + "개" })]),
-        el("div", { class: "tablewrap" }, [el("table", { class: "inv" }, [el("thead", {}, [el("tr", {}, ["제품", "수량", "날짜 종류", "날짜", "", "특이사항", "작성자", ""].map(function (h) { return el("th", { text: h }); }))]), tb])])]));
+        el("div", { class: "tablewrap" }, [el("table", { class: "inv" }, [el("thead", {}, [el("tr", {}, ["제품", "수량", "생산일", "소비기한", "알 수 없음", "", "특이사항", "작성자", ""].map(function (h) { return el("th", { text: h }); }))]), tb])])]));
     });
     var note = el("textarea", { id: "sheet-note", rows: "2", placeholder: "오늘의 특이사항 (예: 냉장고 2번 온도 높음, 파손 3개 폐기)", "aria-label": "특이사항", disabled: locked() }); note.value = sheet ? sheet.note || "" : "";
     note.addEventListener("change", function () {
@@ -332,8 +347,8 @@ window.HanetteStock = function (box, db, opts) {
     var rows = {}, order = [];
     ["open", "close"].forEach(function (ph) {
       day[ph].lines.forEach(function (l) {
-        var k = l.place_id + "|" + l.product_id + "|" + l.date_kind + "|" + (l.lot_date || "");
-        if (!rows[k]) { rows[k] = { place_id: l.place_id, product_id: l.product_id, date_kind: l.date_kind, lot_date: l.lot_date, open: null, close: null, notes: [], by: {} }; order.push(k); }
+        var k = l.place_id + "|" + l.product_id + "|" + (l.made || "") + "|" + (l.exp || "");
+        if (!rows[k]) { rows[k] = { place_id: l.place_id, product_id: l.product_id, made: l.made, exp: l.exp, open: null, close: null, notes: [], by: {} }; order.push(k); }
         rows[k][ph] = (rows[k][ph] || 0) + num(l.qty);
         if (l.note) rows[k].notes.push(PHASE[ph] + ": " + l.note);
         if (l.counted_by) rows[k].by[l.counted_by] = 1;
@@ -381,7 +396,7 @@ window.HanetteStock = function (box, db, opts) {
       ss.sort(function (a, b) { return a.count_date === b.count_date ? (a.phase === "close" ? -1 : 1) : (a.count_date < b.count_date ? 1 : -1); });
       function tryAt(i) {
         if (i >= ss.length) return null;
-        return db.from("inv_lines").select("place_id, product_id, qty, date_kind, lot_date, note").eq("sheet_id", ss[i].id).then(ok).then(function (ls) { return ls.length ? { sheet: ss[i], lines: ls } : tryAt(i + 1); });
+        return db.from("inv_lines").select(cols("place_id, product_id, qty, note")).eq("sheet_id", ss[i].id).then(ok).then(function (ls) { return ls.length ? { sheet: ss[i], lines: ls.map(norm) } : tryAt(i + 1); });
       }
       return tryAt(0);
     });
@@ -398,7 +413,7 @@ window.HanetteStock = function (box, db, opts) {
     soon.data.lines.forEach(function (l) {
       if (!(num(l.qty) > 0)) return;
       var ex = expiryOf(l);
-      if (!ex) { if (l.date_kind === "none") nodate++; else unknown[pname[l.product_id] || "?"] = 1; return; }
+      if (!ex) { if (!l.made && !l.exp) nodate++; else unknown[pname[l.product_id] || "?"] = 1; return; }
       var left = daysBetween(t, ex);
       if (left <= soonDays) rows.push({ l: l, ex: ex, left: left });
     });
@@ -415,7 +430,7 @@ window.HanetteStock = function (box, db, opts) {
           el("td", { class: r.left <= 3 ? "bad" : "", text: r.left < 0 ? "지남 " + (-r.left) + "일" : r.left === 0 ? "오늘" : "D-" + r.left }),
           el("td", { text: r.ex + " (" + DOW[parse(r.ex).getDay()] + ")" }), el("td", { text: pname[r.l.product_id] || "?" }), el("td", { text: plname[r.l.place_id] || "?" }),
           el("td", { class: "num", text: fmt(r.l.qty) }),
-          el("td", { class: "hint", text: r.l.date_kind === "made" ? "생산 " + r.l.lot_date + " + " + shelf[r.l.product_id] + "일" : "소비기한 표기" }), el("td", { class: "wide", text: r.l.note || "" })]));
+          el("td", { class: "hint", text: r.l.exp ? "소비기한 표기" + (r.l.made ? " (생산 " + r.l.made + ")" : "") : "생산 " + r.l.made + " + " + shelf[r.l.product_id] + "일" }), el("td", { class: "wide", text: r.l.note || "" })]));
       });
       kids.push(el("div", { class: "tablewrap" }, [el("table", { class: "holds inv-soon", id: "soon-table" }, [el("thead", {}, [el("tr", {}, ["남은 날", "소비기한", "제품", "공간", "수량", "근거", "특이사항"].map(function (h) { return el("th", { text: h }); }))]), tb])]));
     }

@@ -325,3 +325,8 @@ table.inv td.num input { width: 96px; font-weight: 600; }
 .stock .whos.pick, .stock .whos.ask { background: var(--notice-bg, #f1e4cc); border-left: 4px solid var(--accent); border-radius: 6px; padding: 12px 14px; }
 .stock .whos strong { font-size: 18px; }
 .stock .whos button { min-height: 44px; padding: 8px 18px; }
+.stock table.inv td.unk { text-align: center; }
+.stock table.inv td.unk input[type="checkbox"] { width: 24px; height: 24px; }
+.products .sizerow { display: flex; gap: 6px; }
+.products .sizerow input { flex: 1 1 auto; min-width: 0; }
+.products .sizerow select { flex: 0 0 auto; min-height: 44px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); }
