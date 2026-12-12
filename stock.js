@@ -284,6 +284,26 @@ window.HanetteStock = function (box, db, opts) {
     return el("th", { "aria-sort": on ? (csort.dir > 0 ? "ascending" : "descending") : null }, [el("button", { type: "button", class: "sorth" + (on ? " on" : ""), "data-sort": key, title: "누르면 이 칸으로 줄을 세웁니다",
       text: text + (on ? (csort.dir > 0 ? " ▲" : " ▼") : ""), onclick: function () { if (!on) csort = { key: key, dir: 1 }; else if (csort.dir > 0) csort.dir = -1; else csort = { key: "", dir: 1 }; render(); } })]);
   }
+  // 공간 안에서 제품별로 모아 보기: 같은 제품이 날짜가 달라 여러 줄이어도 한 줄로 합친다
+  var cmode = "lines";
+  function placeSum(p, mine, sum) {
+    var by = {}, order = [];
+    mine.forEach(function (l) {
+      var g = by[l.product_id]; if (!g) { g = by[l.product_id] = { id: l.product_id, qty: 0, n: 0, first: null }; order.push(g); }
+      g.qty += num(l.qty); g.n++; var ex = expiryOf(l); if (ex && (!g.first || ex < g.first)) g.first = ex;
+    });
+    function nm(g) { var x = products.filter(function (q) { return q.id === g.id; })[0]; return x ? x.short_name || x.name : "?"; }
+    order.sort(function (a, b) { return nm(a).localeCompare(nm(b), "ko"); });
+    var tb = el("tbody", {}, order.map(function (g) {
+      var left = g.first ? daysBetween(today(), g.first) : null;
+      return el("tr", {}, [el("td", { text: nm(g) }), el("td", { class: "num", text: fmt(g.qty) }), el("td", { class: "num", text: g.n + "줄" }),
+        el("td", { class: left != null && left <= 3 ? "bad" : "", text: g.first ? g.first + " (" + (left < 0 ? "지남" : left === 0 ? "오늘" : "D-" + left) + ")" : "" })]);
+    }));
+    return el("div", { class: "inner place", id: "place-" + p.id }, [
+      el("div", { class: "row", style: "justify-content:space-between" }, [el("h2", { text: p.name }), el("span", { class: "hint", text: order.length + "가지 · " + fmt(sum) + "개" })]),
+      order.length ? el("div", { class: "tablewrap" }, [el("table", { class: "inv psum", id: "psum-" + p.id }, [el("thead", {}, [el("tr", {}, ["제품", "합계", "줄 수", "가장 빠른 소비기한"].map(function (h) { return el("th", { text: h }); }))]), tb])])
+        : el("p", { class: "hint", text: "센 것이 없습니다." })]);
+  }
   function countView() {
     var d = el("input", { type: "date", id: "count-date", "aria-label": "날짜" }); d.value = date;
     d.addEventListener("change", function () { if (d.value) { date = d.value; loadSheet(); render(); } });
@@ -304,9 +324,14 @@ window.HanetteStock = function (box, db, opts) {
     if (!lines.length && !locked()) kids.push(el("div", { class: "row" }, [
       el("button", { type: "button", id: "copy-prev", disabled: busy, text: "직전 기록 가져오기", onclick: copyPrevious }),
       el("span", { class: "hint", text: "바로 앞에 센 기록을 그대로 가져와서, 달라진 수량만 고칩니다. 처음부터 세려면 아래에서 한 줄씩 더합니다." })]));
+    if (lines.length) kids.push(el("div", { class: "row" }, [el("span", { class: "label", text: "보기" }), el("div", { class: "seg", role: "group", "aria-label": "보기" }, [["lines", "줄별 (넣고 고치기)"], ["sum", "제품별 합계"]].map(function (m) {
+      return el("button", { type: "button", id: "cmode-" + m[0], class: cmode === m[0] ? "on" : "", "aria-pressed": cmode === m[0] ? "true" : "false", text: m[1], onclick: function () { cmode = m[0]; render(); } });
+    }))]));
+    else cmode = "lines";
     act.forEach(function (p) {
       var mine = lines.filter(function (l) { return l.place_id === p.id; }), sum = 0;
       mine.forEach(function (l) { sum += num(l.qty); });
+      if (cmode === "sum") { kids.push(placeSum(p, mine, sum)); return; }
       var tb = el("tbody"); sorted(mine).forEach(function (l) { tb.appendChild(lineRow(l)); });
       if (!locked()) tb.appendChild(addRow(p));
       kids.push(el("div", { class: "inner place", id: "place-" + p.id }, [
