@@ -69,7 +69,11 @@
     drawMemo();
     nav.textContent = ""; nav.hidden = !member || PAGE === "home";
     if (nav.hidden) return;
-    nav.appendChild(el("a", { href: HOME, text: "홈으로" }));
+    // 머리 줄의 화면 이동: 홈 + 이 사람이 쓸 수 있는 화면들(지금 화면은 색으로 표시)
+    nav.appendChild(el("a", { href: HOME, id: "nav-home", text: "홈" }));
+    [["orders", "주문"], ["manual", "매뉴얼"], ["stock", "재고"], ["products", "제품"], ["board", "개선사항"], ["buy", "구매"], ["admin", "관리"]].forEach(function (l) {
+      if (canPage(l[0])) nav.appendChild(el("a", { href: HOME + l[0] + "/", id: "nav-" + l[0], text: l[1], "aria-current": PAGE === l[0] ? "page" : null }));
+    });
   }
   // 업무 매뉴얼의 탭(주문 취합 · 재고 관리와 같은 꼴): 화면 위쪽 메뉴에는 「홈으로」만 두고, 탭은 본문 위에 붙인다
   var manualTabs = null, manualWrap = null;
@@ -77,13 +81,15 @@
     var cur = tab(); manualTabs.textContent = "";
     TABS.forEach(function (p) { manualTabs.appendChild(el("a", { href: "#" + p[0], text: p[1], "aria-current": cur === p[0] ? "page" : null })); });
   }
-  // 개선사항 메모: 어느 화면에서든 왼쪽 아래 단추로 짧게 적어 두면 개선사항 게시판에 쌓인다(게시판이 열린 사람에게만 보인다)
+  // 개선사항 메모: 어느 화면에서든 머리 줄의 단추로 짧게 적어 두면 개선사항 게시판에 쌓인다(게시판이 열린 사람에게만 보인다)
   var PAGENAME = { home: "홈", orders: "주문 취합", manual: "업무 매뉴얼", stock: "재고 관리", products: "제품 등록", board: "개선사항 게시판", buy: "구매 요청", admin: "사용자 · 권한 관리" };
   var memo = { open: false, text: "", busy: false, note: "", bad: false }, memoNode = null;
   function drawMemo() {
     if (memoNode) { memoNode.remove(); memoNode = null; }
     if (!member || !can("board") || PAGE === "board") return;
-    var kids = [];
+    var kids = [], host = document.querySelector("header > .row");
+    if (!host) return;
+    kids.push(el("button", { type: "button", class: "memo-fab", id: "memo-fab", "aria-expanded": memo.open ? "true" : "false", text: "✎ 메모", title: "개선사항 메모", onclick: function () { memo.open = !memo.open; memo.note = ""; drawMemo(); var t = document.getElementById("memo-text"); if (t) t.focus(); } }));
     if (memo.open) {
       var ta = el("textarea", { id: "memo-text", rows: "4", maxlength: "5000", placeholder: "고쳤으면 하는 점을 적어 주세요", "aria-label": "개선사항 메모" }); ta.value = memo.text;
       ta.addEventListener("input", function () { memo.text = ta.value; });
@@ -94,8 +100,7 @@
         el("div", { class: "row" }, [el("button", { type: "button", class: "primary", id: "memo-save", disabled: memo.busy, text: memo.busy ? "저장하는 중…" : "메모 저장", onclick: saveMemo }),
           el("span", { class: "hint", text: "「개선사항 게시판」에 쌓입니다." })])]));
     }
-    kids.push(el("button", { type: "button", class: "memo-fab", id: "memo-fab", "aria-expanded": memo.open ? "true" : "false", text: "✎ 개선사항 메모", onclick: function () { memo.open = !memo.open; memo.note = ""; drawMemo(); var t = document.getElementById("memo-text"); if (t) t.focus(); } }));
-    memoNode = el("div", { class: "memo" }, kids); document.body.appendChild(memoNode);
+    memoNode = el("div", { class: "memo" }, kids); host.insertBefore(memoNode, document.getElementById("who"));
   }
   function saveMemo() {
     var t = memo.text.trim();

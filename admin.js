@@ -60,7 +60,7 @@ window.HanetteAdmin = function (box, db, opts) {
     });
     return el("div", { class: "inner" }, [el("h2", { text: "사용자" }),
       el("p", { class: "hint", text: "관리자는 모든 화면을 씁니다. 직원은 아래에서 켜 둔 화면만 씁니다. 「등록 안 됨」으로 바꾸면 로그인은 되어도 아무 화면도 열리지 않습니다. 내 역할은 여기서 바꿀 수 없습니다(잠기는 일을 막으려고)." }),
-      el("div", { class: "tablewrap" }, [el("table", { class: "holds admin", id: "acc-table" }, [el("thead", {}, [el("tr", {}, ["로그인 이메일", "이름", "역할", "마지막 로그인", ""].map(function (h) { return el("th", { text: h }); }))]), tb])]),
+      el("div", { class: "tablewrap" }, [el("table", { class: "holds admin", id: "acc-table" }, [el("thead", {}, [el("tr", {}, ["로그인 이메일", "이름", "역할", "마지막 비밀번호 로그인", ""].map(function (h) { return el("th", { text: h }); }))]), tb])]),
       el("p", { class: "hint", text: "새 로그인 계정은 Supabase 화면(Authentication → Users → Add user)에서 만듭니다. 만든 뒤 여기를 새로 고치면 「등록 안 됨」으로 나타나니, 이름과 역할을 정해 저장합니다." })]);
   }
   function rulesView() {

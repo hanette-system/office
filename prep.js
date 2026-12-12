@@ -96,7 +96,8 @@ window.HanettePrep = function (app, API) {
     var W = PAD * 2 + leftW + GAP + rightW, H = top + Math.max(leftH, rightH) + memoH + PAD;
     var c = document.createElement("canvas"); c.width = W * S; c.height = H * S;
     var g = c.getContext("2d"); g.scale(S, S);
-    var FONT = '"Gmarket Sans", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif';
+    // 사이트와 같은 글꼴(site.css 의 --font-system)을 쓴다
+    var FONT = (getComputedStyle(document.documentElement).getPropertyValue("--font-system") || "").trim() || "sans-serif";
     function font(px, bold) { g.font = (bold ? "700 " : "500 ") + px + "px " + FONT; }
     function text(t, x, y, w, align, color) {
       g.fillStyle = color || "#1b2926"; g.textBaseline = "middle"; g.textAlign = align || "center";
@@ -153,8 +154,7 @@ window.HanettePrep = function (app, API) {
         }, function (e) { save(); toast("복사하지 못해 파일로 내려받았습니다: " + fail(e), true); });
       }, "image/png");
     };
-    // 글꼴이 다 실린 뒤에 그린다
-    if (document.fonts && document.fonts.load) Promise.all([document.fonts.load('500 15px "Gmarket Sans"'), document.fonts.load('700 15px "Gmarket Sans"')]).then(run, run); else run();
+    run();
   }
 
   /* ---------- 화면 ---------- */
