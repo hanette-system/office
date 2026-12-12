@@ -160,7 +160,7 @@ window.HanetteProducts = function (box, db) {
       el("div", { class: "row between" }, [el("h2", { text: form.id ? "제품 고치기" : "새 제품" }), el("button", { type: "button", id: "pf-close", text: "목록으로", onclick: function () { form = null; note = ""; render(); } })]),
       note ? el("p", { class: bad ? "warn" : "notice", role: "status", id: "prod-note", text: note }) : null,
       el("div", { class: "inner" }, [el("h2", { text: "기본" }), el("div", { class: "pform" }, [
-        field("pf-name", "제품 이름 (정식 명칭)", "name"), hasShort ? field("pf-short", "약식 명칭 (표에서 고를 때 보이는 짧은 이름)", "short", { ph: "비우면 정식 명칭을 씁니다" }) : null, field("pf-cat", "분류", "category", { ph: "예: 우유 · 요거트 · 치즈" }), sizeField(), field("pf-shelf", "소비기한 (만든 날부터 며칠)", "shelf", { mode: "numeric" }), hasShort ? field("pf-box", "1박스에 몇 개 (박스 단위)", "box", { mode: "numeric", ph: "예: 2 · 박스로 세지 않으면 비움" }) : null, field("pf-storage", "보관 방법", "storage", { ph: "예: 냉장 0~10℃" })]),
+        field("pf-name", "제품 이름 (정식 명칭)", "name"), hasShort ? field("pf-short", "약식 명칭 (짧은 이름)", "short", { ph: "표에서 고를 때 보입니다" }) : null, field("pf-cat", "분류", "category", { ph: "예: 우유 · 요거트 · 치즈" }), sizeField(), field("pf-shelf", "소비기한 (만든 날부터 며칠)", "shelf", { mode: "numeric" }), hasShort ? field("pf-box", "1박스에 몇 개 (박스 단위)", "box", { mode: "numeric", ph: "예: 2 · 박스로 세지 않으면 비움" }) : null, field("pf-storage", "보관 방법", "storage", { ph: "예: 냉장 0~10℃" })]),
         el("label", { class: "check" }, [act, el("span", { text: "지금 만드는 제품 (끄면 재고 세기의 제품 고르기에서 빠집니다)" })])]),
       el("div", { class: "inner" }, [el("h2", { text: "가격" }), el("div", { class: "pform" }, [
         field("pf-price", "판매가 (원)", "price", { mode: "numeric" }), field("pf-whole", "납품가 (원)", "whole", { mode: "numeric" })])]),

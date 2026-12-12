@@ -363,3 +363,29 @@ table.inv td.num input { width: 96px; font-weight: 600; }
 .buy tr.editing p.hint { margin: -8px 0 16px; }
 .buy .panel .addrow { gap: 12px 16px; }
 .buy .panel > .hint { margin-top: 12px; }
+/* 제품 고치기: 이름표가 두 줄이 되어도 입력 칸은 같은 높이에 */
+.products .pform { align-items: end; gap: 16px 14px; }
+.products .pform .field label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.products .pform .field input, .products .sizerow select { min-height: 46px; box-sizing: border-box; }
+.products .inner > label.check { margin-top: 8px; }
+/* 재고 세기: 공간(완제품실 · 건조실 …)마다 회색 머리띠와 회색 바탕 여백으로 덩어리를 가른다 */
+.stock .panel.tabbody { background: var(--paper); gap: 18px; }
+.stock .inner.place { padding: 0; gap: 0; overflow: hidden; border-color: color-mix(in srgb, var(--muted) 45%, var(--line)); }
+.stock .inner.place > .row:first-child { background: color-mix(in srgb, var(--line) 55%, var(--surface)); padding: 10px 14px; border-bottom: 1px solid var(--line); }
+.stock .inner.place > .row:first-child h2 { margin: 0; }
+.stock .inner.place > .tablewrap { padding: 6px 10px 12px; }
+.stock .inner.place > p { padding: 12px 14px; }
+/* 재고 세기: 아직 넣지 않은 날짜 칸은 회색 */
+.stock input[type="date"].empty { color: color-mix(in srgb, var(--muted) 55%, var(--surface)); background: var(--paper); }
+.stock input[type="date"].empty::-webkit-calendar-picker-indicator { opacity: 0.35; }
+/* 좌우 여백: 화면이 넓을수록 조금 더 */
+.wrap { padding: 28px clamp(20px, 4vw, 56px) 56px; }
+/* 업무 매뉴얼: 탭 아래 본문과의 사이 */
+.manualwrap > .tabs { margin-bottom: 14px; }
+/* 개선사항 메모: 왼쪽 아래에 떠 있는 단추와 작은 적는 칸 */
+.memo { position: fixed; left: 16px; bottom: 16px; z-index: 40; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; max-width: calc(100vw - 32px); }
+.memo-fab { min-height: 46px; padding: 8px 16px; border-radius: 23px; background: var(--accent); border-color: var(--accent); color: var(--surface); font-weight: 600; box-shadow: 0 3px 10px rgba(0, 0, 0, .18); }
+.memo-box { width: 360px; max-width: 100%; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 14px; display: flex; flex-direction: column; gap: 10px; box-shadow: 0 6px 24px rgba(0, 0, 0, .18); }
+.memo-box textarea { width: 100%; min-height: 110px; font: inherit; }
+.memo-box .row { gap: 10px; align-items: center; }
+.wrap { padding-bottom: 96px; }

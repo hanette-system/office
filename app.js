@@ -66,13 +66,47 @@
   function tab() { var h = location.hash.slice(1); return TABS.some(function (p) { return p[0] === h; }) ? h : "tasks"; }
 
   function drawNav() {
+    drawMemo();
     nav.textContent = ""; nav.hidden = !member || PAGE === "home";
     if (nav.hidden) return;
     nav.appendChild(el("a", { href: HOME, text: "홈으로" }));
-    if (PAGE !== "manual") return;
-    var cur = tab();
-    TABS.forEach(function (p) {
-      nav.appendChild(el("a", { href: "#" + p[0], text: p[1], "aria-current": cur === p[0] ? "page" : null }));
+  }
+  // 업무 매뉴얼의 탭(주문 취합 · 재고 관리와 같은 꼴): 화면 위쪽 메뉴에는 「홈으로」만 두고, 탭은 본문 위에 붙인다
+  var manualTabs = null, manualWrap = null;
+  function drawManualTabs() {
+    var cur = tab(); manualTabs.textContent = "";
+    TABS.forEach(function (p) { manualTabs.appendChild(el("a", { href: "#" + p[0], text: p[1], "aria-current": cur === p[0] ? "page" : null })); });
+  }
+  // 개선사항 메모: 어느 화면에서든 왼쪽 아래 단추로 짧게 적어 두면 개선사항 게시판에 쌓인다(게시판이 열린 사람에게만 보인다)
+  var PAGENAME = { home: "홈", orders: "주문 취합", manual: "업무 매뉴얼", stock: "재고 관리", products: "제품 등록", board: "개선사항 게시판", buy: "구매 요청", admin: "사용자 · 권한 관리" };
+  var memo = { open: false, text: "", busy: false, note: "", bad: false }, memoNode = null;
+  function drawMemo() {
+    if (memoNode) { memoNode.remove(); memoNode = null; }
+    if (!member || !can("board") || PAGE === "board") return;
+    var kids = [];
+    if (memo.open) {
+      var ta = el("textarea", { id: "memo-text", rows: "4", maxlength: "5000", placeholder: "고쳤으면 하는 점을 적어 주세요", "aria-label": "개선사항 메모" }); ta.value = memo.text;
+      ta.addEventListener("input", function () { memo.text = ta.value; });
+      kids.push(el("div", { class: "memo-box", id: "memo-box", role: "dialog", "aria-label": "개선사항 메모" }, [
+        el("div", { class: "row between" }, [el("strong", { text: "개선사항 메모" }), el("button", { type: "button", class: "quiet", id: "memo-close", text: "닫기", onclick: function () { memo.open = false; memo.note = ""; drawMemo(); } })]),
+        ta,
+        memo.note ? el("p", { class: memo.bad ? "warn" : "hint", id: "memo-note", role: "status", text: memo.note }) : null,
+        el("div", { class: "row" }, [el("button", { type: "button", class: "primary", id: "memo-save", disabled: memo.busy, text: memo.busy ? "저장하는 중…" : "메모 저장", onclick: saveMemo }),
+          el("span", { class: "hint", text: "「개선사항 게시판」에 쌓입니다." })])]));
+    }
+    kids.push(el("button", { type: "button", class: "memo-fab", id: "memo-fab", "aria-expanded": memo.open ? "true" : "false", text: "✎ 개선사항 메모", onclick: function () { memo.open = !memo.open; memo.note = ""; drawMemo(); var t = document.getElementById("memo-text"); if (t) t.focus(); } }));
+    memoNode = el("div", { class: "memo" }, kids); document.body.appendChild(memoNode);
+  }
+  function saveMemo() {
+    var t = memo.text.trim();
+    if (!t) { memo.note = "메모를 적어 주세요."; memo.bad = true; drawMemo(); return; }
+    var first = t.split("\n")[0].trim(), title = first.length > 60 ? first.slice(0, 60) + "…" : first;
+    memo.busy = true; drawMemo();
+    db.from("board_posts").insert({ title: title || "메모", body: t + "\n\n(" + (PAGENAME[PAGE] || PAGE) + " 화면에서 적음)", done: false }).then(function (r) {
+      memo.busy = false;
+      if (r.error) { memo.note = "저장하지 못했습니다: " + (/row-level security/i.test(r.error.message) ? "이 계정으로는 할 수 없습니다." : r.error.message); memo.bad = true; }
+      else { memo.text = ""; memo.note = "저장했습니다. 개선사항 게시판에서 볼 수 있습니다."; memo.bad = false; }
+      drawMemo(); var x = document.getElementById("memo-text"); if (x && r.error) x.focus();
     });
   }
   function homeView() {
@@ -84,11 +118,11 @@
       ["board", "board/", "5", "개선사항 게시판", "고칠 것을 적어 두고, 댓글로 검토하고, 끝나면 해결 완료로 표시합니다."],
       ["buy", "buy/", "6", "구매 요청", "살 것을 올리고, 컨펌 · 구매 · 수령을 체크합니다."]
     ].filter(function (d) { return canPage(d[0]); });
+    if (member.role === "owner") doors.push(["admin", "admin/", "7", "사용자 · 권한 관리", "누가 들어오고 어떤 화면을 쓰는지 정합니다. 관리자만 봅니다."]);
     show([el("div", { class: "doors" }, doors.map(function (d) {
-      return el("a", { class: "door", href: d[1], id: "door-" + d[0] }, [el("span", { class: "door-no", text: d[2] }), el("span", { class: "door-name", text: d[3] }), el("span", { class: "hint", text: d[4] })]);
+      return el("a", { class: "door", href: d[1], id: d[0] === "admin" ? "to-admin" : "door-" + d[0] }, [el("span", { class: "door-no", text: d[2] }), el("span", { class: "door-name", text: d[3] }), el("span", { class: "hint", text: d[4] })]);
     })),
-    !doors.length ? el("section", { class: "panel center" }, [el("p", { class: "hint", text: "볼 수 있는 화면이 없습니다. 관리자에게 알려 주세요." })]) : null,
-    member.role === "owner" ? el("div", { class: "home-admin" }, [el("a", { class: "button", id: "to-admin", href: "admin/", text: "사용자 · 권한 관리" })]) : null]);
+    !doors.length ? el("section", { class: "panel center" }, [el("p", { class: "hint", text: "볼 수 있는 화면이 없습니다. 관리자에게 알려 주세요." })]) : null]);
   }
   // 제품 자료는 로그인한 구성원만 서버에서 받는다(사이트 파일에 두지 않는다).
   // 꼴: items[{label, kg, parts}] · names{부르는 이름 → 판매 단위} · aliases{naver, idus}{상품명 → 판매 단위} · boxes[[박스, 최대무게, 부피, 크기, 택배사]]
@@ -295,7 +329,12 @@
     }
     if (!manual) { manual = window.HanetteManual(db, { isOwner: member.role === "owner" }); manual.load(); }
     manual.setRoute(tab());
-    if (!manual.node.isConnected) show([manual.node]);
+    if (!manualWrap || manualWrap.lastChild !== manual.node) {
+      manualTabs = el("div", { class: "tabs", role: "navigation", "aria-label": "업무 매뉴얼 화면" });
+      manualWrap = el("div", { class: "tabwrap manualwrap" }, [manualTabs, manual.node]);
+    }
+    drawManualTabs();
+    if (!manualWrap.isConnected) show([manualWrap]);
   }
   window.addEventListener("hashchange", draw);
 

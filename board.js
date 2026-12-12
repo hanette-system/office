@@ -35,18 +35,20 @@ window.HanetteBoard = function (box, db, opts) {
     q.then(ok).then(function () { return load(); }).then(function () { busy = false; done(); render(); },
       function (e) { busy = false; say("하지 못했습니다: " + (/row-level security/i.test(fail(e)) ? "이 계정으로는 할 수 없습니다." : fail(e)), true); render(); });
   }
+  // 제목 칸은 없다. 메모의 첫 줄(60자까지)을 목록에 보이는 제목으로 쓴다.
+  function titleOf(b) { var f = String(b || "").trim().split("\n")[0].trim(); return f.length > 60 ? f.slice(0, 60) + "…" : (f || "메모"); }
   function addPost() {
-    var t = draft.title.trim(), b = draft.body.trim();
-    if (!t) { say("제목을 넣어 주세요.", true); render(); return; }
+    var b = draft.body.trim(), t = titleOf(b);
+    if (!b) { say("메모를 적어 주세요.", true); render(); return; }
     run(db.from("board_posts").insert({ title: t, body: b, done: false, author: opts.name || "" }), function () { draft = { title: "", body: "" }; filter = filter === "done" ? "open" : filter; say("글을 올렸습니다."); });
   }
   function setDone(p, v) {
     run(db.from("board_posts").update({ done: v, done_at: v ? new Date().toISOString() : null }).eq("id", p.id), function () { say("「" + p.title + "」 을(를) " + (v ? "해결 완료로 표시했습니다." : "다시 미해결로 돌렸습니다.")); });
   }
   function saveEdit(p) {
-    var t = edit.title.trim();
-    if (!t) { say("제목을 넣어 주세요.", true); render(); return; }
-    run(db.from("board_posts").update({ title: t, body: edit.body.trim() }).eq("id", p.id), function () { editId = null; say("글을 고쳤습니다."); });
+    var b = edit.body.trim(), t = titleOf(b);
+    if (!b) { say("메모를 적어 주세요.", true); render(); return; }
+    run(db.from("board_posts").update({ title: t, body: b }).eq("id", p.id), function () { editId = null; say("글을 고쳤습니다."); });
   }
   function addComment(p) {
     var b = (cdraft[p.id] || "").trim();
@@ -67,8 +69,7 @@ window.HanetteBoard = function (box, db, opts) {
     var body;
     if (editId === p.id) {
       body = el("div", { class: "bbody" }, [
-        el("div", { class: "field" }, [el("label", { for: "pe-title", text: "제목" }), bind(el("input", { type: "text", id: "pe-title", maxlength: "200" }), edit, "title")]),
-        el("div", { class: "field" }, [el("label", { for: "pe-body", text: "내용" }), bind(el("textarea", { id: "pe-body", rows: "5", maxlength: "10000" }), edit, "body")]),
+        el("div", { class: "field" }, [el("label", { for: "pe-body", text: "메모" }), bind(el("textarea", { id: "pe-body", rows: "5", maxlength: "10000" }), edit, "body")]),
         el("div", { class: "row" }, [el("button", { type: "button", class: "primary", id: "pe-save", disabled: busy, text: "고친 내용 저장", onclick: function () { saveEdit(p); } }),
           el("button", { type: "button", text: "그만두기", onclick: function () { editId = null; render(); } })])]);
     } else {
@@ -76,7 +77,7 @@ window.HanetteBoard = function (box, db, opts) {
         p.body ? el("p", { class: "btext", text: p.body }) : el("p", { class: "hint", text: "(내용 없음)" }),
         p.done && p.done_at ? el("p", { class: "hint", text: "해결 완료: " + when(p.done_at) }) : null,
         el("div", { class: "row" }, [
-          el("button", { type: "button", id: "post-edit-" + p.id, text: "글 고치기", onclick: function () { editId = p.id; edit = { title: p.title, body: p.body }; render(); } }),
+          el("button", { type: "button", id: "post-edit-" + p.id, text: "글 고치기", onclick: function () { editId = p.id; edit = { title: p.title, body: p.body || p.title }; render(); } }),
           opts.isOwner ? el("button", { type: "button", id: "post-del-" + p.id, class: armed === p.id ? "armed" : "quiet", disabled: busy, text: armed === p.id ? "정말 지우기 (댓글도 함께)" : "글 지우기",
             onclick: function () { if (armed !== p.id) { armed = p.id; render(); return; } armed = null; run(db.from("board_posts").delete().eq("id", p.id), function () { openId = null; say("글을 지웠습니다."); }); } }) : null])]);
     }
@@ -99,10 +100,9 @@ window.HanetteBoard = function (box, db, opts) {
       return el("button", { type: "button", id: "bfilter-" + f[0], class: filter === f[0] ? "on" : "", "aria-pressed": filter === f[0] ? "true" : "false", text: f[1], onclick: function () { filter = f[0]; render(); } });
     }));
     box.appendChild(el("section", { class: "panel" }, [
-      el("h2", { text: "새 글" }),
-      el("div", { class: "field" }, [el("label", { for: "post-title", text: "제목 (무엇을 고쳐야 하는지 한 줄로)" }), bind(el("input", { type: "text", id: "post-title", maxlength: "200" }), draft, "title")]),
-      el("div", { class: "field" }, [el("label", { for: "post-body", text: "내용 (어디서, 어떤 점이, 어떻게 되면 좋은지)" }), bind(el("textarea", { id: "post-body", rows: "4", maxlength: "10000" }), draft, "body")]),
-      el("div", { class: "row" }, [el("button", { type: "button", class: "primary", id: "post-add", disabled: busy, text: "글 올리기", onclick: addPost })])]));
+      el("h2", { text: "새 메모" }),
+      el("div", { class: "field" }, [el("label", { for: "post-body", text: "고쳤으면 하는 점 (어디서, 어떤 점이, 어떻게 되면 좋은지)" }), bind(el("textarea", { id: "post-body", rows: "4", maxlength: "10000" }), draft, "body")]),
+      el("div", { class: "row" }, [el("button", { type: "button", class: "primary", id: "post-add", disabled: busy, text: "메모 올리기", onclick: addPost })])]));
     box.appendChild(el("section", { class: "panel" }, [
       el("div", { class: "row between" }, [el("h2", { text: "글 목록" }), seg]),
       note ? el("p", { class: bad ? "warn" : "notice", role: "status", id: "board-note", text: note }) : null,

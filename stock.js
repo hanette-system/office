@@ -172,6 +172,12 @@ window.HanetteStock = function (box, db, opts) {
     prod.addEventListener("change", up); qty.addEventListener("input", up); up();
     return sp;
   }
+  // 비어 있는 날짜 칸은 회색으로 보이게 표시를 붙인다
+  function dim(inputs) {
+    function up() { inputs.forEach(function (i) { i.classList.toggle("empty", !i.value); }); }
+    inputs.forEach(function (i) { i.addEventListener("input", up); i.addEventListener("change", up); }); up();
+    return up;
+  }
   function lineRow(l) {
     var off = locked();
     var tr = el("tr", { id: "line-" + l.id });
@@ -194,7 +200,7 @@ window.HanetteStock = function (box, db, opts) {
       else { made.disabled = exp.disabled = false; made.focus(); }
     }));
     note.addEventListener("change", guard(function () { saveLine(l, { note: note.value.trim() }, tr); }));
-    var dd = dday(l);
+    var dd = dday(l), dimUp = dim([made, exp]); unk.addEventListener("change", dimUp);
     [el("td", {}, [prod]), el("td", { class: "num" }, [qty, boxHint(prod, qty, "lb-" + l.id)]), el("td", {}, [made]), el("td", {}, [exp]), el("td", { class: "unk" }, [unk]),
       el("td", { class: dd[1], id: "dd-" + l.id, text: dd[0] }),
       el("td", { class: "grow" }, [note]), el("td", { class: "hint", id: "by-" + l.id, text: l.counted_by }),
@@ -219,6 +225,7 @@ window.HanetteStock = function (box, db, opts) {
     // 넣던 값은 화면을 다시 그려도 남는다(작성자를 고르거나 다른 칸을 저장해도 지워지지 않게)
     var df = drafts[place.id] = drafts[place.id] || { prod: "", qty: "", made: "", exp: "", unk: false, note: "" };
     prod.value = df.prod; if (prod.value !== df.prod) df.prod = ""; qty.value = df.qty; made.value = df.made; exp.value = df.exp; unk.checked = df.unk; made.disabled = exp.disabled = df.unk; note.value = df.note;
+    var dimUp = dim([made, exp]); unk.addEventListener("change", function () { setTimeout(dimUp, 0); });
     function keep() { df.prod = prod.value; df.qty = qty.value; df.made = made.value; df.exp = exp.value; df.unk = unk.checked; df.note = note.value; }
     prod.addEventListener("change", keep);
     unk.addEventListener("change", function () { made.disabled = exp.disabled = unk.checked; if (unk.checked) { made.value = ""; exp.value = ""; } keep(); });
