@@ -174,14 +174,30 @@ window.HanetteUI.screen("print", "print", function (box, ctx) {
     var grid = el("div", { class: "paper-grid cols" + cols + " rows" + rows }, cuts.map(function (x, i) {
       var span = cols === 2 && n % 2 === 1 && i === n - 1;
       var side = (cols === 1 && n === 3) || span;   // 옆으로 놓기(사진 왼쪽 · 글 오른쪽)는 칸이 납작할 때만
-      return el("div", { class: "cut" + (side ? " side" : "") + (span ? " span" : "") }, [
+      var img = x.url ? el("img", { src: x.url, alt: "" }) : null;
+      var cut = el("div", { class: "cut" + (side ? " side" : "") + (span ? " span" : "") }, [
         el("span", { class: "cut-no", text: String(i + 1) }),
-        x.url ? el("div", { class: "cut-photo" }, [el("img", { src: x.url, alt: "" })]) : null,
+        img ? el("div", { class: "cut-photo" }, [img]) : null,
         x.text.trim() ? el("p", { class: "cut-text", text: x.text.trim() }) : null]);
+      if (img && x.text.trim()) { if (img.complete && img.naturalWidth) setTimeout(function () { best(cut, img); }, 0); else img.addEventListener("load", function () { best(cut, img); }); }
+      return cut;
     }));
     return el("div", { class: "paper n" + n, id: "paper" }, [
       el("h1", { class: "paper-title", text: c.title.trim() || "제목" }),
       n ? grid : el("p", { class: "paper-empty", text: "사진이나 글을 넣으면 여기에 보입니다." })]);
+  }
+  // 사진이 가장 크게 보이는 놓기를 고른다: 위아래(사진 위 · 글 아래)와 옆으로(사진 왼쪽 · 글 오른쪽)를 사진의 가로세로 비로 견준다.
+  // 세로 사진은 옆으로 놓을 때, 가로 사진은 위아래로 놓을 때 대개 더 크다. 옆으로 놓을 때 사진 칸 너비도 사진 비에 맞춘다(35~70%).
+  function best(cut, img) {
+    var ph = cut.querySelector(".cut-photo"), tx = cut.querySelector(".cut-text"); if (!ph || !tx || !img.naturalWidth) return;
+    var cs = getComputedStyle(cut), W = cut.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight), H = cut.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+    if (W <= 0 || H <= 0) return;
+    var a = img.naturalWidth / img.naturalHeight, gap = parseFloat(cs.rowGap) || 0;
+    function shown(bw, bh) { if (bw <= 0 || bh <= 0) return 0; var w = Math.min(bw, bh * a); return w * (w / a); }
+    cut.classList.remove("side"); ph.style.flexBasis = "";
+    var stacked = shown(W, H - tx.offsetHeight - gap);
+    var frac = Math.min(0.7, Math.max(0.35, (H * a) / W)), side = shown(W * frac, H);
+    if (side > stacked * 1.05) { cut.classList.add("side"); ph.style.flexBasis = Math.round(frac * 100) + "%"; }
   }
   function fit() {
     if (!paper || !paperHome || paper.parentNode !== paperHome) return;
