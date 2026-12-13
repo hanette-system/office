@@ -667,6 +667,13 @@ label.check.own { background: var(--own-soft); border-radius: var(--r-1); paddin
   .buy table.buylist.stack > tbody > tr > td.flag label.check { flex-direction: column; align-items: flex-start; gap: 2px; }
   .buy table.buylist.stack > tbody > tr > td.flag label.check .hint { min-width: 0; }
   .stock .inner.place > .tablewrap { padding-inline: 10px; }
+  .stock #daysum-box > .tablewrap { margin: 0; }
+  /* 스위치 · 체크: 손가락 크기. 권한 스위치는 잘못 누르면 바로 권한이 바뀌므로 --tap 높이로 키운다(감사 · 인사팀장 권고) */
+  .admin input.switch { transform: scale(1.85); transform-origin: left center; margin: var(--sp-3) var(--tap) var(--sp-3) 0; }
+  input[type="checkbox"]:not(.switch) { width: 24px; height: 24px; }
+  /* 읽는 넓은 표(옆으로 미는 표): 첫 칸(이름)을 왼쪽에 붙여 둔다 — 밀어도 어느 줄인지 안 잃는다 */
+  .tablewrap > table:not(.stack) th:first-child, .tablewrap > table:not(.stack) td:first-child,
+  .scroll > table:not(.stack) th:first-child, .scroll > table:not(.stack) td:first-child { position: sticky; left: 0; z-index: 1; background: var(--panel); box-shadow: 1px 0 0 var(--line); }
   /* 홈: 첫 문이 바로 보이게 */
   .doors { margin-top: 0; }
   .doorcol h2 { align-self: auto; }
