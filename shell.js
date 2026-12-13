@@ -49,6 +49,7 @@
     home: ["하네뜨 - 온라인 오피스", "주문 취합 · 업무 매뉴얼 · 재고 관리"],
     orders: ["주문 취합", "주문을 택배 양식 하나로 모으고, 송장번호를 나눠 주고, 발송 준비표를 만듭니다."],
     manual: ["업무 매뉴얼", "테스크를 정의하고, 제품별 순서에 넣고, 누가 언제 하는지 판 위에 놓습니다."],
+    print: ["매뉴얼 인쇄", "사진과 글을 컷으로 적어 A4 한 장으로 인쇄합니다."],
     stock: ["재고 관리", "하루의 시작과 끝에, 어디에 어떤 제품이 몇 개 있는지 세어 남깁니다."],
     products: ["제품 등록", "제품마다 속성, 가격, 원재료를 적어 두고 제조 과정을 매뉴얼과 이어 봅니다."],
     board: ["개선사항 게시판", "고칠 것을 적어 두고, 댓글로 검토하고, 끝나면 해결 완료로 표시합니다."],
@@ -77,7 +78,7 @@
   }
   var held = {}, inst = {}, member = null, userId = null;   // held = 올려 둔 화면(이름 → 담는 칸) · inst = 그 화면이 mount 에서 돌려준 { busy, show }
   var rules = null;   // { key: 직원에게 열렸는가 }. null = 서버에 권한 표가 아직 없음(그때는 전처럼 구성원이면 다 쓴다)
-  var NEED = { orders: ["orders"], manual: ["manual"], stock: ["inv_count", "inv_day", "inv_soon", "inv_stats"], products: ["products"], board: ["board"], buy: ["buy"] };
+  var NEED = { orders: ["orders"], manual: ["manual"], print: ["print"], stock: ["inv_count", "inv_day", "inv_soon", "inv_stats"], products: ["products"], board: ["board"], buy: ["buy"] };
   function can(key) { return !!member && (member.role === "owner" || (!rules && key !== "board") || (!!rules && rules[key] === true)); }
   function canPage(page) { return page === "admin" ? !!member && member.role === "owner" : (NEED[page] || []).some(can); }
 
@@ -183,12 +184,13 @@
     var doors = [
       ["orders", "orders/", "1", "주문 취합", "주문을 택배 양식 하나로 모으고, 송장번호를 다시 나눠 줍니다. 발송 준비표도 여기에 있습니다."],
       ["manual", "manual/", "2", "업무 매뉴얼", "테스크, 제품별 순서, 누가 언제 하는지 놓는 배치판."],
-      ["stock", "stock/", "3", "재고 관리", "하루의 시작과 끝에 어디에 어떤 제품이 몇 개 있는지 세어 남깁니다. 소비기한이 가까운 것도 여기서 봅니다."],
-      ["products", "products/", "4", "제품 등록", "제품마다 속성, 가격, 원재료를 적어 두고, 제조 과정을 매뉴얼과 이어 봅니다."],
-      ["board", "board/", "5", "개선사항 게시판", "고칠 것을 적어 두고, 댓글로 검토하고, 끝나면 해결 완료로 표시합니다."],
-      ["buy", "buy/", "6", "구매 요청", "살 것을 올리고, 컨펌 · 구매 · 수령을 체크합니다."]
+      ["print", "print/", "3", "매뉴얼 인쇄", "사진과 글을 1~8컷으로 적어 A4 한 장으로 크게 인쇄합니다. 만든 장은 목록에 남습니다."],
+      ["stock", "stock/", "4", "재고 관리", "하루의 시작과 끝에 어디에 어떤 제품이 몇 개 있는지 세어 남깁니다. 소비기한이 가까운 것도 여기서 봅니다."],
+      ["products", "products/", "5", "제품 등록", "제품마다 속성, 가격, 원재료를 적어 두고, 제조 과정을 매뉴얼과 이어 봅니다."],
+      ["board", "board/", "6", "개선사항 게시판", "고칠 것을 적어 두고, 댓글로 검토하고, 끝나면 해결 완료로 표시합니다."],
+      ["buy", "buy/", "7", "구매 요청", "살 것을 올리고, 컨펌 · 구매 · 수령을 체크합니다."]
     ].filter(function (d) { return canPage(d[0]); });
-    if (member.role === "owner") doors.push(["admin", "admin/", "7", "사용자 · 권한 관리", "누가 들어오고 어떤 화면을 쓰는지 정합니다. 관리자만 봅니다."]);
+    if (member.role === "owner") doors.push(["admin", "admin/", "8", "사용자 · 권한 관리", "누가 들어오고 어떤 화면을 쓰는지 정합니다. 관리자만 봅니다."]);
     show([el("div", { class: "doors" }, doors.map(function (d) {
       return el("a", { class: "door", href: pageHref(d[0]), id: d[0] === "admin" ? "to-admin" : "door-" + d[0] }, [el("span", { class: "door-no", text: d[2] }), el("span", { class: "door-name", text: d[3] }), el("span", { class: "hint", text: d[4] })]);
     })),

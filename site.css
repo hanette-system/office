@@ -175,7 +175,7 @@ table.prep tr.off td { color: var(--line-strong); }
 table.prep tr.tot td { background: var(--accent-soft); font-weight: var(--fw-bold); }
 table.prep input[type="text"] { padding: 3px 6px; font-weight: inherit; }
 .scroll { overflow-x: auto; max-width: 100%; }
-a.button { display: inline-block; border: 1px solid var(--line); background: var(--panel); border-radius: var(--r-1); padding: 5px 11px; color: var(--ink); text-decoration: none; }
+a.button, label.button { display: inline-block; border: 1px solid var(--line); background: var(--panel); border-radius: var(--r-1); padding: 5px 11px; color: var(--ink); text-decoration: none; }
 a.button.primary { background: var(--accent); border-color: var(--accent); color: var(--panel); font-weight: var(--fw-bold); }
 /* 주문 취합: 탭(전처리 · 후처리 · 발송 준비표 · 저장된 주문) + 왼쪽 곳 목록 + 오른쪽 미리보기 */
 .tabwrap { display: flex; flex-direction: column; }
@@ -463,8 +463,54 @@ nav { min-height: 48px; }
 /* :has( 는 위 머리띠 규칙 한 곳에서만 쓴다(tools/check-ui.sh 가 센다). 새 화면 · 새 판은 UI.section 으로 짓는다(.section > .section-head + .section-body · :has 없이 class 로 띠가 된다). */
 
 /* ── 좁은 화면(태블릿 세로 · 900px 아래) ── 이 폭의 규칙은 모두 여기 한 곳에 둔다(tools/check-ui.sh 가 덩어리 수를 센다). 위에서 아래로 뒤의 것이 이긴다. ── */
+/* 매뉴얼 인쇄(docs/SHELL-DESIGN.md 18장). 종이(.paper)는 A4 세로 실제 크기(mm · pt)로 짓고, 화면에서는 미리보기 칸 너비에 맞춰 줄여 보인다. */
+.printlist, .printform { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; }
+.printedit { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--sp-4); align-items: start; }
+.printside { position: sticky; top: var(--sp-3); min-width: 0; }
+table.plain th, table.plain td { padding: var(--sp-2) 10px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: middle; }
+table.plain th { color: var(--muted); font-weight: var(--fw-bold); white-space: nowrap; }
+table.plain td.num { white-space: nowrap; }
+table.plain a.rowlink { display: block; min-height: var(--tap); line-height: var(--tap); font-weight: var(--fw-bold); font-size: var(--fs-strong); color: var(--ink); overflow-wrap: anywhere; }
+.cutrow { display: grid; grid-template-columns: 36px 150px minmax(0, 1fr); gap: var(--sp-2) var(--sp-3); align-items: start; padding: 10px 0; border-top: 1px solid var(--line); }
+.cutrow-no { width: 36px; height: 36px; border-radius: var(--r-pill); border: 2px solid var(--accent); color: var(--accent); display: grid; place-items: center; font-weight: var(--fw-bold); }
+.cutrow-photo { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+.cutrow-photo img { width: 150px; height: 110px; object-fit: contain; background: var(--bg); border: 1px solid var(--line); border-radius: var(--r-1); }
+.cutrow-photo .filein { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.cutrow-photo label.button { cursor: pointer; }
+.print .between { justify-content: space-between; }
+.cutrow-acts { grid-column: 2 / -1; display: flex; gap: 6px; flex-wrap: wrap; }
+.paperview { position: relative; width: 100%; aspect-ratio: 210 / 297; overflow: hidden; border: 1px solid var(--line-strong); background: var(--panel); }
+.paper { position: absolute; left: 0; top: 0; width: 210mm; height: 297mm; padding: 10mm; transform-origin: 0 0; display: flex; flex-direction: column; gap: 5mm; background: var(--panel); color: var(--ink); font-family: var(--font-body); line-height: 1.35; --cut-fs: 22pt; }
+.paper.n3, .paper.n4 { --cut-fs: 18pt; }
+.paper.n5, .paper.n6 { --cut-fs: 16pt; }
+.paper.n7, .paper.n8 { --cut-fs: 14pt; }
+.paper-title { margin: 0; font-size: 26pt; line-height: 1.2; font-weight: var(--fw-bold); padding-bottom: 2mm; border-bottom: 1.2mm solid var(--ink); overflow-wrap: anywhere; }
+.paper-empty { margin: 0; font-size: 16pt; color: var(--muted); }
+.paper-grid { flex: 1 1 0; min-height: 0; display: grid; gap: 4mm; grid-template-columns: minmax(0, 1fr); grid-auto-rows: minmax(0, 1fr); }
+.paper-grid.cols2 { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.cut { position: relative; min-width: 0; min-height: 0; overflow: hidden; display: flex; flex-direction: column; gap: 2mm; padding: 3mm; border: .5mm solid var(--line-strong); border-radius: var(--r-2); }
+.cut.side { flex-direction: row; gap: 4mm; }
+.cut.span { grid-column: 1 / -1; }
+.cut-photo { flex: 1 1 0; min-width: 0; min-height: 0; display: flex; align-items: center; justify-content: center; }
+.cut.side .cut-photo { flex: 0 0 56%; }
+.cut-photo img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.cut-text { flex: none; margin: 0; padding-left: 11mm; min-height: 9mm; font-size: var(--cut-fs); font-weight: var(--fw-medium); white-space: pre-wrap; overflow-wrap: anywhere; }
+.cut-photo + .cut-text { padding-left: 0; }
+.cut.side .cut-text { flex: 1 1 0; min-width: 0; align-self: center; }
+.cut-no { position: absolute; left: 2mm; top: 2mm; z-index: 1; width: 9mm; height: 9mm; display: grid; place-items: center; border: .6mm solid var(--ink); border-radius: var(--r-pill); background: var(--panel); font-size: 14pt; line-height: 1; font-weight: var(--fw-bold); }
+/* 인쇄: 「인쇄」를 누르면 종이가 문서 맨 바깥(#paper-out)으로 옮겨지고 그것만 찍힌다. 쪽 여백 0 · 종이 안쪽 여백 10mm. */
+@page paper { size: A4 portrait; margin: 0; }
+#paper-out { display: none; }
+@media print {
+  html.paper-on body > * { display: none !important; }
+  html.paper-on body > #paper-out { display: block !important; page: paper; }
+  html.paper-on, html.paper-on body { margin: 0; padding: 0; background: var(--panel); }
+  #paper-out .paper { position: static; width: 100%; height: 100vh; transform: none; print-color-adjust: exact; -webkit-print-color-adjust: exact; break-inside: avoid; }
+}
 @media (max-width: 900px) {
   .step { grid-template-columns: 1fr; gap: 6px; } .step.head { display: none; }
+  .printedit { grid-template-columns: minmax(0, 1fr); } .printside { position: static; }
+  .cutrow { grid-template-columns: 36px minmax(0, 1fr); } .cutrow-text, .cutrow-acts { grid-column: 1 / -1; }
   .work { grid-template-columns: minmax(0, 1fr); }
   /* 표의 칸 우선순위: 좁은 화면에서는 덜 중요한 칸부터 숨긴다(.p3 → 900px, .p2 → 700px). 숨긴 값은 줄을 열면 볼 수 있어야 한다. */
   .p3 { display: none; }
@@ -478,6 +524,7 @@ nav { min-height: 48px; }
   /* 재고 세기: 좁은 화면에서는 날짜 칸 · 수량 칸 · 비고 칸을 조금씩 좁혀 한 화면에 넣는다(칸을 숨기지 않는다) */
   .stock table.inv td, .stock table.inv th { padding-left: 2px; padding-right: 2px; }
   .stock table.inv input[type="date"] { width: 128px; padding-left: var(--sp-1); padding-right: 2px; }
+  :root.big .stock table.inv input[type="date"] { width: 152px; }   /* 큰 글씨: 날짜 글자가 칸에서 잘리지 않게(128 × 20/17) */
   .stock table.inv td.grow { min-width: 84px; width: auto; }
   /* 좁은 화면(태블릿 세로): 맨 위 줄이 한 줄에 들어가게 메뉴를 조금 촘촘히 한다 */
   header > .row { gap: var(--sp-2); padding-left: 14px; padding-right: 14px; margin-left: -14px; margin-right: -14px; }
