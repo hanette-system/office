@@ -60,7 +60,7 @@ window.HanetteUI.screen("board", "board", function (box, ctx) {
     var body;
     if (editId === p.id) {
       body = el("div", { class: "bbody" }, [
-        el("div", { class: "field" }, [el("label", { for: "pe-body", text: "메모" }), bind(el("textarea", { id: "pe-body", rows: "5", maxlength: "10000" }), edit, "body")]),
+        UI.field("메모", bind(el("textarea", { id: "pe-body", rows: "5", maxlength: "10000" }), edit, "body")),
         el("div", { class: "row" }, [el("button", { type: "button", class: "primary", id: "pe-save", disabled: busy, text: "고친 내용 저장", onclick: function () { saveEdit(p); } }),
           el("button", { type: "button", text: "그만두기", onclick: function () { editId = null; render(); } })])]);
     } else {
@@ -91,7 +91,7 @@ window.HanetteUI.screen("board", "board", function (box, ctx) {
     }));
     box.appendChild(el("section", { class: "panel" }, [
       el("h2", { text: "새 메모" }),
-      el("div", { class: "field" }, [el("label", { for: "post-body", text: "고쳤으면 하는 점 (어디서, 어떤 점이, 어떻게 되면 좋은지)" }), bind(el("textarea", { id: "post-body", rows: "4", maxlength: "10000" }), draft, "body")]),
+      UI.field("고쳤으면 하는 점 (어디서, 어떤 점이, 어떻게 되면 좋은지)", bind(el("textarea", { id: "post-body", rows: "4", maxlength: "10000" }), draft, "body")),
       el("div", { class: "row" }, [el("button", { type: "button", class: "primary", id: "post-add", disabled: busy, text: "메모 올리기", onclick: addPost })])]));
     box.appendChild(el("section", { class: "panel" }, [
       el("div", { class: "row between" }, [el("h2", { text: "글 목록" }), seg]),

@@ -33,8 +33,8 @@
       });
     } }, [
       el("h2", { text: "로그인" }),
-      el("div", { class: "field" }, [el("label", { for: "email", text: "이메일" }), email]),
-      el("div", { class: "field" }, [el("label", { for: "pass", text: "비밀번호" }), pass]),
+      UI.field("이메일", email),
+      UI.field("비밀번호", pass),
       note, el("div", { class: "row" }, [btn]),
       el("p", { class: "hint", text: "계정은 관리자가 만들어 드립니다. 직접 가입할 수 없습니다." })
     ]);

@@ -218,7 +218,7 @@ window.HanettePrep = function (app, API) {
       el("h2", { text: m.title }), el("p", { class: "hint", text: m.sub + " · 수량과 박스 수는 서버에 저장된 주문에서 셉니다. 소비기한은 발송일에 제품별 일수를 더한 날짜이고, 칸에서 고칠 수 있습니다." }),
       el("div", { class: "prep-cols" }, [el("div", { class: "scroll" }, [t]),
         el("div", { class: "prep-side" }, [stampBox, gt, el("p", { class: "hint", text: "네이버 주문의 사은품은 자동으로 셉니다. 아이디어스·전화 주문 몫은 「더하기」에 넣어 주세요." }), bt,
-          el("div", { class: "field" }, [el("label", { text: "아래에 적을 글" }), memo])])])
+          UI.field("아래에 적을 글", memo, "", false)])])
     ]));
     kids.forEach(function (k) { app.appendChild(k); });
   }

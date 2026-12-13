@@ -102,14 +102,14 @@ window.HanetteUI.screen("products", "products", function (box, ctx) {
     var sel = el("select", { id: "pf-unit", "aria-label": "단위" }, UNITS.map(function (u) { return el("option", { value: u[0], text: u[1] }); })); sel.value = form.unit;
     sel.addEventListener("change", function () { form.unit = sel.value; });
     var old = form.oldVolume && !sizeOf(form.oldVolume) ? el("span", { class: "hint", text: "전에 적은 규격: " + form.oldVolume }) : null;
-    return el("div", { class: "field" }, [el("label", { for: "pf-size", text: "용량 · 무게 (숫자와 단위)" }), el("div", { class: "sizerow" }, [input, sel]), old]);
+    return UI.field("용량 · 무게 (숫자와 단위)", [el("div", { class: "sizerow" }, [input, sel]), old], "", "pf-size");
   }
   function field(id, label, key, o) {
     o = o || {};
     var input = el(o.area ? "textarea" : "input", { id: id, type: o.area ? null : "text", inputmode: o.mode || null, placeholder: o.ph || null, rows: o.area ? 3 : null });
     input.value = form[key];
     input.addEventListener("input", function () { form[key] = input.value; });
-    return el("div", { class: "field" + (o.wide ? " wide" : "") }, [el("label", { for: id, text: label }), input]);
+    return UI.field(label, input, o.wide ? "wide" : "");
   }
   function ingsView() {
     var tb = el("tbody");

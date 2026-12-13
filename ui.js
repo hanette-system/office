@@ -40,6 +40,14 @@ window.HanetteUI = (function () {
   }
   // 화면 안 알림 한 줄(저장했습니다 · 하지 못했습니다). 글이 없으면 아무것도 두지 않는다.
   function note(id, text, isBad) { return text ? el("p", { class: isBad ? "warn" : "notice", role: "status", id: id, text: text }) : null; }
+  // 입력 칸 한 벌: 라벨 + 칸. more = 더할 class("grow" · "wide" · "miss"). 칸이 여럿이면 배열로 준다.
+  // 라벨의 for 는 칸의 id 에서 가져온다. link 로 id 를 따로 주거나(칸이 다른 것에 싸여 있을 때) false 로 잇지 않을 수 있다.
+  // 값 읽고 쓰기 · 경고 판정은 화면이 한다. 여기는 겉(라벨 + 칸 + class)만 맡는다.
+  function field(label, input, more, link) {
+    var kids = Array.isArray(input) ? input : [input];
+    var to = link === false ? null : link || (kids[0] && kids[0].id) || null;
+    return el("div", { class: ("field " + (more || "")).replace(/\s+/g, " ").trim() }, [el("label", { for: to, text: label })].concat(kids));
+  }
   // 2단 확인 단추(지우기처럼 되돌릴 수 없는 일). 한 번 누르면 글자가 다시 묻는 글자로 바뀌고, 3초 안에 다시 눌러야 할 일을 한다.
   // 3초가 지나면 처음 글자로 되돌아간다. 화면을 다시 그리지 않는다. window.confirm · alert 은 쓰지 않는다(일부 기기에서 안 뜬다).
   function confirmButton(label, armedLabel, action, o) {
@@ -71,5 +79,5 @@ window.HanetteUI = (function () {
   // show() = 다른 화면에 다녀와 다시 붙을 때 셸이 부른다(처음 올릴 때는 부르지 않는다). 적던 것이 없으면 자료를 다시 읽는다.
   var screens = {};
   function screen(key, cls, mount) { screens[key] = { cls: cls, mount: mount }; }
-  return { screen: screen, screens: screens, tabs: tabs, confirmButton: confirmButton, latest: latest, note: note, el: el, ok: ok, okAll: okAll, why: why, notReadyPanel: notReadyPanel, fail: fail, notReady: notReady, rls: rls, won: won, token: token, toast: toast };
+  return { screen: screen, screens: screens, field: field, tabs: tabs, confirmButton: confirmButton, latest: latest, note: note, el: el, ok: ok, okAll: okAll, why: why, notReadyPanel: notReadyPanel, fail: fail, notReady: notReady, rls: rls, won: won, token: token, toast: toast };
 })();

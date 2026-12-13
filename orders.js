@@ -573,7 +573,7 @@ window.HanetteOrders = function (app, DATA, API) {
     var input = el("input", { type: "text", id: "f-" + key });
     input.value = obj[key] || "";
     input.addEventListener("input", function () { obj[key] = input.value; });
-    var box = el("div", { class: "field" + (need && !obj[key] && started ? " miss" : "") }, [el("label", { for: "f-" + key, text: label }), input]);
+    var box = UI.field(label, input, need && !obj[key] && started ? "miss" : "");
     // 칸을 고쳤다고 화면을 다시 그리지 않는다(다음 칸으로 넘어가던 초점이 사라진다). 빈 칸 표시만 그 자리에서 바꾼다.
     input.addEventListener("change", function () { obj[key] = input.value = input.value.trim(); box.className = "field" + (need && !obj[key] ? " miss" : ""); });
     return box;

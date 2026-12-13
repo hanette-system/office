@@ -79,13 +79,13 @@ window.HanetteUI.screen("buy", "board buy", function (box, ctx) {
   function rowView(r) {
     if (editId === r.id) {
       return el("tr", { id: "buy-row-" + r.id, class: "editing" }, [el("td", { colspan: hasLink ? "11" : "10" }, [
-        el("div", { class: "field" }, [el("label", { for: "be-item", text: "품목" }), bind(el("input", { type: "text", id: "be-item", maxlength: "200", disabled: !mine(r), list: "buy-names" }), edit, "item")]),
+        UI.field("품목", bind(el("input", { type: "text", id: "be-item", maxlength: "200", disabled: !mine(r), list: "buy-names" }), edit, "item")),
         !mine(r) ? el("p", { class: "hint", text: "품목 이름은 올린 사람과 관리자만 고칠 수 있습니다. 비고는 누구나 고칠 수 있습니다." }) : null,
         el("div", { class: "addrow" }, [
-          el("div", { class: "field" }, [el("label", { for: "be-qty", text: "수량" + (unitOf(r) ? " (" + unitOf(r) + ")" : "") }), bind(el("input", { type: "text", id: "be-qty", inputmode: "decimal", maxlength: "12" }), edit, "qty")]),
-          el("div", { class: "field" }, [el("label", { for: "be-amount", text: "구매 금액 (원 · 산 뒤에)" }), bind(el("input", { type: "text", id: "be-amount", inputmode: "numeric", maxlength: "12" }), edit, "amount")]),
-          el("div", { class: "field grow" }, [el("label", { for: "be-note", text: "비고 (남은 수량, 일부만 샀을 때 등)" }), bind(el("input", { type: "text", id: "be-note", maxlength: "1000" }), edit, "note")])]),
-        hasLink ? el("div", { class: "field" }, [el("label", { for: "be-link", text: "구매 링크 (없으면 비움)" }), bind(el("input", { type: "url", id: "be-link", maxlength: "1000", inputmode: "url", placeholder: "https://" }), edit, "link")]) : null,
+          UI.field("수량" + (unitOf(r) ? " (" + unitOf(r) + ")" : ""), bind(el("input", { type: "text", id: "be-qty", inputmode: "decimal", maxlength: "12" }), edit, "qty")),
+          UI.field("구매 금액 (원 · 산 뒤에)", bind(el("input", { type: "text", id: "be-amount", inputmode: "numeric", maxlength: "12" }), edit, "amount")),
+          UI.field("비고 (남은 수량, 일부만 샀을 때 등)", bind(el("input", { type: "text", id: "be-note", maxlength: "1000" }), edit, "note"), "grow")]),
+        hasLink ? UI.field("구매 링크 (없으면 비움)", bind(el("input", { type: "url", id: "be-link", maxlength: "1000", inputmode: "url", placeholder: "https://" }), edit, "link")) : null,
         el("div", { class: "row" }, [el("button", { type: "button", class: "primary", id: "be-save", disabled: busy, text: "고친 내용 저장", onclick: function () { saveEdit(r); } }),
           el("button", { type: "button", text: "그만두기", onclick: function () { editId = null; render(); } })])])]);
     }
@@ -157,10 +157,10 @@ window.HanetteUI.screen("buy", "board buy", function (box, ctx) {
     into.appendChild(el("div", { class: "inner" }, [
       el("h2", { text: "살 것 올리기" }),
       el("div", { class: "addrow" }, [
-        el("div", { class: "field grow" }, [el("label", { for: "buy-item", text: "품목 (전에 쓴 이름이 있으면 골라 주세요)" }), itemIn]),
-        el("div", { class: "field" }, [el("label", { for: "buy-qty", text: "수량 (비워도 됨)" }), qtyIn]),
-        el("div", { class: "field grow" }, [el("label", { for: "buy-note-in", text: "비고 (남은 수량 등)" }), noteIn]),
-        linkIn ? el("div", { class: "field grow" }, [el("label", { for: "buy-link", text: "구매 링크 (있으면)" }), linkIn]) : null,
+        UI.field("품목 (전에 쓴 이름이 있으면 골라 주세요)", itemIn, "grow"),
+        UI.field("수량 (비워도 됨)", qtyIn),
+        UI.field("비고 (남은 수량 등)", noteIn, "grow"),
+        linkIn ? UI.field("구매 링크 (있으면)", linkIn, "grow") : null,
         el("button", { type: "button", class: "primary", id: "buy-add", disabled: busy, text: "요청 올리기", onclick: add })]),
       el("p", { class: "hint", text: "입력일과 작성자는 자동으로 들어갑니다. 컨펌은 관리자만, 구매 · 수령 체크는 누구나 할 수 있습니다. 산 뒤에 「고치기」에서 구매 금액을 적어 두면 뒤에 회계에 씁니다." })]));
     into.appendChild(el("div", { class: "inner" }, [
