@@ -74,7 +74,7 @@ window.HanetteUI.screen("buy", "board buy", function (box, ctx) {
   function flag(r, key, canDo) {
     var chk = el("input", { type: "checkbox", id: "buy-" + key + "-" + r.id, "aria-label": nameOf(r) + " " + WORD[key], disabled: busy || !canDo }); chk.checked = !!r[key];
     chk.addEventListener("change", function () { setFlag(r, key, chk.checked); });
-    return el("td", { class: "flag" }, [el("label", { class: "check" }, [chk, el("span", { class: "hint", text: r[key] ? day(r[key + "_at"]) : "" })])]);
+    return el("td", { class: "flag" }, [el("label", { class: key === "confirmed" && opts.isOwner ? "check own" : "check" }, [chk, el("span", { class: "hint", text: r[key] ? day(r[key + "_at"]) : "" })])]);
   }
   function rowView(r) {
     if (editId === r.id) {
@@ -146,7 +146,7 @@ window.HanetteUI.screen("buy", "board buy", function (box, ctx) {
     // 화면 전환은 다른 화면과 같은 탭 줄(관리자만 화면이 둘이다)
     // 직원에게는 탭이 「구매 목록」 하나만 보인다. 꼴은 주문 취합 · 재고 관리와 같다(탭 줄 + 붙은 몸통).
     into = el("section", { class: "panel tabbody" });
-    box.appendChild(el("div", { class: "tabwrap" }, [UI.tabs("buy", "구매 요청 화면", [["list", "구매 목록", "buyview-list"], opts.isOwner ? ["sups", "품목 정리 " + sups.length, "buyview-sups"] : null], view), into]));
+    box.appendChild(el("div", { class: "tabwrap" }, [UI.tabs("buy", "구매 요청 화면", [["list", "구매 목록", "buyview-list"], opts.isOwner ? ["sups", "품목 정리 " + sups.length, "buyview-sups", true] : null], view), into]));
     if (opts.isOwner && view === "sups") { supsView(); var f0 = keep && document.getElementById(keep); if (f0) f0.focus(); return; }
     into.appendChild(el("datalist", { id: "buy-names" }, names.slice(0, 500).map(function (n) { return el("option", { value: n }); })));
     var itemIn = bind(el("input", { type: "text", id: "buy-item", maxlength: "200", list: "buy-names", autocomplete: "off" }), draft, "item");

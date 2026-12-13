@@ -69,7 +69,7 @@ window.HanetteUI.screen("board", "board", function (box, ctx) {
         p.done && p.done_at ? el("p", { class: "hint", text: "해결 완료: " + when(p.done_at) }) : null,
         el("div", { class: "row" }, [
           el("button", { type: "button", id: "post-edit-" + p.id, text: "글 고치기", onclick: function () { editId = p.id; edit = { title: p.title, body: p.body || p.title }; render(); } }),
-          opts.isOwner ? UI.confirmButton("글 지우기", "정말 지우기 (댓글도 함께)", function () { run(db.from("board_posts").delete().eq("id", p.id), function () { openId = null; say("글을 지웠습니다."); }); }, { id: "post-del-" + p.id, disabled: busy }) : null])]);
+          opts.isOwner ? UI.confirmButton("글 지우기", "정말 지우기 (댓글도 함께)", function () { run(db.from("board_posts").delete().eq("id", p.id), function () { openId = null; say("글을 지웠습니다."); }); }, { id: "post-del-" + p.id, disabled: busy, cls: "quiet own" }) : null])]);
     }
     var list = el("div", { class: "cmts", id: "cmts-" + p.id }, cs.map(function (c) {
       return el("div", { class: "cmt" }, [el("p", { class: "btext", text: c.body }), el("span", { class: "hint", text: (c.author ? c.author + " · " : "") + when(c.created_at) })]);

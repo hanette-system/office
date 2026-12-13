@@ -357,7 +357,7 @@ window.HanetteUI.screen("stock", "stock", function (box, ctx) {
     kids.push(el("div", { class: "inner" }, [el("h2", { text: "특이사항" }), note,
       el("div", { class: "row" }, [
         sheet && sheet.done
-          ? (isOwner ? el("button", { type: "button", id: "reopen", text: "다시 열기", onclick: function () {
+          ? (isOwner ? el("button", { type: "button", id: "reopen", class: "own", text: "다시 열기", onclick: function () {
               db.from("inv_sheets").update({ done: false, done_by: "" }).eq("id", sheet.id).then(function (r) { if (r.error) { toast("다시 열지 못했습니다: " + UI.why(r.error), true); return; } sheet.done = false; sheet.done_by = ""; render(); });
             } }) : null)
           : el("button", { type: "button", class: "primary", id: "finish", disabled: !lines.length, text: PHASE[phase] + " 세기 마침", onclick: function () {
@@ -650,7 +650,7 @@ window.HanetteUI.screen("stock", "stock", function (box, ctx) {
     if (!ts.length) { box.appendChild(el("section", { class: "panel" }, [el("p", { class: "hint", text: "볼 수 있는 화면이 없습니다. 관리자에게 알려 주세요." })])); return; }
     var body = t === "day" ? dayView() : t === "soon" ? soonView() : t === "stats" ? statsView() : t === "setup" ? setupView() : countView();
     box.appendChild(el("div", { class: "tabwrap stock" }, [
-      UI.tabs("stock", "재고 관리 화면", ts, t),
+      UI.tabs("stock", "재고 관리 화면", ts.map(function (x) { return [x[0], x[1], x[2], isOwner && (x[2] ? !opts.open(x[2]) : true)]; }), t),   // 직원에게 닫힌 탭 · 설정 = 관리자만(색이 다르다)
       el("section", { class: "panel tabbody" }, body)]));
     var f = keep && document.getElementById(keep); if (f) f.focus();
   }

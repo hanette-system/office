@@ -41,7 +41,7 @@
     show([form]);
   }
 
-  var nav = document.getElementById("nav");
+  var nav = document.getElementById("nav"), navOwn = document.getElementById("nav-own");
   // 한 문서: index.html 하나가 맨 위 줄 · 로그인 · 권한을 한 번만 올리고, 화면 이동은 #화면/탭 주소로 본문만 바꾼다(docs/SHELL-DESIGN.md).
   // 화면은 저마다 제 js 에서 HanetteUI.screen 으로 등록한다. 누가 무엇을 쓰는지는 서버의 access_rules 가 정한다(관리자는 언제나 다 쓴다).
   var SITE = "하네뜨 - 온라인 오피스";
@@ -80,6 +80,10 @@
   var rules = null;   // { key: 직원에게 열렸는가 }. null = 서버에 권한 표가 아직 없음(그때는 전처럼 구성원이면 다 쓴다)
   var NEED = { orders: ["orders"], manual: ["manual"], print: ["print"], stock: ["inv_count", "inv_day", "inv_soon", "inv_stats"], products: ["products"], board: ["board"], buy: ["buy"] };
   function can(key) { return !!member && (member.role === "owner" || (!rules && key !== "board") || (!!rules && rules[key] === true)); }
+  // 관리자용 화면(docs/SHELL-DESIGN.md 19장): 직원에게는 열려 있지 않아 관리자만 보는 화면. 맨 위 줄과 홈에서 오른쪽에 따로 모은다.
+  function staffOpen(key) { return rules ? rules[key] === true : key !== "board"; }
+  function ownPage(page) { return page === "admin" || !(NEED[page] || []).some(staffOpen); }
+  function ownPages(keys) { return member && member.role === "owner" ? keys.filter(ownPage) : []; }
   function canPage(page) { return page === "admin" ? !!member && member.role === "owner" : (NEED[page] || []).some(can); }
 
   // 맨 위 줄은 화면을 넘길 때마다 새로 그려지므로, 마지막으로 그린 모습(쓸 수 있는 화면 · 이름)을 이 창에 기억해 두었다가
@@ -89,7 +93,8 @@
   var LINKS = [["orders", "주문"], ["manual", "매뉴얼"], ["stock", "재고"], ["products", "제품"], ["board", "개선사항"], ["buy", "구매"], ["admin", "관리"]];
   function keepBar() {
     if (!member) return;
-    bar = { pages: LINKS.map(function (l) { return l[0]; }).filter(canPage), board: can("board"), who: member.name + " · " + (member.role === "owner" ? "관리자" : "직원"), email: whoEmail, big: big };
+    var pgs = LINKS.map(function (l) { return l[0]; }).filter(canPage);
+    bar = { pages: pgs, own: ownPages(pgs), board: can("board"), who: member.name + " · " + (member.role === "owner" ? "관리자" : "직원"), email: whoEmail, big: big };
     try { sessionStorage.setItem(BAR_KEY, JSON.stringify(bar)); } catch (e) {}
   }
   function dropBar() { bar = null; try { sessionStorage.removeItem(BAR_KEY); } catch (e) {} }
@@ -127,12 +132,13 @@
     if (member) keepBar();
     drawMemo();
     var keys = member ? LINKS.map(function (l) { return l[0]; }).filter(canPage) : bar ? bar.pages : null;
-    nav.textContent = ""; nav.hidden = !keys;
+    var own = !keys ? [] : member ? ownPages(keys) : Array.isArray(bar.own) ? bar.own : [];
+    nav.textContent = ""; nav.hidden = !keys; navOwn.textContent = ""; navOwn.hidden = !own.length;
     if (nav.hidden) return;
     // 머리 줄의 화면 이동: 홈 + 이 사람이 쓸 수 있는 화면들(지금 화면은 색으로 표시)
     nav.appendChild(el("a", { href: pageHref("home"), id: "nav-home", text: "홈", "aria-current": PAGE === "home" ? "page" : null }));
     LINKS.forEach(function (l) {
-      if (keys.indexOf(l[0]) >= 0) nav.appendChild(el("a", { href: pageHref(l[0]), id: "nav-" + l[0], text: l[1], "aria-current": PAGE === l[0] ? "page" : null }));
+      if (keys.indexOf(l[0]) >= 0) (own.indexOf(l[0]) >= 0 ? navOwn : nav).appendChild(el("a", { href: pageHref(l[0]), id: "nav-" + l[0], text: l[1], "aria-current": PAGE === l[0] ? "page" : null }));
     });
   }
   // 개선사항 메모: 어느 화면에서든 머리 줄의 단추로 짧게 적어 두면 개선사항 게시판에 쌓인다(게시판이 열린 사람에게만 보인다)
@@ -191,9 +197,17 @@
       ["buy", "buy/", "7", "구매 요청", "살 것을 올리고, 컨펌 · 구매 · 수령을 체크합니다."]
     ].filter(function (d) { return canPage(d[0]); });
     if (member.role === "owner") doors.push(["admin", "admin/", "8", "사용자 · 권한 관리", "누가 들어오고 어떤 화면을 쓰는지 정합니다. 관리자만 봅니다."]);
-    show([el("div", { class: "doors" }, doors.map(function (d) {
-      return el("a", { class: "door", href: pageHref(d[0]), id: d[0] === "admin" ? "to-admin" : "door-" + d[0] }, [el("span", { class: "door-no", text: d[2] }), el("span", { class: "door-name", text: d[3] }), el("span", { class: "hint", text: d[4] })]);
-    })),
+    function door(d) {
+      return el("a", { class: "door", href: pageHref(d[0]), id: d[0] === "admin" ? "to-admin" : "door-" + d[0] }, [el("span", { class: "door-name", text: d[3] }), el("span", { class: "hint", text: d[4] })]);
+    }
+    // 관리자에게는 두 단: 왼쪽 = 직원도 쓰는 화면 · 오른쪽 = 관리자용. 직원에게는 한 단(자기가 쓰는 화면만 보인다).
+    var own = ownPages(doors.map(function (d) { return d[0]; }));
+    var left = doors.filter(function (d) { return own.indexOf(d[0]) < 0; }), right = doors.filter(function (d) { return own.indexOf(d[0]) >= 0; });
+    show([right.length
+      ? el("div", { class: "doors two" }, [
+        el("div", { class: "doorcol", id: "doors-all" }, [el("h2", { text: "함께 쓰는 화면" })].concat(left.map(door))),
+        el("div", { class: "doorcol own", id: "doors-own" }, [el("h2", { text: "관리자용" })].concat(right.map(door)))])
+      : el("div", { class: "doors" }, doors.map(door)),
     !doors.length ? el("section", { class: "panel center" }, [el("p", { class: "hint", text: "볼 수 있는 화면이 없습니다. 관리자에게 알려 주세요." })]) : null]);
   }
   drawTitle(); preBar();
@@ -210,7 +224,8 @@
     var h = held[PAGE], sc = UI.screens[PAGE];
     if (!h) {
       h = held[PAGE] = el("div", { class: sc.cls });
-      inst[PAGE] = sc.mount(h, { db: db, name: member.name, isOwner: member.role === "owner", userId: userId, can: can }) || {};
+      inst[PAGE] = sc.mount(h, { db: db, name: member.name, isOwner: member.role === "owner", userId: userId, can: can, open: staffOpen,
+        ruleChanged: function (key, v) { if (rules) { rules[key] = !!v; drawNav(); } } }) || {};
       show([h]);
     } else if (!h.isConnected) {
       show([h]);

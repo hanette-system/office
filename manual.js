@@ -269,7 +269,7 @@ window.HanetteUI.screen("manual", "tabwrap manualwrap", function (box, ctx) {
         state.placements = state.placements.filter(function (z) { return z.taskId !== t.id; });
         state.steps = state.steps.filter(function (z) { return z.taskId !== t.id; });
         save(); render();
-      });
+      }, { cls: "quiet own" });   // 관리자만 보는 단추
       list.appendChild(el("div", { class: "task" }, [n, d, where, del]));
     });
 
@@ -375,7 +375,7 @@ window.HanetteUI.screen("manual", "tabwrap manualwrap", function (box, ctx) {
       state.placements = state.placements.filter(function (x) { return x.productId !== g.id; });
       if (boardProduct === g.id) boardProduct = "";
       currentProduct = ""; save(); render();
-    });
+    }, { cls: "quiet own" });   // 관리자만 보는 단추
 
     return el("div", { style: "display:flex;flex-direction:column;gap:16px" }, [
       top,
@@ -426,7 +426,7 @@ window.HanetteUI.screen("manual", "tabwrap manualwrap", function (box, ctx) {
     var btns = withPerson
       ? [editor("name", "담당", "담당 이름 바꾸기", false), editor("person", "사람", "사람 이름 넣기 (선택)", true)]
       : [editor("name", "이름", "이름 바꾸기", false)];
-    box.appendChild(el("span", { style: "display:flex;flex-shrink:0" }, btns.concat([isOwner ? UI.confirmButton("×", onRemoveLabel, onRemove) : null])));
+    box.appendChild(el("span", { style: "display:flex;flex-shrink:0" }, btns.concat([isOwner ? UI.confirmButton("×", onRemoveLabel, onRemove, { cls: "quiet own" }) : null])));
     return box;
   }
 

@@ -64,7 +64,7 @@ window.HanetteUI.screen("admin", "admin", function (box, ctx) {
         db.from("access_rules").update({ staff: v }).eq("key", r.key).then(function (x) {
           sw.disabled = false;
           if (x.error) { sw.checked = r.staff; say("바꾸지 못했습니다: " + x.error.message, true); render(); return; }
-          r.staff = v; say("「" + r.label + "」 을(를) 직원에게 " + (v ? "열었습니다." : "닫았습니다.")); render();
+          r.staff = v; if (ctx.ruleChanged) ctx.ruleChanged(r.key, v); say("「" + r.label + "」 을(를) 직원에게 " + (v ? "열었습니다." : "닫았습니다.")); render();
         });
       });
       var on = el("input", { type: "checkbox", class: "switch", disabled: true, "aria-label": r.label + " 관리자" }); on.checked = true;

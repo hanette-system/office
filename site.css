@@ -34,6 +34,8 @@
   --pad: clamp(20px, 4vw, 56px);   /* 화면 좌우 여백 */
   --r-1: 6px; --r-seg: 8px; --r-2: 10px; --r-3: 12px; --r-pill: 999px;   /* 모서리: 칸 · 단추 6 / 구역 8 / 판 10 / 큰 판 12 / 알약 */
   --tap: 44px;
+  --own: #4b5a95;        /* 관리자용(관리자만 보는 화면 · 탭 · 단추)의 색 */
+  --own-soft: #eceef8;   /*   그 옅은 바탕 */
 }
 /* 기기가 어두운 모드여도 이 사이트는 밝은 모드로 보인다(12-07 회원님 결정). 어두운 모드 값은 두지 않는다(켜는 곳이 없어 12-13 에 걷었다). */
 /* 큰 글씨(계정 설정 · 맨 위 줄 이름 상자에서 켠다): 글자 토큰만 키운다. 배치 규칙은 그대로다. */
@@ -160,7 +162,6 @@ tr.hold td { background: var(--warn-soft); }
 .doors { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: var(--sp-4); max-width: 760px; margin: 6vh auto 0; width: 100%; }
 .door { display: flex; flex-direction: column; gap: 6px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-3); padding: var(--sp-5); color: var(--ink); text-decoration: none; }
 .door:hover { border-color: var(--accent); }
-.door-no { color: var(--accent); font-weight: var(--fw-bold); font-variant-numeric: tabular-nums; }
 .door-name { font-family: var(--font-display); font-size: var(--fs-head); font-weight: var(--fw-bold); }
 
 /* 발송 준비표 */
@@ -507,6 +508,23 @@ table.plain a.rowlink { display: block; min-height: var(--tap); line-height: var
   html.paper-on, html.paper-on body { margin: 0; padding: 0; background: var(--panel); }
   #paper-out .paper { position: static; width: 100%; height: 100vh; transform: none; print-color-adjust: exact; -webkit-print-color-adjust: exact; break-inside: avoid; }
 }
+/* 관리자용 표시(docs/SHELL-DESIGN.md 19장): 관리자만 보는 것은 class own 으로 색이 다르다 — 맨 위 줄의 오른쪽 묶음 · 홈의 오른쪽 단 · 탭 · 단추 · 체크. */
+nav.own { background: var(--own-soft); border-color: var(--own); }
+nav.own[hidden] { display: none; }
+header > .row > nav.own { margin-right: 0; }
+nav.own a { color: var(--own); }
+nav.own a[aria-current="page"] { background: var(--own); color: var(--panel); }
+.tabs a.own { background: var(--own-soft); border-color: var(--own); color: var(--own); }
+.tabs a.own[aria-current="page"] { background: var(--own); border-color: var(--own); color: var(--panel); }
+button.own:not(.armed) { background: var(--own-soft); border-color: var(--own); color: var(--own); }
+label.check.own { background: var(--own-soft); outline: 1px solid var(--own); border-radius: var(--r-1); padding: 0 var(--sp-1); }
+.doors.two { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; }
+.doorcol { display: flex; flex-direction: column; gap: var(--sp-4); min-width: 0; }
+.doorcol h2 { margin: 0; font-size: var(--fs-note); font-weight: var(--fw-bold); color: var(--muted); }
+.doorcol.own h2 { color: var(--own); }
+.doorcol.own .door { background: var(--own-soft); border-color: var(--own-soft); }
+.doorcol.own .door:hover { border-color: var(--own); }
+@media (max-width: 700px) { .doors.two { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 900px) {
   .step { grid-template-columns: 1fr; gap: 6px; } .step.head { display: none; }
   .printedit { grid-template-columns: minmax(0, 1fr); } .printside { position: static; }

@@ -70,18 +70,19 @@ window.HanetteUI = (function () {
     });
     return b;
   }
-  // 탭 줄(화면 안에서 보기 바꾸기 · 주소 #화면/탭). list = [[탭 이름, 보이는 글자, id(선택)]] · 빈 칸(null)은 건너뛴다.
+  // 탭 줄(화면 안에서 보기 바꾸기 · 주소 #화면/탭). list = [[탭 이름, 보이는 글자, id(선택), 관리자만 보는 탭인가(선택)]] · 빈 칸(null)은 건너뛴다.
+  // 관리자만 보는 탭은 class own 으로 색이 다르다(docs/SHELL-DESIGN.md 19장).
   // 화면은 탭 줄을 손수 짓지 않고 이것만 쓴다(tools/check-ui.sh 가 본다).
   function tabs(page, label, list, cur) {
     return el("div", { class: "tabs", role: "navigation", "aria-label": label }, list.filter(Boolean).map(function (t) {
-      return el("a", { href: window.HanetteRoute.href(page, t[0]), id: t[2] || null, text: t[1], "aria-current": t[0] === cur ? "page" : null });
+      return el("a", { href: window.HanetteRoute.href(page, t[0]), id: t[2] || null, class: t[3] ? "own" : null, text: t[1], "aria-current": t[0] === cur ? "page" : null });
     }));
   }
   // 읽기 번호: 같은 자료를 다시 읽을 때 늦게 온 옛 답이 새 답을 덮지 않게 한다.
   // var fresh = UI.latest();  읽기 시작: var mine = fresh();  답이 오면: if (!mine()) return;
   function latest() { var n = 0; return function () { var my = ++n; return function () { return my === n; }; }; }
   // 화면 등록: 화면 js 는 모두 screen(이름, 담는 칸의 class, mount) 한 꼴로 자신을 알린다.
-  // 셸이 그 화면을 처음 열 때 mount(box, ctx) 를 한 번 부른다. ctx = { db, name, isOwner, userId, can(권한 이름) }
+  // 셸이 그 화면을 처음 열 때 mount(box, ctx) 를 한 번 부른다. ctx = { db, name, isOwner, userId, can(권한 이름), open(권한 이름) = 직원에게 열려 있나, ruleChanged(권한 이름, 열림) }
   // mount 는 { busy(), show() } 를 돌려준다. busy() = 적던 것이 있나(셸이 창을 닫을 때 묻고, 화면은 show 에서 다시 읽을지 정한다).
   // show() = 다른 화면에 다녀와 다시 붙을 때 셸이 부른다(처음 올릴 때는 부르지 않는다). 적던 것이 없으면 자료를 다시 읽는다.
   var screens = {};
