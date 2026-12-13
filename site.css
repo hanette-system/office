@@ -170,6 +170,9 @@ textarea { width: 100%; resize: vertical; }
 table { border-collapse: collapse; width: 100%; font-size: var(--fs-note); }
 th, td { border-top: 1px solid var(--line); padding: 6px var(--sp-2); text-align: left; vertical-align: top; white-space: nowrap; }
 td.wide { white-space: normal; min-width: 180px; }
+/* 목록 표 한 벌(설계 35장 · 10-마): 제품 목록 · 구매 목록 · 품목 정리 · 사용자 · 화면별 권한 · 인쇄 목록. 줄 높이 · 칸 여백 · 머리 줄 · 줄 금이 모두 같다 */
+table.list th, table.list td { padding: var(--sp-2) 10px; text-align: left; vertical-align: middle; border-top: 1px solid var(--line); border-bottom: 0; height: var(--tap); }
+table.list th { font-size: var(--fs-small); color: var(--muted); font-weight: var(--fw-bold); white-space: nowrap; border-top: 0; border-bottom: 1px solid var(--line); height: auto; }
 th { color: var(--muted); font-weight: var(--fw-bold); font-size: var(--fs-small); border-top: 0; }
 .bad { color: var(--danger); font-weight: var(--fw-bold); }
 .maprow { display: grid; grid-template-columns: 70px minmax(0, 1.6fr) minmax(0, 1fr); gap: var(--sp-2); align-items: center; padding: 6px 0; border-top: 1px solid var(--line); font-size: var(--fs-note); }
@@ -294,7 +297,6 @@ table.inv td.num input { width: 96px; font-weight: var(--fw-bold); }
 .products textarea { width: 100%; resize: vertical; }
 .products .between { justify-content: space-between; }
 .products .pform { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: var(--sp-3); }
-.products table.plist td, .products table.plist th { padding: 10px var(--sp-2); }
 .products table.plist td.num, .products table.plist th.num { text-align: right; font-size: inherit; font-weight: inherit; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .products table.plist td.pname { font-weight: var(--fw-bold); }
 .products table.plist td.sname { color: var(--muted); }
@@ -340,8 +342,6 @@ table.inv td.num input { width: 96px; font-weight: var(--fw-bold); }
 .buy .addrow button { min-height: var(--tap); white-space: nowrap; }
 .buy .scroll { overflow-x: auto; }
 .buy table.buylist { width: 100%; border-collapse: collapse; }
-.buy table.buylist th, .buy table.buylist td { padding: var(--sp-2) 10px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: middle; }
-.buy table.buylist th { font-size: var(--fs-note); color: var(--muted); font-weight: var(--fw-bold); white-space: nowrap; }
 .buy table.buylist td.date { white-space: nowrap; color: var(--muted); }
 .buy table.buylist td.item { font-weight: var(--fw-bold); font-size: var(--fs-strong); min-width: 160px; overflow-wrap: anywhere; }
 .buy table.buylist td.note { min-width: 140px; overflow-wrap: anywhere; }
@@ -504,8 +504,6 @@ nav { min-height: 48px; }
 .printlist, .printform { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; }
 .printedit { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--sp-4); align-items: start; }
 .printside { position: sticky; top: var(--sp-3); min-width: 0; }
-table.plain th, table.plain td { padding: var(--sp-2) 10px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: middle; }
-table.plain th { color: var(--muted); font-weight: var(--fw-bold); white-space: nowrap; }
 table.plain td.num { white-space: nowrap; }
 table.plain a.rowlink { display: block; min-height: var(--tap); line-height: var(--tap); font-weight: var(--fw-bold); font-size: var(--fs-strong); color: var(--ink); overflow-wrap: anywhere; }
 .cutrow { display: grid; grid-template-columns: 36px 150px minmax(0, 1fr); gap: var(--sp-2) var(--sp-3); align-items: start; padding: 10px 0; border-top: 1px solid var(--line); }

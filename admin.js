@@ -52,7 +52,7 @@ window.HanetteUI.screen("admin", "admin", function (box, ctx) {
     });
     return el("div", { class: "inner" }, [el("h2", { text: "사용자" }),
       el("p", { class: "hint", text: "관리자는 모든 화면을 씁니다. 직원은 아래에서 켜 둔 화면만 씁니다. 「등록 안 됨」으로 바꾸면 로그인은 되어도 아무 화면도 열리지 않습니다. 내 역할은 여기서 바꿀 수 없습니다(잠기는 일을 막으려고)." }),
-      el("div", { class: "tablewrap" }, [el("table", { class: "holds admin", id: "acc-table" }, [el("thead", {}, [el("tr", {}, ["로그인 이메일", "이름", "역할", "마지막 비밀번호 로그인", ""].map(function (h) { return el("th", { text: h }); }))]), tb])]),
+      el("div", { class: "tablewrap" }, [el("table", { class: "holds admin list", id: "acc-table" }, [el("thead", {}, [el("tr", {}, ["로그인 이메일", "이름", "역할", "마지막 비밀번호 로그인", ""].map(function (h) { return el("th", { text: h }); }))]), tb])]),
       el("p", { class: "hint", text: "새 로그인 계정은 Supabase 화면(Authentication → Users → Add user)에서 만듭니다. 만든 뒤 여기를 새로 고치면 「등록 안 됨」으로 나타나니, 이름과 역할을 정해 저장합니다." })]);
   }
   function rulesView() {
@@ -72,7 +72,7 @@ window.HanetteUI.screen("admin", "admin", function (box, ctx) {
     });
     return el("div", { class: "inner" }, [el("h2", { text: "화면별 권한" }),
       el("p", { class: "hint", text: "켜면 직원 계정에도 그 화면이 보입니다. 바꾼 것은 직원 쪽에서 새로 고친 뒤부터 적용됩니다." }),
-      el("div", { class: "tablewrap" }, [el("table", { class: "holds admin", id: "rule-table" }, [el("thead", {}, [el("tr", {}, ["화면", "관리자", "직원"].map(function (h) { return el("th", { text: h }); }))]), tb])]),
+      el("div", { class: "tablewrap" }, [el("table", { class: "holds admin list", id: "rule-table" }, [el("thead", {}, [el("tr", {}, ["화면", "관리자", "직원"].map(function (h) { return el("th", { text: h }); }))]), tb])]),
       el("p", { class: "hint", text: "「주문 취합」과 재고 관리 전체는 서버에서도 막습니다(꺼져 있으면 직원 계정으로는 자료 자체를 읽지 못합니다). 업무 매뉴얼, 그리고 재고 관리 안의 화면 나눔(날짜별 · 임박 · 추이)은 화면에서 가리는 것입니다." })]);
   }
   function render() {

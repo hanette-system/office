@@ -113,7 +113,7 @@ window.HanetteUI.screen("buy", "board buy", function (box, ctx) {
       el("h2", { text: "품목 정리" }),
       el("p", { class: "hint", text: "요청을 올릴 때 새 이름을 치면 여기에 품목이 생깁니다. 이름을 바로잡고 분류와 단위를 정해 두면, 뒤에 재고와 회계가 같은 품목으로 이어집니다. 안 쓰는 품목은 「쓰는 중」을 끄면 고르는 목록에서 빠집니다." }),
       UI.note("buy-note", note, bad),
-      sups.length ? el("div", { class: "scroll" }, [el("table", { class: "buylist", id: "sup-table" }, [
+      sups.length ? el("div", { class: "scroll" }, [el("table", { class: "buylist list", id: "sup-table" }, [
         el("thead", null, [el("tr", null, ["품목 이름", "분류", "단위", "쓰는 중", "요청", ""].map(function (h) { return el("th", { scope: "col", text: h }); }))]),
         el("tbody", null, sups.map(function (x) {
           var d = sdraft[x.id] = sdraft[x.id] || { name: x.name, kind: x.kind || "", unit: x.unit || "", active: x.active };
@@ -166,7 +166,7 @@ window.HanetteUI.screen("buy", "board buy", function (box, ctx) {
     into.appendChild(el("div", { class: "inner" }, [
       el("div", { class: "row between" }, [el("h2", { text: "구매 목록" }), seg]),
       UI.note("buy-note", note, bad),
-      shown.length ? el("div", { class: "scroll" }, [el("table", { class: "buylist", id: "buy-table" }, [
+      shown.length ? el("div", { class: "scroll" }, [el("table", { class: "buylist list", id: "buy-table" }, [
         el("thead", null, [el("tr", null, ["입력일", "품목", "수량", "작성자", "컨펌", "구매", "수령", "금액", hasLink ? "링크" : null, "비고", ""].filter(function (h) { return h !== null; }).map(function (h) { return el("th", { scope: "col", class: { "입력일": "date", "작성자": "who", "링크": "link", "비고": "note" }[h] || null, text: h }); }))]),
         el("tbody", null, shown.map(rowView))])])
         : el("p", { class: "hint", id: "buy-empty", text: items.length ? "진행 중인 요청이 없습니다. 수령한 것은 숨겨 두었습니다." : "아직 요청이 없습니다." })]));

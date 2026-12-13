@@ -237,7 +237,7 @@ window.HanetteUI.screen("print", "print", function (box, ctx) {
       el("span", { class: "row" }, [
         el("a", { class: "button primary", id: "print-resume", href: window.HanetteRoute.href("print", cur.key), text: "이어서 쓰기" }),
         UI.confirmButton("버리기", "정말 버리기", function () { cur = null; say(""); render(); }, { id: "print-drop" })])]) : null;
-    var table = list.length ? el("div", { class: "scroll" }, [el("table", { class: "plain", id: "print-table" }, [
+    var table = list.length ? el("div", { class: "scroll" }, [el("table", { class: "plain list", id: "print-table" }, [
       el("thead", null, [el("tr", null, ["제목", "이은 제품", "컷", "고친 날", "고친 사람"].map(function (h) { return el("th", { text: h }); }))]),
       el("tbody", null, list.map(function (s) {
         var n = Array.isArray(s.cuts) ? s.cuts.length : 0;
