@@ -393,8 +393,6 @@ table.inv td.num input { width: 96px; font-weight: var(--fw-bold); }
 /* 재고 세기: 공간(완제품실 · 건조실 …)마다 회색 머리띠와 회색 바탕 여백으로 덩어리를 가른다 */
 .stock .panel.tabbody { gap: 18px; }
 .stock .inner.place { padding: 0; gap: 0; overflow: hidden; }
-.stock .inner.place > .row:first-child { background: var(--band); color: var(--band-ink); padding: 10px 14px; border-bottom: 1px solid var(--line); }
-.stock .inner.place > .row:first-child h2 { margin: 0; }
 .stock .inner.place > .tablewrap { padding: 6px 10px 12px; }
 .stock .inner.place > p { padding: 12px 14px; }
 /* 재고 세기: 아직 넣지 않은 날짜 칸은 회색 */
@@ -448,7 +446,7 @@ header > .row { min-height: 70px; }
 nav { min-height: 48px; }
 /* ── 섹션: 판 안의 한 덩어리. 머리띠(이름)와 몸으로 되어 있다. 모든 화면이 같은 띠를 쓴다(docs/SHELL-DESIGN.md 3장). ── */
 .inner { overflow: hidden; }
-.inner > h2:first-child, .section-head { margin: -10px -10px 2px; padding: 8px 14px; background: var(--band); color: var(--band-ink); border-bottom: 1px solid var(--line); font-size: var(--fs-body); font-weight: var(--fw-bold); }
+.section-head { padding: 8px 14px; background: var(--band); color: var(--band-ink); border-bottom: 1px solid var(--line); font-size: var(--fs-body); font-weight: var(--fw-bold); }
 .section { border: 1px solid var(--line); border-radius: var(--r-2); overflow: hidden; background: var(--panel); min-width: 0; }
 .section-head { margin: 0; display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); }
 .section-head h2 { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-bold); }
@@ -478,9 +476,20 @@ nav { min-height: 48px; }
 }
 /* 판을 쓰지 않고 섹션만 세로로 쌓는 자리(판 안에 판을 두지 않는다) */
 .stack { display: flex; flex-direction: column; gap: var(--sp-4); min-width: 0; }
-/* 판이 이름으로 시작하면 그 이름이 머리띠가 된다(모든 화면 공통). 로그인처럼 가운데 놓인 판은 빼 둔다. */
-.panel:not(.center):not(.tabbody) > h2:first-child, .panel:not(.center):not(.tabbody) > .row:first-child:has(> h2) { margin: -14px -14px 4px; padding: 10px 14px; background: var(--band); color: var(--band-ink); border-bottom: 1px solid var(--line); border-radius: 9px 9px 0 0; }
-.panel > .row:first-child:has(> h2) h2 { margin: 0; }
+/* ── 머리띠 한 벌 ── 판(.panel) · 구역(.inner)이 이름(h2)이나 「이름 + 오른쪽 조각」 줄(.row)로 시작하면 그것이 머리띠가 된다(모든 화면 공통).
+   판마다 안쪽 여백이 달라, 판이 --pad-box(안쪽 여백) · --band-pad(띠 안 여백) · --band-gap(띠 아래 틈)을 정하고 띠는 그 값을 받는다.
+   로그인처럼 가운데 놓인 작은 판(.center)과 탭 몸통(.tabbody)은 띠를 쓰지 않는다(탭 몸통은 안의 구역이 띠를 가진다). */
+.panel { --pad-box: 14px; --band-pad: 10px 14px; --band-gap: 4px; --band-r: 9px 9px 0 0; }
+.inner { --pad-box: 10px; --band-pad: 8px 14px; --band-gap: 2px; --band-r: 0; }
+.stock .inner.place { --pad-box: 0px; --band-pad: 10px 14px; --band-gap: 0px; }
+:is(.panel:not(.center):not(.tabbody), .inner) > :is(h2:first-child, .row:first-child:has(> h2)) {
+  margin: calc(-1 * var(--pad-box)) calc(-1 * var(--pad-box)) var(--band-gap); padding: var(--band-pad); border-radius: var(--band-r);
+  background: var(--band); color: var(--band-ink); border-bottom: 1px solid var(--line);
+}
+.inner > h2:first-child { font-size: var(--fs-body); font-weight: var(--fw-bold); }
+:is(.panel, .inner) > .row:first-child > h2 { margin: 0; }
+.inner > .row:first-child > h2 { font-size: var(--fs-body); }
+/* :has( 는 위 머리띠 규칙 한 곳에서만 쓴다(tools/check-ui.sh 가 센다). 새 화면 · 새 판은 UI.section 으로 짓는다(.section > .section-head + .section-body · :has 없이 class 로 띠가 된다). */
 /* 좁은 화면(태블릿 세로): 맨 위 줄이 한 줄에 들어가게 메뉴를 조금 촘촘히 한다 */
 @media (max-width: 900px) {
   header > .row { gap: 8px; padding-left: 14px; padding-right: 14px; margin-left: -14px; margin-right: -14px; }
@@ -503,6 +512,3 @@ nav { min-height: 48px; }
   .buy table.buylist td.acts button { padding: 6px 8px; font-size: var(--fs-note); min-width: 0; }
   .buy table.buylist td.flag { padding-left: 2px; padding-right: 2px; }
 }
-/* 탭 몸통 안 구역의 머리띠가 「제목 + 오른쪽 조각」 한 줄일 때(구매 목록) */
-.inner:not(.place) > .row:first-child:has(> h2) { margin: -10px -10px 2px; padding: 8px 14px; background: var(--band); color: var(--band-ink); border-bottom: 1px solid var(--line); }
-.inner:not(.place) > .row:first-child:has(> h2) h2 { margin: 0; font-size: var(--fs-body); }

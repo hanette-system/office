@@ -40,6 +40,13 @@ window.HanetteUI = (function () {
   }
   // 화면 안 알림 한 줄(저장했습니다 · 하지 못했습니다). 글이 없으면 아무것도 두지 않는다.
   function note(id, text, isBad) { return text ? el("p", { class: isBad ? "warn" : "notice", role: "status", id: id, text: text }) : null; }
+  // 구역 한 벌(새 화면 · 새 판은 이것으로만 짓는다): 머리띠(이름 + 오른쪽 조각) + 몸. 띠는 class 로 정해진다(css 의 .section-head).
+  // 옛 화면의 판(.panel · .inner)은 이름으로 시작하면 css 가 띠로 만들어 준다 — 그 꼴은 새로 늘리지 않는다.
+  function section(title, side, kids, id) {
+    return el("div", { class: "section", id: id || null }, [
+      el("div", { class: "section-head" }, [el("h2", { text: title })].concat(side ? (Array.isArray(side) ? side : [side]) : [])),
+      el("div", { class: "section-body" }, kids || [])]);
+  }
   // 입력 칸 한 벌: 라벨 + 칸. more = 더할 class("grow" · "wide" · "miss"). 칸이 여럿이면 배열로 준다.
   // 라벨의 for 는 칸의 id 에서 가져온다. link 로 id 를 따로 주거나(칸이 다른 것에 싸여 있을 때) false 로 잇지 않을 수 있다.
   // 값 읽고 쓰기 · 경고 판정은 화면이 한다. 여기는 겉(라벨 + 칸 + class)만 맡는다.
@@ -79,5 +86,5 @@ window.HanetteUI = (function () {
   // show() = 다른 화면에 다녀와 다시 붙을 때 셸이 부른다(처음 올릴 때는 부르지 않는다). 적던 것이 없으면 자료를 다시 읽는다.
   var screens = {};
   function screen(key, cls, mount) { screens[key] = { cls: cls, mount: mount }; }
-  return { screen: screen, screens: screens, field: field, tabs: tabs, confirmButton: confirmButton, latest: latest, note: note, el: el, ok: ok, okAll: okAll, why: why, notReadyPanel: notReadyPanel, fail: fail, notReady: notReady, rls: rls, won: won, token: token, toast: toast };
+  return { screen: screen, screens: screens, section: section, field: field, tabs: tabs, confirmButton: confirmButton, latest: latest, note: note, el: el, ok: ok, okAll: okAll, why: why, notReadyPanel: notReadyPanel, fail: fail, notReady: notReady, rls: rls, won: won, token: token, toast: toast };
 })();
