@@ -11,7 +11,6 @@
   --band: #dcebe6;          /* 2 섹션 머리띠(B안 연한 초록) */
   --band-ink: #174f44;
   --field: #ffffff;         /* 3 입력 칸 */
-  --field-empty: #f3f5f4;   /*   아직 넣지 않은 칸 */
   --line: #d5dcd9; --line-strong: #a3aeaa; --print-line: #b9c4c0;
   --ink: #1b2926; --muted: #5d6b67;
   --accent: #1f6b5c; --accent-soft: #dcebe6; --accent-strong: #1f4d43; --on-accent: #ffffff;
@@ -36,14 +35,7 @@
   --r-1: 6px; --r-2: 10px; --r-pill: 999px;
   --tap: 44px;
 }
-/* 기기가 어두운 모드여도 이 사이트는 밝은 모드로 보인다(12-07 회원님 결정). */
-:root[data-theme="dark"] {
-  color-scheme: dark;
-  --bg: #131a18; --panel: #1c2523; --field: #1c2523; --field-empty: #131a18; --band: #1f3a34; --band-ink: #e6ecea;
-  --ink: #e6ecea; --muted: #9aa8a4; --line: #33403d; --line-strong: #5d6b67;
-  --accent: #6fc3b0; --accent-soft: #1f3a34; --accent-strong: #1f4d43; --on-accent: #131a18;
-  --warn: #e0b56a; --warn-soft: #3a2f18; --warn-soft-2: #3a2f18; --mark: #3a2f18; --danger: #f08a7e;
-}
+/* 기기가 어두운 모드여도 이 사이트는 밝은 모드로 보인다(12-07 회원님 결정). 어두운 모드 값은 두지 않는다(켜는 곳이 없어 12-13 에 걷었다). */
 * { box-sizing: border-box; }
 html, body { margin: 0; }
 a { color: var(--accent); }
@@ -90,8 +82,9 @@ textarea { width: 100%; resize: vertical; }
 .step input[type="text"] { width: 100%; }
 .step input[type="number"] { width: 100%; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 6px 9px; }
 .step label { display: flex; gap: 5px; align-items: center; font-size: var(--fs-note); white-space: nowrap; }
-.tabs { display: flex; flex-wrap: wrap; gap: 6px; }
-.tabs button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--panel); }
+/* 여럿 가운데 하나 고르기(.picks): 줄바꿈 되는 단추 줄(매뉴얼의 제품 고르기). 탭 줄(.tabs)은 화면 안 보기 이동에만 쓴다. */
+.picks { display: flex; flex-wrap: wrap; gap: 4px; align-items: flex-end; padding: 0 8px; border-bottom: 2px solid var(--accent); }
+.picks button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--panel); }
 .chip.dim { opacity: .38; }
 @media (max-width: 760px) {
   .task { grid-template-columns: 1fr; gap: 6px; }
@@ -237,9 +230,6 @@ table.cmp td { vertical-align: top; }
 .home-admin { max-width: 760px; margin: 0 auto; width: 100%; display: flex; justify-content: flex-end; }
 .stock input, .stock select, .stock textarea, .admin input[type="text"], .admin select { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; min-height: 40px; }
 .stock textarea { width: 100%; resize: vertical; }
-.stock .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
-.stock .seg button { border: 0; border-radius: 0; padding: 8px 16px; min-height: 40px; background: var(--panel); }
-.stock .seg button.on { background: var(--accent); color: var(--panel); font-weight: var(--fw-bold); }
 .stock .whos .label { color: var(--muted); font-size: var(--fs-note); }
 .stock button.who { padding: 8px 16px; min-height: 40px; border-radius: 999px; }
 .stock button.who.on { background: var(--accent); border-color: var(--accent); color: var(--panel); font-weight: var(--fw-bold); }
@@ -297,9 +287,10 @@ table.inv td.num input { width: 96px; font-weight: var(--fw-bold); }
 .board input[type="text"], .board textarea { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; min-height: 44px; width: 100%; }
 .board textarea { resize: vertical; }
 .board .between { justify-content: space-between; }
-.board .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
-.board .seg button { border: 0; border-radius: 0; padding: 8px 16px; min-height: 44px; background: var(--panel); }
-.board .seg button.on { background: var(--accent); color: var(--panel); font-weight: var(--fw-bold); }
+/* 보기 고르기(.seg): 한 화면 안에서 보기 방식을 고르는 붙은 단추 줄. 모든 화면이 이 한 벌을 쓴다. 높이는 누르는 곳 최소(44px). */
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.seg button { border: 0; border-radius: 0; padding: 8px 16px; min-height: 44px; background: var(--panel); }
+.seg button.on { background: var(--accent); color: var(--panel); font-weight: var(--fw-bold); }
 .board .posts { display: flex; flex-direction: column; gap: 8px; }
 .board .post { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; display: flex; flex-direction: column; gap: 10px; }
 .board .post.open { border-color: var(--accent); }

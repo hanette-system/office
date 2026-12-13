@@ -290,7 +290,7 @@ window.HanetteUI.screen("manual", "tabwrap manualwrap", function (box, ctx) {
   /* ---------- 제품별 순서 ---------- */
   function viewProducts() {
     if (!byId(state.products, currentProduct)) currentProduct = state.products.length ? state.products[0].id : "";
-    var tabs = el("div", { class: "tabs" });
+    var tabs = el("div", { class: "picks" });
     state.products.forEach(function (g) {
       tabs.appendChild(el("button", { type: "button", "aria-pressed": g.id === currentProduct ? "true" : "false", text: g.name + " " + stepsOf(g.id).length,
         onclick: function () { currentProduct = g.id; render(); } }));
