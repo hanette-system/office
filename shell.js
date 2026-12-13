@@ -6,7 +6,17 @@
   var cfg = window.HANETTE_CONFIG || {};
   // 휴대폰 카드 꼴(docs/SHELL-DESIGN.md 29장): 「적는 표」(줄에 글 칸 · 고르개 · 단추 · 체크가 든 표)는 휴대폰에서 줄마다 카드가 된다(css 의 table.cardtable).
   // 어느 표가 적는 표인지와 칸 이름(머리글)을 여기 한 곳에서 붙인다 — 화면 js 는 모른다. class nocard 를 준 표는 건드리지 않는다.
+  // 휴대폰: 긴 설명 글(p.hint · id 없는 것 · 80자 넘는 것)은 두 줄로 접고, 누르면 펴진다(설계 37장). 알림 글(id 있는 것)은 안 접는다.
+  function hints() {
+    app.querySelectorAll("p.hint").forEach(function (p) {
+      var on = phone.matches && !p.id && p.textContent.length > 80;
+      if (p.classList.contains("fold") !== on) p.classList.toggle("fold", on);
+      if (!on && p.classList.contains("open")) p.classList.remove("open");
+    });
+  }
+  app.addEventListener("click", function (e) { var p = e.target.closest && e.target.closest("p.hint.fold"); if (p && !e.target.closest("a, button")) p.classList.toggle("open"); });
   function cards() {
+    hints();
     app.querySelectorAll("table").forEach(function (t) {
       if (t.classList.contains("nocard")) return;
       // 큰 화면에서는 아무것도 안 붙인다(붙어 있으면 뗀다) — 이름은 cardtable: 옛 배치 도구 .stack 과 겹쳐 29장에서 PC 표가 깨졌다

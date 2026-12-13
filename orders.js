@@ -614,7 +614,7 @@ window.HanetteOrders = function (app, DATA, API) {
   }
   function sheet(rows, max, onrow, isEdited) {
     max = max || 300;
-    var t = el("table", { class: "sheet" }, [el("thead", {}, [el("tr", {}, [el("th", { text: "" })].concat(rows[0].map(function (h) { return el("th", { text: h }); })))])]), tb = el("tbody");
+    var t = el("table", { class: "sheet nocard" }, [el("thead", {}, [el("tr", {}, [el("th", { text: "" })].concat(rows[0].map(function (h) { return el("th", { text: h }); })))])]), tb = el("tbody");
     rows.slice(1, 1 + max).forEach(function (r, i) {
       var first = onrow ? el("td", { class: "rn" }, [el("button", { type: "button", class: "quiet rowedit", text: String(i + 1), title: "이 줄 고치기", "aria-label": (i + 1) + "번째 줄 고치기", onclick: function (e) { e.stopPropagation(); onrow(i); } })]) : el("td", { class: "rn", text: String(i + 1) });
       tb.appendChild(el("tr", { class: (onrow ? "pick" : "") + (isEdited && isEdited(i) ? " edited" : ""), onclick: onrow ? function () { onrow(i); } : null }, [first].concat(r.map(function (v) { return el("td", { text: v }); }))));
