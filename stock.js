@@ -601,7 +601,7 @@ window.HanetteUI.screen("stock", "stock", function (box, ctx) {
       var avg = use.length ? use.reduce(function (a, b) { return a + b; }, 0) / use.length : null;
       var tr = el("tr", {}, [el("td", { text: pname[id] }), el("td", {}, [spark(vals)]), qcell(id, last),
         el("td", { class: "num", text: avg == null ? "-" : fmt(avg) }), el("td", { class: "num", text: avg > 0 && last != null ? fmt(last / avg) + "일" : "-" })]);
-      shown.forEach(function (dt) { var v = stockAt(dt, id); tr.appendChild(el("td", { class: "num cell", text: v == null ? "" : fmt(v) })); });
+      shown.forEach(function (dt) { var v = stockAt(dt, id); tr.appendChild(el("td", { class: "num scell", text: v == null ? "" : fmt(v) })); });
       tb.appendChild(tr);
     });
     kids.push(el("p", { class: "hint", text: "그날의 재고는 「하루 끝」 기록으로 봅니다(끝이 없는 날은 시작 기록). 하루 평균 줄어듦 = 시작과 끝을 둘 다 센 날의 (시작 − 끝) 평균. 남은 일수 = 마지막 재고 ÷ 하루 평균 줄어듦." }));
