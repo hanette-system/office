@@ -220,7 +220,14 @@ window.HanetteUI.screen("manual", "tabwrap manualwrap", function (box, ctx) {
 
   /* ---------- 테스크 정의 ---------- */
   function viewTasks() {
-    var DAYS = ["매일", "월", "화", "수", "목", "금", "토", "일", "평일", "주말"];
+    var WEEK = ["월", "화", "수", "목", "금", "토", "일"];
+    function dayNames(on) {
+      var key = WEEK.filter(function (x) { return on.indexOf(x) >= 0; }).join("");
+      if (!key || key === "월화수목금토일") return ["매일"];
+      if (key === "월화수목금") return ["평일"];
+      if (key === "토일") return ["주말"];
+      return WEEK.filter(function (x) { return on.indexOf(x) >= 0; });
+    }
     var nameIn = el("input", { type: "text", id: "new-name", placeholder: "테스크 이름", class: "grow", "aria-label": "테스크 이름" });
     var descIn = el("input", { type: "text", id: "new-desc", placeholder: "설명: 무엇을 어떻게 한다", class: "grow", style: "flex-basis:320px", "aria-label": "설명" });
     // 목록 맨 아래의 한 줄로 더한다(목록과 같은 칸)
@@ -272,7 +279,10 @@ window.HanetteUI.screen("manual", "tabwrap manualwrap", function (box, ctx) {
       var kindSel = el("select", { id: "kind-" + t.id, "aria-label": t.name + " 언제 종류" }, [
         el("option", { value: "time", text: "요일 · 시간" }), el("option", { value: "condition", text: "조건" }),
         state.slots.length ? el("option", { value: "have", text: "있는 줄에서" }) : null]);
-      var daySel = el("select", { id: "day-" + t.id, "aria-label": t.name + " 요일" }, DAYS.map(function (x) { return el("option", { value: x, text: x }); }));
+      // 요일: 체크 칸 일곱. 여러 요일을 한 번에 놓는다(43장). 하나도 안 고르면 「매일」.
+      var dayBoxes = WEEK.map(function (x) { return el("input", { type: "checkbox", id: "day-" + t.id + "-" + x, value: x, "aria-label": t.name + " " + x + "요일" }); });
+      var daySel = el("div", { class: "days", id: "days-" + t.id, role: "group", "aria-label": t.name + " 요일 (안 고르면 매일)", title: "여러 요일을 함께 고를 수 있습니다. 안 고르면 매일." },
+        WEEK.map(function (x, i) { return el("label", { class: "dayck" }, [el("span", { text: x }), dayBoxes[i]]); }));
       var timeIn = el("input", { type: "text", id: "time-" + t.id, maxlength: "20", placeholder: "시간대 (예: 오전)", "aria-label": t.name + " 시간대" });
       var condIn = el("input", { type: "text", id: "cond-" + t.id, list: "cond-list", maxlength: "40", placeholder: "조건 (예: 카이막을 넣으면)", "aria-label": t.name + " 조건", hidden: "" });
       var haveSel = el("select", { id: "have-" + t.id, "aria-label": t.name + " 있는 줄", hidden: "" }, state.slots.map(function (s) { return el("option", { value: s.id, text: s.name + (s.kind === "condition" ? " (조건)" : "") }); }));
@@ -282,17 +292,22 @@ window.HanetteUI.screen("manual", "tabwrap manualwrap", function (box, ctx) {
       var assignBtn = el("button", { type: "button", id: "assign-" + t.id, text: "할당", onclick: function () {
         var wn = whoIn.value.trim(); if (!wn) { whoIn.focus(); return; }
         var k = kindSel.value, slot = null;
+        var slots = [];
+        function slotOf(sn) { var z = state.slots.filter(function (s) { return s.name === sn; })[0]; if (!z) { z = { id: uid("s"), name: sn, kind: k }; state.slots.push(z); } return z; }
         if (k === "have") slot = byId(state.slots, haveSel.value);
-        else {
-          var sn = k === "time" ? (daySel.value + " " + timeIn.value.trim()).trim() : condIn.value.trim();
-          if (!sn) { (k === "time" ? timeIn : condIn).focus(); return; }
-          slot = state.slots.filter(function (s) { return s.name === sn; })[0];
-          if (!slot) { slot = { id: uid("s"), name: sn, kind: k }; state.slots.push(slot); }
+        else if (k === "time") {
+          // 고른 요일마다 줄 하나. 일곱 다 = 매일 · 월~금만 = 평일 · 토일만 = 주말(있던 줄 이름과 같게)
+          slots = dayNames(dayBoxes.filter(function (b) { return b.checked; }).map(function (b) { return b.value; })).map(function (dn) { return slotOf((dn + " " + timeIn.value.trim()).trim()); });
+        } else {
+          var sn = condIn.value.trim();
+          if (!sn) { condIn.focus(); return; }
+          slot = slotOf(sn);
         }
-        if (!slot) return;
+        if (slot) slots = [slot];
+        if (!slots.length) return;
         var person = state.people.filter(function (p) { return p.name === wn; })[0];
         if (!person) { person = { id: uid("p"), name: wn, person: "" }; state.people.push(person); }
-        place(t.id, person.id, slot.id, null); save(); render();
+        slots.forEach(function (z) { place(t.id, person.id, z.id, null); }); save(); render();
       } });
       var whoCol = el("div", { class: "whocol" }, [whoIn]);
       var whenCol = el("div", { class: "whencol" }, [kindSel, daySel, timeIn, condIn, haveSel, assignBtn]);
@@ -320,7 +335,7 @@ window.HanetteUI.screen("manual", "tabwrap manualwrap", function (box, ctx) {
       ]),
       el("section", { class: "panel" }, [
         el("h2", { text: "테스크 " + state.tasks.length + "개" }),
-        el("p", { class: "hint", text: "이름과 설명을 고친 뒤 「저장」을 누릅니다. 「누가」에 담당 이름, 「언제」에 요일 · 시간대나 조건을 적고 「할당」을 누르면 배치판에도 놓입니다(없는 담당 · 줄은 새로 생깁니다). 새 테스크는 맨 아래 줄에서 더합니다." }),
+        el("p", { class: "hint", text: "이름과 설명을 고친 뒤 「저장」을 누릅니다. 「누가」에 담당 이름, 「언제」에 요일을 체크하고(여러 요일을 함께 · 안 고르면 매일) 시간대를 적거나 조건을 적고 「할당」을 누르면 배치판에도 놓입니다(없는 담당 · 줄은 새로 생깁니다). 새 테스크는 맨 아래 줄에서 더합니다." }),
         list, lists
       ])
     ]);

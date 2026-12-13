@@ -85,8 +85,13 @@ textarea { width: 100%; resize: vertical; }
 .whocol input { width: 100%; }
 .whencol { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; min-width: 0; }
 .whencol > * { min-width: 0; width: 100%; min-height: var(--tap); }
-.whencol > select:first-child, .whencol > input[id^="cond-"], .whencol > select[id^="have-"] { grid-column: 1 / -1; }
+.whencol > select:first-child, .whencol > input[id^="cond-"], .whencol > input[id^="time-"], .whencol > select[id^="have-"] { grid-column: 1 / -1; }
 .whencol > button { grid-column: 1 / -1; }
+/* 요일 체크 칸 일곱(43장): 칸 너비는 늘 1/7 — 고른 것과 무관하게 자리가 같다 */
+.whencol > .days { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 2px; }
+.whencol > .days[hidden] { display: none; }
+.dayck { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: var(--tap); border: 1px solid var(--line); border-radius: var(--r-1); background: var(--field); font-size: var(--fs-small); color: var(--muted); cursor: pointer; }
+.dayck > input { width: 18px; height: 18px; margin: 0; }
 .task.add .addhint { grid-column: 3 / 6; }
 .taskact { flex-wrap: nowrap; justify-content: flex-end; }
 .task.add { align-items: center; }
@@ -699,7 +704,7 @@ label.check.own { background: var(--own-soft); border-radius: var(--r-1); paddin
   .tasklist .task > * { grid-column: 1 / -1 !important; }
   .tasklist .task > input:first-child { font-weight: var(--fw-bold); }
   .tasklist .task > .whocol, .tasklist .task > .whencol { display: contents; }
-  .tasklist .task > .whocol > input, .tasklist .task > .whencol > select:first-child, .tasklist .task > .whencol > select[id^="day-"], .tasklist .task > .whencol > input[id^="time-"] { grid-column: auto; }
+  .tasklist .task > .whocol > input, .tasklist .task > .whencol > select:first-child { grid-column: auto; }
   .tasklist .task > .whencol > * { min-height: var(--tap); min-width: 0; width: 100%; }
   .tasklist .task:not(.add) > :nth-last-child(2), .tasklist .task:not(.add) > .taskact { grid-column: auto !important; align-self: center; }
   .tasklist .task > .taskact { justify-content: flex-end; }
