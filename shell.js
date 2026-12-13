@@ -167,6 +167,7 @@
   function drawNav() {
     if (member) keepBar();
     drawMemo();
+    if (window.HanetteNotes) window.HanetteNotes.mount(db, !!(member || bar), userId || (bar && bar.email) || "");   // 내 메모(memo.js): 「개선메모」 왼쪽 · 구성원 누구나
     var keys = member ? LINKS.map(function (l) { return l[0]; }).filter(canPage) : bar ? bar.pages : null;
     var own = !keys ? [] : member ? ownPages(keys) : Array.isArray(bar.own) ? bar.own : [];
     nav.textContent = ""; nav.hidden = !keys; navOwn.textContent = ""; navOwn.hidden = !own.length; nav.classList.toggle("joined", own.length > 0);
