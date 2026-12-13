@@ -253,20 +253,28 @@ window.HanetteUI.screen("manual", "tabwrap manualwrap", function (box, ctx) {
   var linkOpen = null;                       // 목록이 열려 있는 고르개의 key
   var pendingLinks = { "new": [], snew: [] };   // 새 테스크 줄에서 미리 고른 제품(더하면 비운다)
   function initial(name) { return Array.from(String(name || "").trim())[0] || "?"; }
-  function productPicker(key, label, ids, toggle) {
-    var box = el("div", { class: "linkrow", id: "linkrow-" + key });
+  //   confirmOff(49장) = 참이면 떼기만 두 번 눌러야 한다(첫 누름 = 「한 번 더 눌러 떼기」로 바뀜 · 목록을 닫거나 다른 칸을 누르면 풀린다).
+  //   떼면 그 제품 순서의 그 줄(자리 · 메모 · 병행 · 시간)이 지워지고 되이어도 안 돌아오기 때문이다. 아직 저장 안 된 새 줄은 잃을 것이 없어 한 번에 뗀다.
+  function productPicker(key, label, ids, toggle, confirmOff) {
+    var box = el("div", { class: "linkrow", id: "linkrow-" + key }), armed = null;
     function draw() {
       var cur = ids(), linked = state.products.filter(function (g) { return cur.indexOf(g.id) >= 0; });
       var names = linked.map(function (g) { return g.name; }).join(", "), open = linkOpen === key;
       var btn = el("button", { type: "button", class: "prodbtn" + (linked.length ? " on" : ""), id: "link-" + key, "aria-haspopup": "true", "aria-expanded": open ? "true" : "false",
         "aria-label": label + " 제품 연결" + (linked.length ? ": " + names : ""), title: linked.length ? "연결된 제품: " + names : "제품 연결",
-        onclick: function () { linkOpen = linkOpen === key ? null : key; closeOtherLinks(key); draw(); } },
+        onclick: function () { linkOpen = linkOpen === key ? null : key; armed = null; closeOtherLinks(key); draw(); } },
         linked.length ? linked.map(function (g) { return el("span", { class: "pini", text: initial(g.name) }); }) : [el("span", { class: "pini none", text: "＋" })]);
       var menu = el("div", { class: "prodmenu", id: "linkmenu-" + key, role: "group", "aria-label": label + " 제품 고르기", hidden: open ? null : "" },
         state.products.length ? state.products.map(function (g) {
           var on = cur.indexOf(g.id) >= 0;
-          return el("button", { type: "button", class: "prodopt" + (on ? " on" : ""), id: "linkopt-" + key + "-" + g.id, "aria-pressed": on ? "true" : "false", onclick: function () { toggle(g.id); draw(); } },
-            [el("span", { class: "pini", text: initial(g.name) }), el("span", { class: "pname", text: g.name })]);
+          var arm = on && armed === g.id;
+          return el("button", { type: "button", class: "prodopt" + (on ? " on" : "") + (arm ? " arm" : ""), id: "linkopt-" + key + "-" + g.id, "aria-pressed": on ? "true" : "false",
+            "aria-label": arm ? g.name + " 연결 떼기 — 한 번 더 누르면 뗍니다(이 제품 순서에서 빠집니다)" : null,
+            onclick: function () {
+              if (confirmOff && on && !arm) { armed = g.id; draw(); var again = document.getElementById("linkopt-" + key + "-" + g.id); if (again) again.focus(); return; }
+              armed = null; toggle(g.id); draw();
+            } },
+            [el("span", { class: "pini", text: initial(g.name) }), el("span", { class: "pname", text: arm ? "한 번 더 눌러 떼기" : g.name })]);
         }) : [el("p", { class: "hint", text: "「제품별 순서」에서 제품을 먼저 만듭니다." })]);
       box.className = "linkrow" + (open ? " open" : "");
       box.replaceChildren(btn, menu);
@@ -346,7 +354,7 @@ window.HanetteUI.screen("manual", "tabwrap manualwrap", function (box, ctx) {
     var link = productPicker(t.id, t.name, function () { return productsOfTask(t.id).map(function (g) { return g.id; }); }, function (pid) {
       if (!linkProduct(t.id, pid)) unlinkProduct(t.id, pid);
       keepName(); t.desc = d.value.trim(); save(); render();
-    });
+    }, true);
     var descCol = el("div", { class: "desccol" }, [link, d]);
 
     var ps = placementsOf(t.id), tags = placeTags(t, true);

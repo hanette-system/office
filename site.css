@@ -918,6 +918,8 @@ textarea.autogrow { display: block; width: 100%; min-height: var(--tap); resize:
 .prodopt.on { background: var(--accent-soft); }
 .prodopt.on .pini { border-color: var(--accent); background: var(--accent); color: var(--panel); }
 .prodopt .pname { overflow-wrap: anywhere; }
+.prodopt.arm { background: var(--danger-soft); color: var(--danger); }
+.prodopt.arm .pini { border-color: var(--danger); background: var(--danger); color: var(--panel); }
 .task.add .addhint { align-self: center; }
 .stepname .stepdesc { display: block; margin-top: 2px; color: var(--muted); font-size: var(--fs-small); white-space: pre-wrap; overflow-wrap: anywhere; }
 /* 보기 고르개 */
