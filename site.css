@@ -36,6 +36,8 @@
   --tap: 44px;
 }
 /* 기기가 어두운 모드여도 이 사이트는 밝은 모드로 보인다(12-07 회원님 결정). 어두운 모드 값은 두지 않는다(켜는 곳이 없어 12-13 에 걷었다). */
+/* 큰 글씨(계정 설정 · 맨 위 줄 이름 상자에서 켠다): 글자 토큰만 키운다. 배치 규칙은 그대로다. */
+:root.big { --fs-small: 16px; --fs-note: 17px; --fs-body: 20px; --fs-strong: 21px; --fs-num: 23px; --fs-head: 27px; --fs-title: 30px; }
 * { box-sizing: border-box; }
 html, body { margin: 0; }
 a { color: var(--accent); }
@@ -492,3 +494,5 @@ nav { min-height: 48px; }
   .buy table.buylist td.acts button { display: block; margin: 0 0 4px auto; padding: 6px var(--sp-2); font-size: var(--fs-note); min-width: 0; }
   .buy table.buylist td.flag { padding-left: 2px; padding-right: 2px; }
 }
+.who-box label.check { display: inline-flex; gap: var(--sp-2); align-items: center; min-height: var(--tap); }
+.who-box label.check input { width: 24px; height: 24px; }

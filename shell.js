@@ -88,23 +88,37 @@
   var LINKS = [["orders", "주문"], ["manual", "매뉴얼"], ["stock", "재고"], ["products", "제품"], ["board", "개선사항"], ["buy", "구매"], ["admin", "관리"]];
   function keepBar() {
     if (!member) return;
-    bar = { pages: LINKS.map(function (l) { return l[0]; }).filter(canPage), board: can("board"), who: member.name + " · " + (member.role === "owner" ? "관리자" : "직원"), email: whoEmail };
+    bar = { pages: LINKS.map(function (l) { return l[0]; }).filter(canPage), board: can("board"), who: member.name + " · " + (member.role === "owner" ? "관리자" : "직원"), email: whoEmail, big: big };
     try { sessionStorage.setItem(BAR_KEY, JSON.stringify(bar)); } catch (e) {}
   }
   function dropBar() { bar = null; try { sessionStorage.removeItem(BAR_KEY); } catch (e) {} }
+  // 큰 글씨(계정에 귀속 · docs/SHELL-DESIGN.md 17장): 로그인 계정의 user_metadata.big_text 에 간직한다. <html class="big"> 이면 글자 토큰이 커진다.
+  // 이 값은 글자 크기에만 쓴다(본인이 고칠 수 있는 칸이라 권한 판정에는 쓰지 않는다).
+  var big = false;
+  function applyBig(v) { big = v === true; document.documentElement.classList.toggle("big", big); }
+  function setBig(v) {
+    applyBig(v); keepBar();
+    db.auth.updateUser({ data: { big_text: big } }).then(UI.ok).catch(function (e) {
+      applyBig(!v); keepBar(); drawWho(lastRole, whoEmail); UI.toast("글씨 크기를 저장하지 못했습니다: " + UI.fail(e), true);
+    });
+  }
   function preBar() {
     if (!bar) return;
+    applyBig(bar.big === true);
     drawNav(); drawWho(String(bar.who || ""), String(bar.email || ""));
   }
   // 누구인지: 맨 위 줄에는 이름만 보이고, 이름을 누르면 역할 · 이메일 · 로그아웃이 아래에 뜬다(바깥을 누르면 닫힌다)
-  var whoOpen = false, whoEmail = "";
+  var whoOpen = false, whoEmail = "", lastRole = "";
   function drawWho(role, email) {
-    whoEmail = email || "";
+    whoEmail = email || ""; lastRole = role || "";
+    var bigIn = el("input", { type: "checkbox", id: "big-text" }); bigIn.checked = big;
+    bigIn.addEventListener("change", function () { setBig(bigIn.checked); });
     var name = role ? role.split(" · ")[0] : email;
     who.textContent = ""; if (!name) return;
     who.appendChild(el("button", { type: "button", id: "who-btn", "aria-expanded": whoOpen ? "true" : "false", text: name + " ▾", onclick: function () { whoOpen = !whoOpen; drawWho(role, email); } }));
     who.appendChild(el("div", { class: "who-box", id: "who-box", hidden: !whoOpen }, [
       role ? el("strong", { id: "who-role", text: role }) : null, el("span", { class: "hint", text: email }),
+      role ? el("label", { class: "check", id: "big-row" }, [bigIn, el("span", { text: "큰 글씨" })]) : null,
       el("button", { type: "button", id: "who-out", text: "로그아웃", onclick: function () { db.auth.signOut(); } })]));
   }
   document.addEventListener("pointerdown", function (e) { if (whoOpen && !who.contains(e.target)) { whoOpen = false; var b = document.getElementById("who-box"), t = document.getElementById("who-btn"); if (b) b.hidden = true; if (t) t.setAttribute("aria-expanded", "false"); } });
@@ -212,6 +226,7 @@
   function signedIn(session) {
     if (userId === session.user.id && member) return; // 토큰 갱신 때마다 화면을 다시 그리지 않는다
     userId = session.user.id; member = null; rules = null; held = {}; inst = {}; stage = "";
+    applyBig(!!session.user.user_metadata && session.user.user_metadata.big_text === true);
     if (!(bar && bar.email === session.user.email)) drawWho("", session.user.email); else whoEmail = session.user.email;
     show([el("section", { class: "panel" }, [el("p", { class: "hint", role: "status", text: "확인하는 중입니다." })])]);
     enter(session);
