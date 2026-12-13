@@ -248,9 +248,43 @@ window.HanetteUI.screen("manual", "tabwrap manualwrap", function (box, ctx) {
     state.steps.push({ id: uid("k"), productId: productId, taskId: taskId, note: "", parallel: false, hours: 0 }); return true;
   }
   function unlinkProduct(taskId, productId) { state.steps = state.steps.filter(function (k) { return !(k.productId === productId && k.taskId === taskId); }); }
-  function productSelect(key, label) {
-    return el("select", { id: "link-" + key, class: "linksel", "aria-label": label + " 제품 연결" },
-      [el("option", { value: "", text: state.products.length ? "제품 연결…" : "제품 연결… (제품별 순서에서 제품을 먼저 만듭니다)" })].concat(state.products.map(function (g) { return el("option", { value: g.id, text: g.name }); })));
+  // 제품 연결 고르개(48장): 작은 단추 하나 — 이어진 제품의 앞 글자만 보인다(없으면 ＋). 누르면 바로 아래에 제품 목록이 뜨고, 누를 때마다 잇고 뗀다.
+  //   ids() = 지금 이어진 제품 id 들 · toggle(제품 id) = 잇기/떼기(있는 테스크는 저장하고 다시 그린다 · 새 테스크 줄은 이 고르개만 다시 그린다)
+  var linkOpen = null;                       // 목록이 열려 있는 고르개의 key
+  var pendingLinks = { "new": [], snew: [] };   // 새 테스크 줄에서 미리 고른 제품(더하면 비운다)
+  function initial(name) { return Array.from(String(name || "").trim())[0] || "?"; }
+  function productPicker(key, label, ids, toggle) {
+    var box = el("div", { class: "linkrow", id: "linkrow-" + key });
+    function draw() {
+      var cur = ids(), linked = state.products.filter(function (g) { return cur.indexOf(g.id) >= 0; });
+      var names = linked.map(function (g) { return g.name; }).join(", "), open = linkOpen === key;
+      var btn = el("button", { type: "button", class: "prodbtn" + (linked.length ? " on" : ""), id: "link-" + key, "aria-haspopup": "true", "aria-expanded": open ? "true" : "false",
+        "aria-label": label + " 제품 연결" + (linked.length ? ": " + names : ""), title: linked.length ? "연결된 제품: " + names : "제품 연결",
+        onclick: function () { linkOpen = linkOpen === key ? null : key; closeOtherLinks(key); draw(); } },
+        linked.length ? linked.map(function (g) { return el("span", { class: "pini", text: initial(g.name) }); }) : [el("span", { class: "pini none", text: "＋" })]);
+      var menu = el("div", { class: "prodmenu", id: "linkmenu-" + key, role: "group", "aria-label": label + " 제품 고르기", hidden: open ? null : "" },
+        state.products.length ? state.products.map(function (g) {
+          var on = cur.indexOf(g.id) >= 0;
+          return el("button", { type: "button", class: "prodopt" + (on ? " on" : ""), id: "linkopt-" + key + "-" + g.id, "aria-pressed": on ? "true" : "false", onclick: function () { toggle(g.id); draw(); } },
+            [el("span", { class: "pini", text: initial(g.name) }), el("span", { class: "pname", text: g.name })]);
+        }) : [el("p", { class: "hint", text: "「제품별 순서」에서 제품을 먼저 만듭니다." })]);
+      box.className = "linkrow" + (open ? " open" : "");
+      box.replaceChildren(btn, menu);
+    }
+    draw();
+    return box;
+  }
+  function closeOtherLinks(keep) {
+    Array.prototype.forEach.call(root.querySelectorAll(".linkrow.open"), function (b) {
+      if (b.id === "linkrow-" + keep) return;
+      b.classList.remove("open"); var m = b.querySelector(".prodmenu"), x = b.querySelector(".prodbtn"); if (m) m.hidden = true; if (x) x.setAttribute("aria-expanded", "false");
+    });
+  }
+  function closeLinks() { if (linkOpen == null) return false; linkOpen = null; closeOtherLinks(null); return true; }
+  function pendingPicker(key, label) {
+    return productPicker(key, label, function () { return pendingLinks[key]; }, function (pid) {
+      var a = pendingLinks[key], i = a.indexOf(pid); if (i < 0) a.push(pid); else a.splice(i, 1);
+    });
   }
   // 누가 · 언제 칸 한 벌(있는 줄 · 새 테스크 줄 · 모달이 같이 쓴다). pick(): 적힌 것을 읽는다 — null = 누가가 빔 · false = 모자람(그 칸에 초점) · {who, slots}
   function whenInputs(key, label) {
@@ -309,9 +343,11 @@ window.HanetteUI.screen("manual", "tabwrap manualwrap", function (box, ctx) {
     n.addEventListener("change", function () { keepName(); save(); });
     var d = descBox("desc-" + t.id, t.desc);
     d.addEventListener("change", function () { t.desc = d.value.trim(); save(); });
-    var link = productSelect(t.id, t.name);
-    link.addEventListener("change", function () { if (linkProduct(t.id, link.value)) { keepName(); t.desc = d.value.trim(); save(); render(); } else link.value = ""; });
-    var descCol = el("div", { class: "desccol" }, [el("div", { class: "linkrow" }, [link].concat(prodTags(t, true))), d]);
+    var link = productPicker(t.id, t.name, function () { return productsOfTask(t.id).map(function (g) { return g.id; }); }, function (pid) {
+      if (!linkProduct(t.id, pid)) unlinkProduct(t.id, pid);
+      keepName(); t.desc = d.value.trim(); save(); render();
+    });
+    var descCol = el("div", { class: "desccol" }, [link, d]);
 
     var ps = placementsOf(t.id), tags = placeTags(t, true);
     var where = el("div", { class: "where" }, tags.length ? tags : [el("span", { class: "none", text: "아직 놓지 않음" })]);
@@ -371,22 +407,23 @@ window.HanetteUI.screen("manual", "tabwrap manualwrap", function (box, ctx) {
         el("div", { class: "srow head" }, [el("span", { text: "테스크" }), el("span", { text: "설명" }), el("span", { text: "연결된 제품" }), el("span", { text: "누가 · 언제" }), el("span", { text: "" })])
       ].concat(state.tasks.map(taskSimpleRow)));
       if (!state.tasks.length) slist.appendChild(el("p", { class: "hint", text: "아직 테스크가 없습니다. 아래 줄에 이름을 적고 「추가」를 누릅니다." }));
-      // 간단한 더하기(47장): 이름 · 설명만. 제품 연결 · 누가 · 언제 · 확인필요 · 자료는 더한 뒤 그 줄의 「수정」(모달)에서 적는다.
+      // 간단한 더하기(47장 · 48장에서 제품 연결 단추를 더함): 이름 · 제품 연결 · 설명. 누가 · 언제 · 확인필요 · 자료는 더한 뒤 그 줄의 「수정」(모달)에서 적는다.
       var sName = el("input", { type: "text", id: "snew-name", placeholder: "테스크 이름", "aria-label": "새 테스크 이름", maxlength: "200" });
       var sDesc = descBox("snew-desc", "", "설명: 무엇을 어떻게 한다");
       slist.appendChild(el("form", { class: "srow add", id: "stask-add", onsubmit: function (e) {
         e.preventDefault();
         var name = sName.value.trim(); if (!name) { sName.focus(); return; }
-        state.tasks.push({ id: uid("t"), name: name, desc: sDesc.value.trim() });
+        var st = { id: uid("t"), name: name, desc: sDesc.value.trim() }; state.tasks.push(st);
+        pendingLinks.snew.forEach(function (pid) { linkProduct(st.id, pid); }); pendingLinks.snew = [];
         save(); render(); var x = document.getElementById("snew-name"); if (x) x.focus();
-      } }, [sName, el("div", { class: "sadddesc" }, [sDesc]),
+      } }, [sName, el("div", { class: "sadddesc desccol" }, [pendingPicker("snew", "새 테스크"), sDesc]),
         el("div", { class: "row taskact" }, [el("button", { type: "submit", class: "primary", id: "stask-add-btn", text: "추가" })])]));
       var et = editTask ? byId(state.tasks, editTask) : null; if (!et) editTask = null;
       var out = el("div", { style: "display:flex;flex-direction:column;gap:16px" }, [
         viewPick,
         el("section", { class: "panel" }, [
           el("h2", { text: "테스크 " + state.tasks.length + "개" }),
-          el("p", { class: "hint", text: "정리된 내용이 보입니다. 맨 아래 줄에 이름과 설명을 적어 바로 더하고, 제품 연결 · 누가 · 언제 같은 자세한 것은 그 줄의 「수정」을 눌러 뜨는 창에서 적습니다. 한 화면에서 펼쳐 놓고 적으려면 「펼쳐보기」를 누릅니다." }),
+          el("p", { class: "hint", text: "정리된 내용이 보입니다. 맨 아래 줄에 이름과 설명을 적어 바로 더하고(설명 앞의 ＋ 단추 = 제품 연결), 누가 · 언제 같은 자세한 것은 그 줄의 「수정」을 눌러 뜨는 창에서 적습니다. 한 화면에서 펼쳐 놓고 적으려면 「펼쳐보기」를 누릅니다." }),
           slist
         ]),
         et ? lists : null, et ? taskModal(et) : null
@@ -397,7 +434,7 @@ window.HanetteUI.screen("manual", "tabwrap manualwrap", function (box, ctx) {
     editTask = null;
     var nameIn = el("input", { type: "text", id: "new-name", placeholder: "테스크 이름", "aria-label": "테스크 이름" });
     var descIn = descBox("new-desc", "", "설명: 무엇을 어떻게 한다");
-    var newLink = productSelect("new", "새 테스크"), nw = whenInputs("new", "새 테스크");
+    var newLink = pendingPicker("new", "새 테스크"), nw = whenInputs("new", "새 테스크");
     // 목록 맨 아래의 한 줄로 더한다(목록과 같은 칸). 누가가 적혀 있으면 더하면서 바로 놓는다.
     var addForm = el("form", { class: "task add", id: "task-add", onsubmit: function (e) {
       e.preventDefault();
@@ -405,10 +442,10 @@ window.HanetteUI.screen("manual", "tabwrap manualwrap", function (box, ctx) {
       var p = nw.pick(); if (p === false) return;
       var t = { id: uid("t"), name: name, desc: descIn.value.trim() };
       state.tasks.push(t);
-      if (newLink.value) linkProduct(t.id, newLink.value);
+      pendingLinks["new"].forEach(function (pid) { linkProduct(t.id, pid); }); pendingLinks["new"] = [];
       if (p) nw.put(t.id, p);
       save(); render(); document.getElementById("new-name").focus();
-    } }, [nameIn, el("div", { class: "desccol" }, [el("div", { class: "linkrow" }, [newLink]), descIn]), nw.whoCol, el("div", { class: "whencol" }, nw.whenKids),
+    } }, [nameIn, el("div", { class: "desccol" }, [newLink, descIn]), nw.whoCol, el("div", { class: "whencol" }, nw.whenKids),
       el("span", { class: "hint addhint", text: "새 테스크를 적고 「추가」를 누릅니다. 누가 · 언제를 같이 적으면 바로 놓입니다(비워도 됩니다)." }),
       el("div", { class: "row taskact" }, [el("button", { type: "submit", class: "primary", text: "추가" })])]);
 
@@ -444,7 +481,7 @@ window.HanetteUI.screen("manual", "tabwrap manualwrap", function (box, ctx) {
       ]),
       el("section", { class: "panel" }, [
         el("h2", { text: "테스크 " + state.tasks.length + "개" }),
-        el("p", { class: "hint", text: "이름과 설명을 고친 뒤 「저장」을 누릅니다. 「제품 연결」에서 제품을 고르면 그 제품의 제조 순서 끝에 이 테스크가 들어갑니다(순서는 「제품별 순서」에서 제품마다 따로 바꿉니다). 「누가」에 담당 이름, 「언제」에 요일을 체크하고(여러 요일을 함께 · 안 고르면 매일) 시간대를 적거나 조건을 적고 「할당」을 누르면 배치판에도 놓입니다(없는 담당 · 줄은 새로 생깁니다). 새 테스크는 맨 아래 줄에서 더합니다." }),
+        el("p", { class: "hint", text: "이름과 설명을 고친 뒤 「저장」을 누릅니다. 설명 앞의 작은 단추(＋ · 제품 앞 글자)를 눌러 제품을 고르면 그 제품의 제조 순서 끝에 이 테스크가 들어갑니다(순서는 「제품별 순서」에서 제품마다 따로 바꿉니다). 「누가」에 담당 이름, 「언제」에 요일을 체크하고(여러 요일을 함께 · 안 고르면 매일) 시간대를 적거나 조건을 적고 「할당」을 누르면 배치판에도 놓입니다(없는 담당 · 줄은 새로 생깁니다). 새 테스크는 맨 아래 줄에서 더합니다." }),
         list, lists
       ])
     ]);
@@ -913,6 +950,8 @@ window.HanetteUI.screen("manual", "tabwrap manualwrap", function (box, ctx) {
     view.appendChild(route === "board" ? viewBoard() : route === "products" ? viewProducts() : route === "issues" ? viewIssues() : viewTasks());
   }
   document.addEventListener("keydown", function (e) { if (e.key === "Escape" && selected && root.isConnected) { selected = null; render(); } });
+  document.addEventListener("keydown", function (e) { if (e.key === "Escape" && linkOpen != null && root.isConnected) { e.preventDefault(); e.stopImmediatePropagation(); closeLinks(); } }, true);
+  document.addEventListener("pointerdown", function (e) { if (linkOpen != null && !(e.target.closest && e.target.closest(".linkrow.open"))) closeLinks(); });
   document.addEventListener("keydown", function (e) { if (e.key === "Escape" && editTask && root.isConnected) { e.preventDefault(); closeTaskEdit(); } });
   // 다른 창에 다녀오면 다른 사람이 고친 내용을 받아 온다(저장할 것이 남아 있지 않을 때만)
   // (이슈 글 · 메모를 적는 중이면 다시 그리지 않는다 — 적던 글이 지워진다)

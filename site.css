@@ -904,9 +904,20 @@ label.check.own { background: var(--own-soft); border-radius: var(--r-1); paddin
 /* == 테스크 정의 (44장) == */
 /* 설명 칸: 내용만큼 아래로 자란다(높이는 manual.js 의 grow 가 맞춘다) · 너비는 열 너비 그대로 */
 textarea.autogrow { display: block; width: 100%; min-height: var(--tap); resize: none; overflow: hidden; line-height: 1.45; }
-.desccol { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-.linkrow { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); min-width: 0; }
-.linkrow > select.linksel { flex: 0 0 100%; width: 100%; min-width: 0; min-height: var(--tap); }
+/* 제품 연결 고르개(48장): 설명 칸 왼쪽의 작은 단추. 너비는 늘 같다(글자가 늘면 아래로만 자란다). */
+.desccol { display: flex; flex-direction: row; align-items: flex-start; gap: 6px; min-width: 0; }
+.desccol > textarea { flex: 1 1 0; min-width: 0; }
+.linkrow { position: relative; flex: 0 0 var(--tap); width: var(--tap); }
+.prodbtn { width: 100%; min-height: var(--tap); padding: var(--sp-1); display: flex; flex-wrap: wrap; align-content: center; justify-content: center; gap: 2px; }
+.pini { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; border-radius: var(--r-1); border: 1px solid var(--accent); color: var(--accent); font-size: var(--fs-small); font-weight: var(--fw-bold); line-height: 1; }
+.pini.none { border-color: transparent; color: var(--muted); font-weight: var(--fw-normal); }
+.prodmenu { position: absolute; left: 0; top: calc(100% + 4px); z-index: 30; width: 220px; max-width: calc(100vw - 2 * var(--pad)); max-height: 264px; overflow-y: auto; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-2); padding: var(--sp-1); display: flex; flex-direction: column; gap: 2px; box-shadow: 0 6px 18px var(--shadow); }
+.prodmenu[hidden] { display: none; }
+.prodopt { display: flex; align-items: center; gap: var(--sp-2); min-height: var(--tap); padding: 6px var(--sp-2); border: 0; background: transparent; text-align: left; width: 100%; }
+.prodopt .pini { border-color: var(--line); color: var(--muted); }
+.prodopt.on { background: var(--accent-soft); }
+.prodopt.on .pini { border-color: var(--accent); background: var(--accent); color: var(--panel); }
+.prodopt .pname { overflow-wrap: anywhere; }
 .task.add .addhint { align-self: center; }
 .stepname .stepdesc { display: block; margin-top: 2px; color: var(--muted); font-size: var(--fs-small); white-space: pre-wrap; overflow-wrap: anywhere; }
 /* 보기 고르개 */
