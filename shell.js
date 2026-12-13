@@ -4,13 +4,14 @@
   var UI = window.HanetteUI, el = UI.el;
   var app = document.getElementById("app"), who = document.getElementById("who");
   var cfg = window.HANETTE_CONFIG || {};
-  // 휴대폰 카드 꼴(docs/SHELL-DESIGN.md 29장): 「적는 표」(줄에 글 칸 · 고르개 · 단추 · 체크가 든 표)는 휴대폰에서 줄마다 카드가 된다(css 의 table.stack).
-  // 어느 표가 적는 표인지와 칸 이름(머리글)을 여기 한 곳에서 붙인다 — 화면 js 는 모른다. class nostack 을 준 표는 건드리지 않는다.
+  // 휴대폰 카드 꼴(docs/SHELL-DESIGN.md 29장): 「적는 표」(줄에 글 칸 · 고르개 · 단추 · 체크가 든 표)는 휴대폰에서 줄마다 카드가 된다(css 의 table.cardtable).
+  // 어느 표가 적는 표인지와 칸 이름(머리글)을 여기 한 곳에서 붙인다 — 화면 js 는 모른다. class nocard 를 준 표는 건드리지 않는다.
   function cards() {
     app.querySelectorAll("table").forEach(function (t) {
-      if (t.classList.contains("nostack")) return;
-      var form = !!t.querySelector("tbody input, tbody select, tbody button, tbody textarea");
-      if (t.classList.contains("stack") !== form) t.classList.toggle("stack", form);
+      if (t.classList.contains("nocard")) return;
+      // 큰 화면에서는 아무것도 안 붙인다(붙어 있으면 뗀다) — 이름은 cardtable: 옛 배치 도구 .stack 과 겹쳐 29장에서 PC 표가 깨졌다
+      var form = phone.matches && !!t.querySelector("tbody input, tbody select, tbody button, tbody textarea");
+      if (t.classList.contains("cardtable") !== form) t.classList.toggle("cardtable", form);
       if (!form) return;
       var heads = [].map.call(t.querySelectorAll("thead tr:last-child th"), function (h) { return h.textContent.replace(/[▲▼]/g, "").trim(); });
       t.querySelectorAll("tbody > tr").forEach(function (tr) {
@@ -21,6 +22,8 @@
       });
     });
   }
+  var phone = window.matchMedia("(max-width: 640px)");
+  if (phone.addEventListener) phone.addEventListener("change", function () { cards(); });
   var cardWait = 0;
   new MutationObserver(function () { if (!cardWait) cardWait = requestAnimationFrame(function () { cardWait = 0; cards(); }); }).observe(app, { childList: true, subtree: true });
   function show(nodes) { app.textContent = ""; nodes.forEach(function (n) { if (n) app.appendChild(n); }); }
