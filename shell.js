@@ -122,7 +122,7 @@
   }
   // 개선사항 메모: 어느 화면에서든 머리 줄의 단추로 짧게 적어 두면 개선사항 게시판에 쌓인다(게시판이 열린 사람에게만 보인다)
   var PAGENAME = { home: "홈", orders: "주문 취합", manual: "업무 매뉴얼", stock: "재고 관리", products: "제품 등록", board: "개선사항 게시판", buy: "구매 요청", admin: "사용자 · 권한 관리" };
-  var memo = { open: false, text: "", busy: false, note: "", bad: false }, memoNode = null;
+  var memo = { open: false, text: "", busy: false, note: "", bad: false, ask: false }, memoNode = null;
   function drawMemo() {
     if (memoNode) { memoNode.remove(); memoNode = null; }
     if (!(member ? can("board") : bar && bar.board) || PAGE === "board") { memo.open = false; return; }
@@ -136,16 +136,21 @@
         el("div", { class: "row between" }, [el("strong", { text: "개선사항 메모" }), el("button", { type: "button", class: "quiet memo-x", id: "memo-close", text: "×", title: "닫기", "aria-label": "닫기", onclick: closeMemo })]),
         ta,
         memo.note ? el("p", { class: memo.bad ? "warn" : "hint", id: "memo-note", role: "status", text: memo.note }) : null,
+        memo.ask ? el("div", { class: "row", id: "memo-ask", role: "alert" }, [el("span", { class: "warn", text: "적던 내용이 있습니다." }),
+          UI.confirmButton("지우고 닫기", "정말 지우고 닫기", dropMemo, { id: "memo-drop" }),
+          el("button", { type: "button", id: "memo-keep", text: "계속 적기", onclick: function () { memo.ask = false; drawMemo(); var t = document.getElementById("memo-text"); if (t) t.focus(); } })]) : null,
         el("div", { class: "row" }, [el("button", { type: "button", class: "primary", id: "memo-save", disabled: memo.busy, text: memo.busy ? "저장하는 중…" : "메모 저장", onclick: saveMemo }),
           el("span", { class: "hint", text: "「개선사항 게시판」에 쌓입니다." })])]));
     }
     memoNode = el("div", { class: "memo" }, kids); host.insertBefore(memoNode, document.getElementById("who"));
   }
   // 닫기: × 를 누르거나 바깥을 누르면 닫힌다. 적던 내용이 있으면 지울지 먼저 묻는다(아니오면 그대로 둔다).
+  function dropMemo() { memo.text = ""; memo.open = false; memo.note = ""; memo.ask = false; drawMemo(); }
   function closeMemo() {
     if (!memo.open) return;
-    if (memo.text.trim() && !window.confirm("적던 내용을 삭제하시겠습니까?")) return;
-    memo.text = ""; memo.open = false; memo.note = ""; drawMemo();
+    // 적던 내용이 있으면 닫지 않고 창 안에서 묻는다(브라우저 확인 창은 일부 기기에서 안 뜬다)
+    if (memo.text.trim()) { if (!memo.ask) { memo.ask = true; drawMemo(); } return; }
+    dropMemo();
   }
   document.addEventListener("pointerdown", function (e) { if (memo.open && memoNode && !memoNode.contains(e.target)) closeMemo(); });
   function saveMemo() {
@@ -156,7 +161,7 @@
     db.from("board_posts").insert({ title: title || "메모", body: t + "\n\n(" + (PAGENAME[PAGE] || PAGE) + " 화면에서 적음)", done: false }).then(function (r) {
       memo.busy = false;
       if (r.error) { memo.note = "저장하지 못했습니다: " + (UI.rls(r.error) ? "이 계정으로는 할 수 없습니다." : UI.fail(r.error)); memo.bad = true; }
-      else { memo.text = ""; memo.note = "저장했습니다. 개선사항 게시판에서 볼 수 있습니다."; memo.bad = false; }
+      else { memo.text = ""; memo.ask = false; memo.note = "저장했습니다. 개선사항 게시판에서 볼 수 있습니다."; memo.bad = false; }
       drawMemo(); var x = document.getElementById("memo-text"); if (x && r.error) x.focus();
     });
   }

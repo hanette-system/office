@@ -1131,7 +1131,7 @@ window.HanetteOrders = function (app, DATA, API) {
       if (!o.addr) miss.push("주소");
       if (!o.lines.length) miss.push("품목");
       function done(text) { modal = null; found = null; day = null; findNote = text; findBad = false; render(); }
-      function oops(e) { m.busy = false; m.arm = false; m.note = fail(e); render(); }
+      function oops(e) { m.busy = false; m.note = fail(e); render(); }
       kids = [el("h2", { id: "modal-title", text: "저장된 주문 고치기" }),
         el("p", { class: "hint", text: CH[o.channel] + " · " + PREFIX[o.channel] + "-" + o.orderNo + " · 금액·등급·사은품·송장번호는 바뀌지 않습니다." }),
         o.tracking_no ? el("p", { class: "warn", text: "이미 송장번호가 붙은 주문입니다. 여기서 고쳐도 택배사에 접수된 내용은 바뀌지 않습니다." })
@@ -1154,11 +1154,10 @@ window.HanetteOrders = function (app, DATA, API) {
             API.edit(o.channel, o.orderNo, { name: o.name, phone: o.phone || "", zip: o.zip || "", address: o.addr, memo: o.memo || "", kg: ec.kg, box: ec.box[0], carrier: ec.box[4] === "CJ" ? "cj" : "post", label: itemText(o, ec),
               lines: o.lines.map(function (l) { return { src: l.src || l.label, label: l.label, qty: l.qty }; }) }, o.seen).then(function () { done("주문 1건을 고쳤습니다."); }, oops);
           } }),
-          el("button", { type: "button", id: "edit-del", class: m.arm ? "armed" : "", disabled: !!m.busy, text: m.arm ? "정말 지우기" : "이 주문 지우기", onclick: function () {
-            if (!m.arm) { m.arm = true; render(); return; }
+          UI.confirmButton("이 주문 지우기", "정말 지우기", function () {
             m.busy = true; m.note = ""; render();
             API.remove(o.channel, o.orderNo).then(function () { done("주문 1건을 지웠습니다."); }, oops);
-          } }),
+          }, { id: "edit-del", cls: "", disabled: !!m.busy }),
           close()])];
       wide = true;
     }

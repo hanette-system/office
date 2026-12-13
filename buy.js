@@ -7,7 +7,7 @@ window.HanetteUI.screen("buy", "board buy", function (box, ctx) {
   var UI = window.HanetteUI, el = UI.el, ok = UI.ok, fail = UI.fail, won = UI.won;
   var items = null, sups = [], supBy = {}, view = "list", hideDone = false, draft = { item: "", qty: "", note: "", link: "" }, hasLink = false, editId = null, edit = { item: "", qty: "", amount: "", note: "", link: "" }, sdraft = {};
   var KINDS = ["", "원재료", "병·포장재", "소모품", "기타"];
-  var note = "", bad = false, err = "", missing = false, busy = false, armed = null;
+  var note = "", bad = false, err = "", missing = false, busy = false;
   function say(text, isBad) { note = text; bad = !!isBad; }
   var into = null;   // 탭 몸통(그릴 때마다 새로 짓는다)
   function day(s) { if (!s) return ""; var d = new Date(s); if (isNaN(d)) return ""; function z(n) { return (n < 10 ? "0" : "") + n; } return d.getFullYear() + "-" + z(d.getMonth() + 1) + "-" + z(d.getDate()); }
@@ -104,9 +104,8 @@ window.HanetteUI.screen("buy", "board buy", function (box, ctx) {
       hasLink ? el("td", { class: "link" }, [r.link && linkOf(r.link) ? el("a", { id: "buy-link-" + r.id, href: linkOf(r.link), target: "_blank", rel: "noopener noreferrer", title: r.link, text: host(r.link) + " ↗" }) : null]) : null,
       el("td", { class: "note", text: r.note || "" }),
       el("td", { class: "acts" }, [
-        el("button", { type: "button", id: "buy-edit-" + r.id, disabled: busy, text: "고치기", onclick: function () { editId = r.id; edit = { item: nameOf(r), qty: r.qty == null ? "" : String(Number(r.qty)), amount: r.amount == null ? "" : String(r.amount), note: r.note || "", link: r.link || "" }; armed = null; render(); } }),
-        canDel ? el("button", { type: "button", id: "buy-del-" + r.id, class: armed === r.id ? "armed" : "quiet", disabled: busy, text: armed === r.id ? "정말 지우기" : "지우기",
-          onclick: function () { if (armed !== r.id) { armed = r.id; render(); return; } armed = null; run(db.from("buy_items").delete().eq("id", r.id), function () { say("「" + nameOf(r) + "」 을(를) 지웠습니다."); }); } }) : null])]);
+        el("button", { type: "button", id: "buy-edit-" + r.id, disabled: busy, text: "고치기", onclick: function () { editId = r.id; edit = { item: nameOf(r), qty: r.qty == null ? "" : String(Number(r.qty)), amount: r.amount == null ? "" : String(r.amount), note: r.note || "", link: r.link || "" }; render(); } }),
+        canDel ? UI.confirmButton("지우기", "정말 지우기", function () { run(db.from("buy_items").delete().eq("id", r.id), function () { say("「" + nameOf(r) + "」 을(를) 지웠습니다."); }); }, { id: "buy-del-" + r.id, disabled: busy }) : null])]);
   }
   function supsView() {
     var used = {}; items.forEach(function (r) { used[r.supply_id] = (used[r.supply_id] || 0) + 1; });

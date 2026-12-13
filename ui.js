@@ -40,6 +40,21 @@ window.HanetteUI = (function () {
   }
   // 화면 안 알림 한 줄(저장했습니다 · 하지 못했습니다). 글이 없으면 아무것도 두지 않는다.
   function note(id, text, isBad) { return text ? el("p", { class: isBad ? "warn" : "notice", role: "status", id: id, text: text }) : null; }
+  // 2단 확인 단추(지우기처럼 되돌릴 수 없는 일). 한 번 누르면 글자가 다시 묻는 글자로 바뀌고, 3초 안에 다시 눌러야 할 일을 한다.
+  // 3초가 지나면 처음 글자로 되돌아간다. 화면을 다시 그리지 않는다. window.confirm · alert 은 쓰지 않는다(일부 기기에서 안 뜬다).
+  function confirmButton(label, armedLabel, action, o) {
+    o = o || {};
+    var b = el("button", { type: "button", id: o.id || null, class: o.cls == null ? "quiet" : o.cls, disabled: !!o.disabled, text: label });
+    var armed = false, timer = null;
+    b.addEventListener("click", function (e) {
+      e.stopPropagation();
+      if (!armed) {
+        armed = true; b.textContent = armedLabel; b.classList.add("armed");
+        timer = setTimeout(function () { armed = false; b.textContent = label; b.classList.remove("armed"); }, 3000);
+      } else { clearTimeout(timer); armed = false; action(); }
+    });
+    return b;
+  }
   // 탭 줄(화면 안에서 보기 바꾸기 · 주소 #화면/탭). list = [[탭 이름, 보이는 글자, id(선택)]] · 빈 칸(null)은 건너뛴다.
   // 화면은 탭 줄을 손수 짓지 않고 이것만 쓴다(tools/check-ui.sh 가 본다).
   function tabs(page, label, list, cur) {
@@ -56,5 +71,5 @@ window.HanetteUI = (function () {
   // show() = 다른 화면에 다녀와 다시 붙을 때 셸이 부른다(처음 올릴 때는 부르지 않는다). 적던 것이 없으면 자료를 다시 읽는다.
   var screens = {};
   function screen(key, cls, mount) { screens[key] = { cls: cls, mount: mount }; }
-  return { screen: screen, screens: screens, tabs: tabs, latest: latest, note: note, el: el, ok: ok, okAll: okAll, why: why, notReadyPanel: notReadyPanel, fail: fail, notReady: notReady, rls: rls, won: won, token: token, toast: toast };
+  return { screen: screen, screens: screens, tabs: tabs, confirmButton: confirmButton, latest: latest, note: note, el: el, ok: ok, okAll: okAll, why: why, notReadyPanel: notReadyPanel, fail: fail, notReady: notReady, rls: rls, won: won, token: token, toast: toast };
 })();

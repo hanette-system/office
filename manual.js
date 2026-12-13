@@ -181,18 +181,6 @@ window.HanetteUI.screen("manual", "tabwrap manualwrap", function (box, ctx) {
   // 화면 글자는 모두 textContent로 넣는다(붙여넣은 글이 코드로 실행되지 않게).
 
   // 두 번 눌러야 지워지는 버튼
-  function dangerButton(label, armedLabel, action, cls) {
-    var b = el("button", { type: "button", class: cls || "quiet", text: label });
-    var armed = false, timer = null;
-    b.addEventListener("click", function (e) {
-      e.stopPropagation();
-      if (!armed) {
-        armed = true; b.textContent = armedLabel; b.classList.add("armed");
-        timer = setTimeout(function () { armed = false; b.textContent = label; b.classList.remove("armed"); }, 3000);
-      } else { clearTimeout(timer); action(); }
-    });
-    return b;
-  }
 
   function placementsOf(taskId) { return state.placements.filter(function (x) { return x.taskId === taskId; }); }
 
@@ -276,7 +264,7 @@ window.HanetteUI.screen("manual", "tabwrap manualwrap", function (box, ctx) {
         where.appendChild(el("span", { class: "tag" + (l.cond ? " cond" : ""), text: l.text }));
       });
 
-      var del = !isOwner ? null : dangerButton("지우기", ps.length ? "배치 " + ps.length + "곳도 함께 지우기" : "정말 지우기", function () {
+      var del = !isOwner ? null : UI.confirmButton("지우기", ps.length ? "배치 " + ps.length + "곳도 함께 지우기" : "정말 지우기", function () {
         state.tasks = state.tasks.filter(function (z) { return z.id !== t.id; });
         state.placements = state.placements.filter(function (z) { return z.taskId !== t.id; });
         state.steps = state.steps.filter(function (z) { return z.taskId !== t.id; });
@@ -360,7 +348,7 @@ window.HanetteUI.screen("manual", "tabwrap manualwrap", function (box, ctx) {
       var ctl = el("span", { class: "row", style: "gap:2px;flex-wrap:nowrap" }, [
         el("button", { type: "button", class: "quiet", text: "↑", title: "위로", "aria-label": t.name + " 위로", disabled: idx === 0, onclick: function () { swap(-1); } }),
         el("button", { type: "button", class: "quiet", text: "↓", title: "아래로", "aria-label": t.name + " 아래로", disabled: idx === mine.length - 1, onclick: function () { swap(1); } }),
-        dangerButton("×", "순서에서 빼기", function () { state.steps = state.steps.filter(function (z) { return z.id !== k.id; }); save(); render(); })
+        UI.confirmButton("×", "순서에서 빼기", function () { state.steps = state.steps.filter(function (z) { return z.id !== k.id; }); save(); render(); })
       ]);
       list.appendChild(el("div", { class: "step" + (par ? " par" : "") }, [
         el("span", { class: "no", text: par ? no + " 같이" : String(no) }),
@@ -381,7 +369,7 @@ window.HanetteUI.screen("manual", "tabwrap manualwrap", function (box, ctx) {
     var gName = el("input", { type: "text", id: "product-name", "aria-label": "제품 이름 바꾸기" });
     gName.value = g.name;
     gName.addEventListener("change", function () { var v = gName.value.trim(); if (v && !taken(state.products, v, g)) { g.name = v; save(); render(); } else { if (v) say("같은 이름의 제품이 이미 있습니다."); gName.value = g.name; } });
-    var gDel = !isOwner ? null : dangerButton("이 제품 지우기", "순서 " + mine.length + "줄과 이 제품의 배치도 함께 지우기", function () {
+    var gDel = !isOwner ? null : UI.confirmButton("이 제품 지우기", "순서 " + mine.length + "줄과 이 제품의 배치도 함께 지우기", function () {
       state.products = state.products.filter(function (z) { return z.id !== g.id; });
       state.steps = state.steps.filter(function (z) { return z.productId !== g.id; });
       state.placements = state.placements.filter(function (x) { return x.productId !== g.id; });
@@ -438,7 +426,7 @@ window.HanetteUI.screen("manual", "tabwrap manualwrap", function (box, ctx) {
     var btns = withPerson
       ? [editor("name", "담당", "담당 이름 바꾸기", false), editor("person", "사람", "사람 이름 넣기 (선택)", true)]
       : [editor("name", "이름", "이름 바꾸기", false)];
-    box.appendChild(el("span", { style: "display:flex;flex-shrink:0" }, btns.concat([isOwner ? dangerButton("×", onRemoveLabel, onRemove) : null])));
+    box.appendChild(el("span", { style: "display:flex;flex-shrink:0" }, btns.concat([isOwner ? UI.confirmButton("×", onRemoveLabel, onRemove) : null])));
     return box;
   }
 

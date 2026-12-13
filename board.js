@@ -5,7 +5,7 @@ window.HanetteUI.screen("board", "board", function (box, ctx) {
   var db = ctx.db, opts = ctx;
   var UI = window.HanetteUI, el = UI.el, ok = UI.ok, fail = UI.fail;
   var posts = null, comments = {}, filter = "open", openId = null, editId = null, draft = { title: "", body: "" }, edit = { title: "", body: "" }, cdraft = {};
-  var note = "", bad = false, err = "", missing = false, busy = false, armed = null;
+  var note = "", bad = false, err = "", missing = false, busy = false;
   function say(text, isBad) { note = text; bad = !!isBad; }
   function when(s) { if (!s) return ""; var d = new Date(s); if (isNaN(d)) return ""; function z(n) { return (n < 10 ? "0" : "") + n; } return d.getFullYear() + "-" + z(d.getMonth() + 1) + "-" + z(d.getDate()) + " " + z(d.getHours()) + ":" + z(d.getMinutes()); }
   var fresh = UI.latest();
@@ -54,7 +54,7 @@ window.HanetteUI.screen("board", "board", function (box, ctx) {
     chk.addEventListener("change", function () { setDone(p, chk.checked); });
     var head = el("div", { class: "bhead" }, [
       el("label", { class: "check" }, [chk, el("span", { class: p.done ? "state done" : "state", text: p.done ? "해결 완료" : "미해결" })]),
-      el("button", { type: "button", class: "btitle", id: "post-open-" + p.id, "aria-expanded": isOpen ? "true" : "false", text: p.title, onclick: function () { openId = isOpen ? null : p.id; editId = null; armed = null; render(); } }),
+      el("button", { type: "button", class: "btitle", id: "post-open-" + p.id, "aria-expanded": isOpen ? "true" : "false", text: p.title, onclick: function () { openId = isOpen ? null : p.id; editId = null; render(); } }),
       el("span", { class: "hint", text: (cs.length ? "댓글 " + cs.length + " · " : "") + (p.author ? p.author + " · " : "") + when(p.created_at) })]);
     if (!isOpen) return el("div", { class: "post" + (p.done ? " isdone" : ""), id: "post-" + p.id }, [head]);
     var body;
@@ -69,8 +69,7 @@ window.HanetteUI.screen("board", "board", function (box, ctx) {
         p.done && p.done_at ? el("p", { class: "hint", text: "해결 완료: " + when(p.done_at) }) : null,
         el("div", { class: "row" }, [
           el("button", { type: "button", id: "post-edit-" + p.id, text: "글 고치기", onclick: function () { editId = p.id; edit = { title: p.title, body: p.body || p.title }; render(); } }),
-          opts.isOwner ? el("button", { type: "button", id: "post-del-" + p.id, class: armed === p.id ? "armed" : "quiet", disabled: busy, text: armed === p.id ? "정말 지우기 (댓글도 함께)" : "글 지우기",
-            onclick: function () { if (armed !== p.id) { armed = p.id; render(); return; } armed = null; run(db.from("board_posts").delete().eq("id", p.id), function () { openId = null; say("글을 지웠습니다."); }); } }) : null])]);
+          opts.isOwner ? UI.confirmButton("글 지우기", "정말 지우기 (댓글도 함께)", function () { run(db.from("board_posts").delete().eq("id", p.id), function () { openId = null; say("글을 지웠습니다."); }); }, { id: "post-del-" + p.id, disabled: busy }) : null])]);
     }
     var list = el("div", { class: "cmts", id: "cmts-" + p.id }, cs.map(function (c) {
       return el("div", { class: "cmt" }, [el("p", { class: "btext", text: c.body }), el("span", { class: "hint", text: (c.author ? c.author + " · " : "") + when(c.created_at) })]);
