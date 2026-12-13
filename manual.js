@@ -436,6 +436,9 @@ window.HanetteUI.screen("manual", "tabwrap manualwrap", function (box, ctx) {
       e.stopPropagation();
       selected = (selected && selected.type === what.type && selected.id === what.id) ? null : what;
       render();
+      // 휴대폰: 고르면 판이 화면 아래 멀리 있다 — 판으로 데려간다(설계 33장)
+      var g = selected && window.matchMedia("(max-width: 640px)").matches && root.querySelector(".gridwrap");
+      if (g) g.scrollIntoView({ block: "start" });
     }
     c.addEventListener("click", pick);
     c.addEventListener("keydown", function (e) { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(e); } });
@@ -553,7 +556,11 @@ window.HanetteUI.screen("manual", "tabwrap manualwrap", function (box, ctx) {
       : "테스크를 끌어다 칸에 놓습니다. 끌기가 어려우면 테스크를 누른 뒤 칸을 누르세요. 한 테스크를 여러 칸에 놓을 수 있습니다."
         + (boardProduct ? " 지금 놓는 것은 고른 제품의 일로 표시됩니다." : "");
 
-    return el("div", { class: "board" }, [
+    var pickbar = selected ? el("div", { class: "pickbar", id: "pickbar", role: "status" }, [
+      el("span", { text: "놓을 칸을 누르세요" }),
+      el("button", { type: "button", id: "pick-cancel", text: "고르기 풀기", onclick: function () { selected = null; render(); } })
+    ]) : null;
+    return el("div", { class: "board" }, [pickbar,
       el("section", { class: "panel" }, [
         el("h2", { text: boardProduct ? "제품 순서대로" : "테스크 " + state.tasks.length + "개" }),
         filter,
