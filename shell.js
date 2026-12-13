@@ -128,7 +128,7 @@
     if (!(member ? can("board") : bar && bar.board) || PAGE === "board") { memo.open = false; return; }
     var kids = [], host = document.querySelector("header > .row");
     if (!host) return;
-    kids.push(el("button", { type: "button", class: "memo-fab", id: "memo-fab", "aria-expanded": memo.open ? "true" : "false", text: "✎ 메모", title: "개선사항 메모", onclick: function () { if (memo.open) { closeMemo(); return; } memo.open = true; memo.note = ""; drawMemo(); var t = document.getElementById("memo-text"); if (t) t.focus(); } }));
+    kids.push(el("button", { type: "button", class: "memo-fab", id: "memo-fab", "aria-expanded": memo.open ? "true" : "false", text: "✎ 개선메모", title: "개선사항 메모", onclick: function () { if (memo.open) { closeMemo(); return; } memo.open = true; memo.note = ""; drawMemo(); var t = document.getElementById("memo-text"); if (t) t.focus(); } }));
     if (memo.open) {
       var ta = el("textarea", { id: "memo-text", rows: "4", maxlength: "5000", placeholder: "고쳤으면 하는 점을 적어 주세요", "aria-label": "개선사항 메모" }); ta.value = memo.text;
       ta.addEventListener("input", function () { memo.text = ta.value; });
