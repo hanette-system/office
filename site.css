@@ -358,6 +358,19 @@ table.inv td.num input { width: 96px; font-weight: var(--fw-bold); }
 .stock table.inv-day th, .stock table.inv-day td, .stock table.inv-soon th, .stock table.inv-soon td, .stock table#day-sum th, .stock table#day-sum td, .stock table.psum th, .stock table.psum td { padding: 5px var(--sp-3); white-space: nowrap; vertical-align: middle; }
 .stock table.inv-day td.wide, .stock table.inv-soon td.wide { white-space: normal; min-width: 160px; max-width: 420px; }
 .stock table.inv-day td.num, .stock table.inv-soon td.num, .stock table#day-sum td.num, .stock table.psum td.num { font-size: var(--fs-num); font-weight: var(--fw-bold); text-align: right; }
+/* 공간별 표(날짜별 보기): 표가 여러 개여도 칸 너비가 같다 — 칸 너비를 표가 아니라 여기서 정한다(table-layout: fixed). 남는 너비는 특이사항 칸이 가진다. */
+.stock table.inv-day.byplace { table-layout: fixed; width: 100%; min-width: 860px; }
+.stock table.byplace col.c-pn { width: 240px; } .stock table.byplace col.c-n { width: 84px; } .stock table.byplace col.c-date { width: 180px; }
+.stock table.byplace col.c-soon { width: 96px; } .stock table.byplace col.c-who { width: 110px; }
+.stock table.inv-day.byplace td.pn { white-space: normal; overflow-wrap: anywhere; }
+/* 제품별 합계: 공간별 표와 같은 칸 너비(제품 · 시작 · 끝 · 차이) — 너비 = 그 넷의 합 */
+.stock table#day-sum.bycols { table-layout: fixed; width: 492px; }
+.stock table.bycols col.c-pn { width: 240px; } .stock table.bycols col.c-n { width: 84px; }
+.stock table#day-sum.bycols td:first-child { white-space: normal; overflow-wrap: anywhere; }
+.stock table#day-sum.bycols th:not(:first-child) { text-align: right; }
+/* 세기 표 머리글: 단추인 칸과 글자뿐인 칸의 높이가 달라도 가운데로 맞춘다(기본 th 는 위 맞춤) */
+.stock table.inv th { vertical-align: middle; }
+.stock table.inv-day.byplace th:nth-child(-n+4):not(:first-child) { text-align: right; }
 .stock table.inv-day td.pn, .stock table#day-sum td:first-child, .stock table.psum td:first-child { font-weight: var(--fw-bold); }
 /* 박스 단위(1박스 반): 숫자 옆에 작게 */
 .stock .bx { margin-left: 8px; font-size: var(--fs-note); font-weight: var(--fw-bold); color: var(--muted); white-space: nowrap; }
@@ -534,6 +547,9 @@ label.check.own { background: var(--own-soft); outline: 1px solid var(--own); bo
 @media (max-width: 700px) { .doors.two { display: flex; flex-direction: column; } .doorcol { display: flex; flex-direction: column; gap: var(--sp-4); } }
 @media (max-width: 900px) {
   .step { grid-template-columns: 1fr; gap: 6px; } .step.head { display: none; }
+  .stock table.inv-day.byplace { min-width: 760px; }
+  .stock table#day-sum.bycols { width: 362px; } .stock table.bycols col.c-pn { width: 170px; } .stock table.bycols col.c-n { width: 64px; }
+  .stock table.byplace col.c-pn { width: 170px; } .stock table.byplace col.c-n { width: 64px; } .stock table.byplace col.c-date { width: 150px; } .stock table.byplace col.c-soon { width: 70px; } .stock table.byplace col.c-who { width: 80px; }
   .printedit { grid-template-columns: minmax(0, 1fr); } .printside { position: static; }
   .cutrow { grid-template-columns: 36px minmax(0, 1fr); } .cutrow-text, .cutrow-acts { grid-column: 1 / -1; }
   .work { grid-template-columns: minmax(0, 1fr); }
@@ -559,7 +575,7 @@ label.check.own { background: var(--own-soft); outline: 1px solid var(--own); bo
   #memo-fab { padding-left: 10px; padding-right: 10px; font-size: var(--fs-note); }
   #who-btn { padding-left: var(--sp-2); padding-right: var(--sp-2); font-size: var(--fs-note); max-width: 9em; overflow: hidden; text-overflow: ellipsis; }
   .wrap { padding-left: 14px; padding-right: 14px; }
-  .stock .inner.place > .tablewrap { padding: 6px 0 var(--sp-3); }
+  .stock .inner.place > .tablewrap, .stock #daysum-box > .tablewrap { padding: 6px 0 var(--sp-3); }
   .stock table.inv select { max-width: 124px; }
   .stock table.inv th { white-space: normal; }
   .stock table.inv td.num input { width: 76px; padding-left: var(--sp-1); padding-right: 6px; }

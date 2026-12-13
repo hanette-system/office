@@ -488,15 +488,20 @@ window.HanetteUI.screen("stock", "stock", function (box, ctx) {
       var to = total(mine, "open"), tc = total(mine, "close");
       kids.push(el("div", { class: "inner place", id: "dayplace-" + p.id }, [
         el("div", { class: "row", style: "justify-content:space-between" }, [el("h2", { text: p.name }), el("span", { class: "hint", text: mine.length + "줄 · 시작 " + (to == null ? "-" : fmt(to)) + " · 끝 " + (tc == null ? "-" : fmt(tc)) })]),
-        el("div", { class: "tablewrap" }, [el("table", { class: "holds inv-day", id: "day-table-" + p.id }, [el("thead", {}, [el("tr", {}, ["제품", "시작", "끝", "차이", "날짜", "임박", "특이사항", "작성자"].map(function (h) { return el("th", { text: h }); }))]), tb])])]));
+        el("div", { class: "tablewrap" }, [el("table", { class: "holds inv-day byplace", id: "day-table-" + p.id }, [
+          // 공간마다 표가 따로지만 칸 너비는 모두 같다(숫자가 위아래로 한 줄에 선다 · css 의 table.byplace)
+          el("colgroup", {}, ["c-pn", "c-n", "c-n", "c-n", "c-date", "c-soon", "c-note", "c-who"].map(function (c) { return el("col", { class: c }); })),
+          el("thead", {}, [el("tr", {}, ["제품", "시작", "끝", "차이", "날짜", "임박", "특이사항", "작성자"].map(function (h) { return el("th", { text: h }); }))]), tb])])]));
     });
     var sum = {}, so = [];
     list.forEach(function (r) { if (!sum[r.product_id]) { sum[r.product_id] = { open: null, close: null }; so.push(r.product_id); } ["open", "close"].forEach(function (ph) { if (r[ph] != null) sum[r.product_id][ph] = (sum[r.product_id][ph] || 0) + r[ph]; }); });
     so.sort(function (a, b) { return cmp(pname[a] || "", pname[b] || ""); });
     var sb = el("tbody");
     so.forEach(function (id) { var x = sum[id]; sb.appendChild(el("tr", {}, [el("td", { text: pname[id] || "?" }), qcell(id, x.open), qcell(id, x.close), diffCell(x.open, x.close)])); });
-    kids.push(el("div", { class: "inner" }, [el("h2", { text: "제품별 합계" }), el("p", { class: "hint", text: "차이 = 끝 − 시작. 음수면 그날 줄어든 수(출고·사용), 양수면 늘어난 수(생산·입고)입니다." }),
-      el("div", { class: "tablewrap" }, [el("table", { class: "holds", id: "day-sum" }, [el("thead", {}, [el("tr", {}, ["제품", "시작", "끝", "차이"].map(function (h) { return el("th", { text: h }); }))]), sb])])]));
+    kids.push(el("div", { class: "inner", id: "daysum-box" }, [el("h2", { text: "제품별 합계" }), el("p", { class: "hint", text: "차이 = 끝 − 시작. 음수면 그날 줄어든 수(출고·사용), 양수면 늘어난 수(생산·입고)입니다." }),
+      el("div", { class: "tablewrap" }, [el("table", { class: "holds bycols", id: "day-sum" }, [
+        el("colgroup", {}, ["c-pn", "c-n", "c-n", "c-n"].map(function (c) { return el("col", { class: c }); })),   // 공간별 표와 같은 칸 너비
+        el("thead", {}, [el("tr", {}, ["제품", "시작", "끝", "차이"].map(function (h) { return el("th", { text: h }); }))]), sb])])]));
   }
 
   /* ---------- 소비기한 임박 ---------- */
