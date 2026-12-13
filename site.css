@@ -43,6 +43,8 @@
 :root.big { --fs-small: 16px; --fs-note: 17px; --fs-body: 20px; --fs-strong: 21px; --fs-num: 23px; --fs-head: 27px; --fs-title: 30px; }
 * { box-sizing: border-box; }
 html, body { margin: 0; }
+/* 세로 스크롤 막대 자리를 늘 비워 둔다: 내용이 길어 막대가 생기는 화면과 아닌 화면의 가로 여백이 같다(화면을 옮겨도 좌우로 안 흔들린다) */
+html { scrollbar-gutter: stable; }
 a { color: var(--accent); }
 input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
 body { background: var(--bg); color: var(--ink); font-family: var(--font-body); font-size: var(--fs-body); line-height: 1.55; }
@@ -50,6 +52,7 @@ body { background: var(--bg); color: var(--ink); font-family: var(--font-body); 
 header { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: var(--sp-3); }
 h1 { font-family: var(--font-display); font-size: var(--fs-title); font-weight: var(--fw-bold); margin: 0; text-wrap: balance; }
 .sub { color: var(--muted); font-size: var(--fs-note); margin: 2px 0 0; }
+.sub:empty::before { content: "\00a0"; }   /* 설명 줄이 빈 화면(홈)도 같은 높이 */
 nav { display: flex; gap: var(--sp-1); background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-seg); padding: var(--sp-1); }
 nav a { padding: 6px 14px; border-radius: 5px; color: var(--muted); text-decoration: none; font-weight: var(--fw-medium); }
 nav a[aria-current="page"] { background: var(--accent); color: var(--panel); }
@@ -76,6 +79,12 @@ textarea { width: 100%; resize: vertical; }
 .task.head { border-top: 0; color: var(--muted); font-size: var(--fs-small); font-weight: var(--fw-bold); padding: 0 0 6px; }
 .task input { width: 100%; }
 .where { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
+.wherecol { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
+.assign select { min-height: var(--tap); max-width: 11em; }
+.taskact { flex-wrap: nowrap; justify-content: flex-end; }
+.task.add { align-items: center; }
+.tag .tagx { border: 0; background: transparent; padding: 0; margin-left: var(--sp-1); min-height: 0; font: inherit; color: var(--muted); cursor: pointer; }
+.tag .tagx:hover { color: var(--danger); }
 .tag { background: var(--accent-soft); border-radius: 4px; padding: 1px 7px; font-size: var(--fs-small); }
 .tag.cond { background: var(--warn-soft); }
 .tag.prod { background: transparent; border: 1px solid var(--accent); color: var(--accent); }
@@ -278,6 +287,7 @@ table.inv td.num input { width: 96px; font-weight: var(--fw-bold); }
 .products table.plist td, .products table.plist th { padding: 10px var(--sp-2); }
 .products table.plist td.num, .products table.plist th.num { text-align: right; font-size: inherit; font-weight: inherit; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .products table.plist td.pname { font-weight: var(--fw-bold); }
+.products table.plist td.sname { color: var(--muted); }
 .products table.plist tr.pick { cursor: pointer; }
 .products table.plist tr.pick:hover td, .products table.plist tr.pick:focus-visible td { background: var(--accent-soft); }
 .products table.plist tr.off td { color: var(--muted); }
@@ -410,7 +420,7 @@ table.inv td.num input { width: 96px; font-weight: var(--fw-bold); }
 .manualwrap > .tabs { margin-bottom: 14px; }
 /* 개선사항 메모: 머리 줄의 단추와 그 아래에 뜨는 작은 적는 칸 */
 .memo { position: relative; }
-.memo-fab { min-height: 40px; padding: 6px 14px; border-radius: 20px; background: var(--accent); border-color: var(--accent); color: var(--panel); font-weight: var(--fw-bold); white-space: nowrap; }
+.memo-fab { min-height: 40px; padding: 6px 14px; border-radius: 20px; background: var(--accent-soft); border-color: var(--line); color: var(--accent); font-weight: var(--fw-bold); white-space: nowrap; }
 .memo-box { position: absolute; right: 0; top: calc(100% + 10px); z-index: 45; width: 360px; max-width: calc(100vw - 2 * var(--pad)); background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-3); padding: 14px; display: flex; flex-direction: column; gap: 10px; box-shadow: 0 6px 24px var(--shadow); }
 @media (max-width: 700px) { .memo { position: static; } .memo-box { left: var(--pad); right: var(--pad); width: auto; } }
 .memo-box textarea { width: 100%; min-height: 110px; font: inherit; }
@@ -575,7 +585,8 @@ label.check.own { background: var(--own-soft); outline: 1px solid var(--own); bo
   #memo-fab { padding-left: 10px; padding-right: 10px; font-size: var(--fs-note); }
   #who-btn { padding-left: var(--sp-2); padding-right: var(--sp-2); font-size: var(--fs-note); max-width: 9em; overflow: hidden; text-overflow: ellipsis; }
   .wrap { padding-left: 14px; padding-right: 14px; }
-  .stock .inner.place > .tablewrap, .stock #daysum-box > .tablewrap { padding: 6px 0 var(--sp-3); }
+  .stock .inner.place > .tablewrap { padding: 6px 0 var(--sp-3); }
+  .stock #daysum-box > .tablewrap { margin: 0 -10px; }   /* 좁은 화면: 공간 상자는 표가 상자 끝까지 간다 — 합계 표도 같은 왼쪽 끝 */
   .stock table.inv select { max-width: 124px; }
   .stock table.inv th { white-space: normal; }
   .stock table.inv td.num input { width: 76px; padding-left: var(--sp-1); padding-right: 6px; }

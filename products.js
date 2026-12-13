@@ -165,7 +165,7 @@ window.HanetteUI.screen("products", "products", function (box, ctx) {
     rows.forEach(function (p) {
       var d = data.det[p.id] || {}, n = (data.ing[p.id] || []).length;
       var tr = el("tr", { class: "pick" + (p.active === false ? " off" : ""), id: "prod-row-" + p.id, tabindex: "0", onclick: function () { open(p); }, onkeydown: function (e) { if (e.key === "Enter") open(p); } }, [
-        el("td", { class: "pname" }, [el("span", { text: p.name + (p.active === false ? " (안 만듦)" : "") }), p.short_name ? el("span", { class: "hint", text: "  " + p.short_name }) : null]), el("td", { text: d.category || "" }), el("td", { text: d.volume || "" }),
+        el("td", { class: "pname" }, [el("span", { text: p.name + (p.active === false ? " (안 만듦)" : "") })]), hasShort ? el("td", { class: "sname", text: p.short_name || "" }) : null, el("td", { text: d.category || "" }), el("td", { text: d.volume || "" }),
         el("td", { class: "num", text: won(d.price) }), el("td", { class: "num", text: won(d.price_wholesale) }),
         el("td", { class: "num", text: p.shelf_days != null ? p.shelf_days + "일" : "" }), hasShort ? el("td", { class: "num", text: p.box_qty ? p.box_qty + "개" : "" }) : null,
         el("td", { class: "num", text: n ? n + "가지" : "" }), el("td", { text: d.manual_product_id ? manualName(d.manual_product_id) || "이어짐" : "" })]);
@@ -180,7 +180,7 @@ window.HanetteUI.screen("products", "products", function (box, ctx) {
       UI.note("prod-note", note, bad),
       el("p", { class: "hint", text: "제품 한 줄을 누르면 속성, 가격, 원재료를 고치고 제조 과정을 볼 수 있습니다." }),
       rows.length ? el("div", { class: "tablewrap" }, [el("table", { class: "plist", id: "prod-list" }, [
-        el("thead", {}, [el("tr", {}, [["제품"], ["분류"], ["규격"], ["판매가", 1], ["납품가", 1], ["소비기한", 1], hasShort ? ["1박스", 1] : null, ["원재료", 1], ["제조 과정"]].filter(Boolean).map(function (h) { return el("th", { class: h[1] ? "num" : "", text: h[0] }); }))]), tb])])
+        el("thead", {}, [el("tr", {}, [["제품"], hasShort ? ["약식 명칭"] : null, ["분류"], ["규격"], ["판매가", 1], ["납품가", 1], ["소비기한", 1], hasShort ? ["1박스", 1] : null, ["원재료", 1], ["제조 과정"]].filter(Boolean).map(function (h) { return el("th", { class: h[1] ? "num" : "", text: h[0] }); }))]), tb])])
         : el("p", { class: "hint", text: "아직 제품이 없습니다. 「새 제품」으로 넣어 주세요." }),
       el("p", { class: "hint", text: "여기의 제품은 재고 세기와 발송 준비표가 쓰는 제품 목록입니다. 주문 취합의 판매 단위(묶음)와 사이트별 상품명 연결은 따로 관리됩니다." })]);
   }

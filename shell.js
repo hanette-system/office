@@ -46,7 +46,7 @@
   // 화면은 저마다 제 js 에서 HanetteUI.screen 으로 등록한다. 누가 무엇을 쓰는지는 서버의 access_rules 가 정한다(관리자는 언제나 다 쓴다).
   var SITE = "하네뜨 - 온라인 오피스";
   var PAGES = {
-    home: ["하네뜨 - 온라인 오피스", "주문 취합 · 업무 매뉴얼 · 재고 관리"],
+    home: ["하네뜨 - 온라인 오피스", ""],
     orders: ["주문 취합", "주문을 택배 양식 하나로 모으고, 송장번호를 나눠 주고, 발송 준비표를 만듭니다."],
     manual: ["업무 매뉴얼", "테스크를 정의하고, 제품별 순서에 넣고, 누가 언제 하는지 판 위에 놓습니다."],
     print: ["매뉴얼 인쇄", "사진과 글을 컷으로 적어 A4 한 장으로 인쇄합니다."],
@@ -146,7 +146,7 @@
   var memo = { open: false, text: "", busy: false, note: "", bad: false, ask: false }, memoNode = null;
   function drawMemo() {
     if (memoNode) { memoNode.remove(); memoNode = null; }
-    if (!(member ? can("board") : bar && bar.board) || PAGE === "board") { memo.open = false; return; }
+    if (!(member ? can("board") : bar && bar.board)) { memo.open = false; return; }   // 게시판 화면에서도 둔다(화면마다 맨 위 줄이 같다)
     var kids = [], host = document.querySelector("header > .row");
     if (!host) return;
     kids.push(el("button", { type: "button", class: "memo-fab", id: "memo-fab", "aria-expanded": memo.open ? "true" : "false", text: "✎ 개선메모", title: "개선사항 메모", onclick: function () { if (memo.open) { closeMemo(); return; } memo.open = true; memo.note = ""; drawMemo(); var t = document.getElementById("memo-text"); if (t) t.focus(); } }));
@@ -182,7 +182,7 @@
     db.from("board_posts").insert({ title: title || "메모", body: t + "\n\n(" + (PAGENAME[PAGE] || PAGE) + " 화면에서 적음)", done: false }).then(function (r) {
       memo.busy = false;
       if (r.error) { memo.note = "저장하지 못했습니다: " + (UI.rls(r.error) ? "이 계정으로는 할 수 없습니다." : UI.fail(r.error)); memo.bad = true; }
-      else { memo.text = ""; memo.ask = false; memo.note = "저장했습니다. 개선사항 게시판에서 볼 수 있습니다."; memo.bad = false; }
+      else { memo.text = ""; memo.ask = false; memo.note = PAGE === "board" ? "저장했습니다. 목록에는 이 화면을 다시 열면 보입니다." : "저장했습니다. 개선사항 게시판에서 볼 수 있습니다."; memo.bad = false; }
       drawMemo(); var x = document.getElementById("memo-text"); if (x && r.error) x.focus();
     });
   }
