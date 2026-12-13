@@ -1169,12 +1169,11 @@ window.HanetteOrders = function (app, DATA, API) {
   function render() {
     var keepFocus = document.activeElement && document.activeElement.id, t = tab();
     app.textContent = "";
-    function a(href, text, on) { return el("a", { href: window.HanetteRoute.href("orders", href.slice(1)), text: text, "aria-current": on ? "page" : null }); }
     pick = el("input", { type: "file", id: "file", multiple: true, hidden: true, accept: ".xlsx,.xls,.csv,.txt", "aria-label": "올릴 파일" });
     pick.addEventListener("change", function () { pickFiles(pick.files, pickExpect); });
     var body = t === "post" ? postView() : t === "find" ? findView() : t === "prep" ? prepView() : preView();
     app.appendChild(el("div", { class: "tabwrap" }, [
-      el("div", { class: "tabs", role: "navigation", "aria-label": "주문 취합 화면" }, [a("#pre", "전처리", t === "pre"), a("#post", "후처리", t === "post"), API ? a("#prep", "발송 준비표", t === "prep") : null, API ? a("#find", "저장된 주문", t === "find") : null]),
+      UI.tabs("orders", "주문 취합 화면", [["pre", "전처리"], ["post", "후처리"], API ? ["prep", "발송 준비표"] : null, API ? ["find", "저장된 주문"] : null], t),
       el("section", { class: "panel tabbody", ondragover: function (e) { if (t === "pre" || t === "post") e.preventDefault(); }, ondrop: function (e) { if (t !== "pre" && t !== "post") return; e.preventDefault(); if (e.dataTransfer) pickFiles(e.dataTransfer.files, t === "post" ? "post" : "all"); } }, [body, pick])
     ]));
     if (modal) app.appendChild(modalView());

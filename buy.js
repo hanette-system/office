@@ -147,9 +147,7 @@ window.HanetteUI.screen("buy", "board buy", function (box, ctx) {
     // 화면 전환은 다른 화면과 같은 탭 줄(관리자만 화면이 둘이다)
     // 직원에게는 탭이 「구매 목록」 하나만 보인다. 꼴은 주문 취합 · 재고 관리와 같다(탭 줄 + 붙은 몸통).
     into = el("section", { class: "panel tabbody" });
-    box.appendChild(el("div", { class: "tabwrap" }, [el("div", { class: "tabs", role: "navigation", "aria-label": "구매 요청 화면" }, [["list", "구매 목록"], opts.isOwner ? ["sups", "품목 정리 " + sups.length] : null].filter(Boolean).map(function (f) {
-      return el("a", { href: window.HanetteRoute.href("buy", f[0]), id: "buyview-" + f[0], "aria-current": view === f[0] ? "page" : null, text: f[1] });
-    })), into]));
+    box.appendChild(el("div", { class: "tabwrap" }, [UI.tabs("buy", "구매 요청 화면", [["list", "구매 목록", "buyview-list"], opts.isOwner ? ["sups", "품목 정리 " + sups.length, "buyview-sups"] : null], view), into]));
     if (opts.isOwner && view === "sups") { supsView(); var f0 = keep && document.getElementById(keep); if (f0) f0.focus(); return; }
     into.appendChild(el("datalist", { id: "buy-names" }, names.slice(0, 500).map(function (n) { return el("option", { value: n }); })));
     var itemIn = bind(el("input", { type: "text", id: "buy-item", maxlength: "200", list: "buy-names", autocomplete: "off" }), draft, "item");

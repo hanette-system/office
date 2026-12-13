@@ -650,7 +650,7 @@ window.HanetteUI.screen("stock", "stock", function (box, ctx) {
     if (!ts.length) { box.appendChild(el("section", { class: "panel" }, [el("p", { class: "hint", text: "볼 수 있는 화면이 없습니다. 관리자에게 알려 주세요." })])); return; }
     var body = t === "day" ? dayView() : t === "soon" ? soonView() : t === "stats" ? statsView() : t === "setup" ? setupView() : countView();
     box.appendChild(el("div", { class: "tabwrap stock" }, [
-      el("div", { class: "tabs", role: "navigation", "aria-label": "재고 관리 화면" }, ts.map(function (x) { return el("a", { href: window.HanetteRoute.href("stock", x[0]), text: x[1], "aria-current": x[0] === t ? "page" : null }); })),
+      UI.tabs("stock", "재고 관리 화면", ts, t),
       el("section", { class: "panel tabbody" }, body)]));
     var f = keep && document.getElementById(keep); if (f) f.focus();
   }

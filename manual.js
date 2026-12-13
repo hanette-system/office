@@ -554,17 +554,17 @@ window.HanetteUI.screen("manual", "tabwrap manualwrap", function (box, ctx) {
 
   // 탭(주문 취합 · 재고 관리와 같은 꼴): 어느 탭인지는 주소(#manual/탭)가 정한다
   var TABS = [["tasks", "테스크 정의"], ["products", "제품별 순서"], ["board", "배치판"]];
-  var tabs = el("div", { class: "tabs", role: "navigation", "aria-label": "업무 매뉴얼 화면" });
+  var tabs = null;
   function go() {
     var h = window.HanetteRoute.tab("manual");
     route = TABS.some(function (p) { return p[0] === h; }) ? h : "tasks"; selected = null;
-    tabs.textContent = "";
-    TABS.forEach(function (p) { tabs.appendChild(el("a", { href: window.HanetteRoute.href("manual", p[0]), text: p[1], "aria-current": route === p[0] ? "page" : null })); });
+    var next = UI.tabs("manual", "업무 매뉴얼 화면", TABS, route);
+    if (tabs) box.replaceChild(next, tabs); else box.appendChild(next);
+    tabs = next;
     render();
   }
   window.addEventListener("hashchange", function () { if (window.HanetteRoute.page() === "manual") go(); });
-  box.appendChild(tabs); box.appendChild(root);
-  go(); reload();
+  go(); box.appendChild(root); reload();
   // 적던 것: 아직 서버에 보내지 않은 고침 · 보내는 중. 창 닫기 묻기는 셸이 이 busy 로 한다.
   function unsaved() { return dirty || syncing; }
   return { busy: unsaved, show: function () { if (loaded && !unsaved()) reload(); } };

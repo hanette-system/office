@@ -40,6 +40,13 @@ window.HanetteUI = (function () {
   }
   // 화면 안 알림 한 줄(저장했습니다 · 하지 못했습니다). 글이 없으면 아무것도 두지 않는다.
   function note(id, text, isBad) { return text ? el("p", { class: isBad ? "warn" : "notice", role: "status", id: id, text: text }) : null; }
+  // 탭 줄(화면 안에서 보기 바꾸기 · 주소 #화면/탭). list = [[탭 이름, 보이는 글자, id(선택)]] · 빈 칸(null)은 건너뛴다.
+  // 화면은 탭 줄을 손수 짓지 않고 이것만 쓴다(tools/check-ui.sh 가 본다).
+  function tabs(page, label, list, cur) {
+    return el("div", { class: "tabs", role: "navigation", "aria-label": label }, list.filter(Boolean).map(function (t) {
+      return el("a", { href: window.HanetteRoute.href(page, t[0]), id: t[2] || null, text: t[1], "aria-current": t[0] === cur ? "page" : null });
+    }));
+  }
   // 읽기 번호: 같은 자료를 다시 읽을 때 늦게 온 옛 답이 새 답을 덮지 않게 한다.
   // var fresh = UI.latest();  읽기 시작: var mine = fresh();  답이 오면: if (!mine()) return;
   function latest() { var n = 0; return function () { var my = ++n; return function () { return my === n; }; }; }
@@ -49,5 +56,5 @@ window.HanetteUI = (function () {
   // show() = 다른 화면에 다녀와 다시 붙을 때 셸이 부른다(처음 올릴 때는 부르지 않는다). 적던 것이 없으면 자료를 다시 읽는다.
   var screens = {};
   function screen(key, cls, mount) { screens[key] = { cls: cls, mount: mount }; }
-  return { screen: screen, screens: screens, latest: latest, note: note, el: el, ok: ok, okAll: okAll, why: why, notReadyPanel: notReadyPanel, fail: fail, notReady: notReady, rls: rls, won: won, token: token, toast: toast };
+  return { screen: screen, screens: screens, tabs: tabs, latest: latest, note: note, el: el, ok: ok, okAll: okAll, why: why, notReadyPanel: notReadyPanel, fail: fail, notReady: notReady, rls: rls, won: won, token: token, toast: toast };
 })();
