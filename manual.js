@@ -222,12 +222,13 @@ window.HanetteUI.screen("manual", "tabwrap manualwrap", function (box, ctx) {
   function viewTasks() {
     var nameIn = el("input", { type: "text", id: "new-name", placeholder: "테스크 이름", class: "grow", "aria-label": "테스크 이름" });
     var descIn = el("input", { type: "text", id: "new-desc", placeholder: "설명: 무엇을 어떻게 한다", class: "grow", style: "flex-basis:320px", "aria-label": "설명" });
-    var addForm = el("form", { class: "row", onsubmit: function (e) {
+    // 목록 맨 아래의 한 줄로 더한다(목록과 같은 칸)
+    var addForm = el("form", { class: "task add", id: "task-add", onsubmit: function (e) {
       e.preventDefault();
       var name = nameIn.value.trim(); if (!name) { nameIn.focus(); return; }
       state.tasks.push({ id: uid("t"), name: name, desc: descIn.value.trim() });
       save(); render(); document.getElementById("new-name").focus();
-    } }, [nameIn, descIn, el("button", { type: "submit", class: "primary", text: "추가" })]);
+    } }, [nameIn, descIn, el("span", { class: "hint", text: "새 테스크를 적고 「추가」를 누릅니다." }), el("div", { class: "row taskact" }, [el("button", { type: "submit", class: "primary", text: "추가" })])]);
 
     var bulk = el("textarea", { id: "bulk", rows: "4", placeholder: "호스 물 빼기: 압이 차 있는 호스의 물을 빼낸다.\n착유실 바닥 물청소: 착유가 끝나면 바닥을 물로 씻어 낸다.", "aria-label": "여러 줄 붙여넣기" });
     var bulkBtn = el("button", { type: "button", text: "붙여넣은 줄 모두 추가", onclick: function () {
@@ -250,7 +251,8 @@ window.HanetteUI.screen("manual", "tabwrap manualwrap", function (box, ctx) {
     state.tasks.forEach(function (t) {
       var n = el("input", { type: "text", value: t.name, "aria-label": "테스크 이름", id: "name-" + t.id });
       n.value = t.name;
-      n.addEventListener("change", function () { var v = n.value.trim(); if (v) { t.name = v; save(); } else n.value = t.name; });
+      function keepName() { var v = n.value.trim(); if (v) t.name = v; else n.value = t.name; }
+      n.addEventListener("change", function () { keepName(); save(); });
       var d = el("input", { type: "text", "aria-label": "설명", id: "desc-" + t.id });
       d.value = t.desc || "";
       d.addEventListener("change", function () { t.desc = d.value.trim(); save(); });
@@ -261,8 +263,20 @@ window.HanetteUI.screen("manual", "tabwrap manualwrap", function (box, ctx) {
       if (!ps.length) where.appendChild(el("span", { class: "none", text: "아직 놓지 않음" }));
       ps.forEach(function (x) {
         var l = placeLabel(x); if (!l) return;
-        where.appendChild(el("span", { class: "tag" + (l.cond ? " cond" : ""), text: l.text }));
+        where.appendChild(el("span", { class: "tag" + (l.cond ? " cond" : "") }, [el("span", { text: l.text }),
+          el("button", { type: "button", class: "tagx", title: "이 배치 빼기", "aria-label": l.text + " 배치 빼기", text: "×", onclick: function () { removePlacement(x.id); save(); render(); } })]));
       });
+      // 누가 · 언제를 골라 바로 놓는다(배치판에 가지 않아도 된다). 담당이나 시간 줄이 아직 없으면 배치판에서 먼저 만든다.
+      var assign = null;
+      if (state.people.length && state.slots.length) {
+        var whoSel = el("select", { id: "who-" + t.id, "aria-label": t.name + " 누가" }, [el("option", { value: "", text: "누가" })].concat(state.people.map(function (p) { return el("option", { value: p.id, text: who(p) }); })));
+        var whenSel = el("select", { id: "when-" + t.id, "aria-label": t.name + " 언제" }, [el("option", { value: "", text: "언제" })].concat(state.slots.map(function (s) { return el("option", { value: s.id, text: s.name }); })));
+        assign = el("div", { class: "row assign" }, [whoSel, whenSel, el("button", { type: "button", id: "assign-" + t.id, text: "할당", onclick: function () {
+          if (!whoSel.value) { whoSel.focus(); return; } if (!whenSel.value) { whenSel.focus(); return; }
+          place(t.id, whoSel.value, whenSel.value, null); save(); render();
+        } })]);
+      } else assign = el("span", { class: "hint", text: "누가 · 언제는 배치판에서 담당과 시간 줄을 만든 뒤 고를 수 있습니다." });
+      var saveBtn = el("button", { type: "button", id: "save-" + t.id, text: "저장", onclick: function () { keepName(); t.desc = d.value.trim(); save(); } });
 
       var del = !isOwner ? null : UI.confirmButton("지우기", ps.length ? "배치 " + ps.length + "곳도 함께 지우기" : "정말 지우기", function () {
         state.tasks = state.tasks.filter(function (z) { return z.id !== t.id; });
@@ -270,18 +284,20 @@ window.HanetteUI.screen("manual", "tabwrap manualwrap", function (box, ctx) {
         state.steps = state.steps.filter(function (z) { return z.taskId !== t.id; });
         save(); render();
       }, { cls: "quiet own" });   // 관리자만 보는 단추
-      list.appendChild(el("div", { class: "task" }, [n, d, where, del]));
+      list.appendChild(el("div", { class: "task" }, [n, d, el("div", { class: "wherecol" }, [where, assign]), el("div", { class: "row taskact" }, [saveBtn, del])]));
     });
+    list.appendChild(addForm);
 
     return el("div", { style: "display:flex;flex-direction:column;gap:16px" }, [
-      el("section", { class: "panel" }, [
-        el("h2", { text: "테스크 추가" }), addForm,
+      // 여러 줄 붙여넣기는 가려 둔다(회원님 12-13: 나중에 세부 입력을 띄우는 창으로 옮긴다)
+      el("section", { class: "panel", id: "task-bulk", hidden: "" }, [
+        el("h2", { text: "여러 줄 붙여넣기" }),
         el("p", { class: "hint", text: "정리해 둔 목록이 있으면 한 줄에 하나씩 「이름: 설명」 꼴로 붙여넣으세요." }),
         bulk, el("div", { class: "row" }, [bulkBtn])
       ]),
       el("section", { class: "panel" }, [
         el("h2", { text: "테스크 " + state.tasks.length + "개" }),
-        el("p", { class: "hint", text: "이름과 설명은 칸에서 바로 고칩니다. 제품은 제품별 순서에서, 배치는 배치판에서 바꿉니다." }),
+        el("p", { class: "hint", text: "이름과 설명을 고친 뒤 「저장」을 누릅니다. 누가 · 언제를 골라 「할당」을 누르면 배치됩니다. 새 테스크는 맨 아래 줄에서 더합니다." }),
         list
       ])
     ]);
