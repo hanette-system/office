@@ -525,32 +525,38 @@ table.plain a.rowlink { display: block; min-height: var(--tap); line-height: var
 .print .between { justify-content: space-between; }
 .cutrow-acts { grid-column: 2 / -1; display: flex; gap: 6px; flex-wrap: wrap; }
 .paperview { position: relative; width: 100%; aspect-ratio: 210 / 297; overflow: hidden; border: 1px solid var(--line-strong); background: var(--panel); }
-.paper { position: absolute; left: 0; top: 0; width: 210mm; height: 297mm; padding: 10mm; transform-origin: 0 0; display: flex; flex-direction: column; gap: 5mm; background: var(--panel); color: var(--ink); font-family: var(--font-body); line-height: 1.35; --cut-fs: 22pt; }
-.paper.n3, .paper.n4 { --cut-fs: 18pt; }
-.paper.n5, .paper.n6 { --cut-fs: 16pt; }
-.paper.n7, .paper.n8 { --cut-fs: 14pt; }
-.paper-title { margin: 0; font-size: 26pt; line-height: 1.2; font-weight: var(--fw-bold); padding-bottom: 2mm; border-bottom: 1.2mm solid var(--ink); overflow-wrap: anywhere; }
-.paper-empty { margin: 0; font-size: 16pt; color: var(--muted); }
-.paper-grid { flex: 1 1 0; min-height: 0; display: grid; gap: 4mm; grid-template-columns: minmax(0, 1fr); grid-auto-rows: minmax(0, 1fr); }
+.paper { --mm: 1mm; --pt: 1pt; position: absolute; left: 0; top: 0; width: calc(210 * var(--mm)); height: calc(297 * var(--mm)); padding: calc(10 * var(--mm)); transform-origin: 0 0; display: flex; flex-direction: column; gap: calc(5 * var(--mm)); background: var(--panel); color: var(--ink); font-family: var(--font-body); line-height: 1.35; --cut-fs: calc(22 * var(--pt)); }
+.paper.n3, .paper.n4 { --cut-fs: calc(18 * var(--pt)); }
+.paper.n5, .paper.n6 { --cut-fs: calc(16 * var(--pt)); }
+.paper.n7, .paper.n8 { --cut-fs: calc(14 * var(--pt)); }
+.paper-title { margin: 0; font-size: calc(26 * var(--pt)); line-height: 1.2; font-weight: var(--fw-bold); padding-bottom: calc(2 * var(--mm)); border-bottom: calc(1.2 * var(--mm)) solid var(--ink); overflow-wrap: anywhere; }
+.paper-empty { margin: 0; font-size: calc(16 * var(--pt)); color: var(--muted); }
+.paper-grid { flex: 1 1 0; min-height: 0; display: grid; gap: calc(4 * var(--mm)); grid-template-columns: minmax(0, 1fr); grid-auto-rows: minmax(0, 1fr); }
 .paper-grid.cols2 { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-.cut { position: relative; min-width: 0; min-height: 0; overflow: hidden; display: flex; flex-direction: column; gap: 2mm; padding: 3mm; border: .5mm solid var(--line-strong); border-radius: var(--r-2); }
-.cut.side { flex-direction: row; gap: 4mm; }
+.cut { position: relative; min-width: 0; min-height: 0; overflow: hidden; display: flex; flex-direction: column; gap: calc(2 * var(--mm)); padding: calc(3 * var(--mm)); border: calc(.5 * var(--mm)) solid var(--line-strong); border-radius: var(--r-2); }
+.cut.side { flex-direction: row; gap: calc(4 * var(--mm)); }
 .cut.span { grid-column: 1 / -1; }
 .cut-photo { flex: 1 1 0; min-width: 0; min-height: 0; display: flex; align-items: center; justify-content: center; }
 .cut.side .cut-photo { flex: 0 0 56%; }   /* 너비는 print.js 의 best() 가 사진 비에 맞춰 다시 정한다(35~70%) */
 .cut-photo img { display: block; width: 100%; height: 100%; object-fit: contain; }
-.cut-text { flex: none; margin: 0; padding-left: 11mm; min-height: 9mm; font-size: var(--cut-fs); font-weight: var(--fw-medium); white-space: pre-wrap; overflow-wrap: anywhere; }
+.cut-text { flex: none; margin: 0; padding-left: calc(11 * var(--mm)); min-height: calc(9 * var(--mm)); font-size: var(--cut-fs); font-weight: var(--fw-medium); white-space: pre-wrap; overflow-wrap: anywhere; }
 .cut-photo + .cut-text { padding-left: 0; }
 .cut.side .cut-text { flex: 1 1 0; min-width: 0; align-self: center; }
-.cut-no { position: absolute; left: 2mm; top: 2mm; z-index: 1; width: 9mm; height: 9mm; display: grid; place-items: center; border: .6mm solid var(--ink); border-radius: var(--r-pill); background: var(--panel); font-size: 14pt; line-height: 1; font-weight: var(--fw-bold); }
+.cut-no { position: absolute; left: calc(2 * var(--mm)); top: calc(2 * var(--mm)); z-index: 1; width: calc(9 * var(--mm)); height: calc(9 * var(--mm)); display: grid; place-items: center; border: calc(.6 * var(--mm)) solid var(--ink); border-radius: var(--r-pill); background: var(--panel); font-size: calc(14 * var(--pt)); line-height: 1; font-weight: var(--fw-bold); }
 /* 인쇄: 「인쇄」를 누르면 종이가 문서 맨 바깥(#paper-out)으로 옮겨지고 그것만 찍힌다. 쪽 여백 0 · 종이 안쪽 여백 10mm. */
 @page paper { size: A4 portrait; margin: 0; }
 #paper-out { display: none; }
 @media print {
   html.paper-on body > * { display: none !important; }
-  html.paper-on body > #paper-out { display: block !important; page: paper; }
+  html.paper-on body > #paper-out { display: block !important; }
   html.paper-on, html.paper-on body { margin: 0; padding: 0; background: var(--panel); }
+  html.paper-on body { page: paper; }
   #paper-out .paper { position: static; width: 100%; height: 100vh; transform: none; print-color-adjust: exact; -webkit-print-color-adjust: exact; break-inside: avoid; }
+  /* 어떤 용지를 골라도 한 장(설계 39장): 종이 안의 mm · pt 를 「쪽 너비의 1/210」로 바꿔 통째로 줄고 는다. 높이는 너비 × 297/210 — 100vh 는 휴대폰 인쇄에서 쪽 높이가 아니다 */
+  @supports (width: 1cqw) {
+    html.paper-on body > #paper-out { container-type: inline-size; }
+    #paper-out .paper { --mm: calc(100cqw / 210); --pt: calc(100cqw / 210 * 0.3528); width: 100%; height: auto; aspect-ratio: 210 / 295; overflow: hidden; }
+  }
 }
 /* 면 규칙(docs/SHELL-DESIGN.md 20장): 판 · 카드 · 묶음 같은 면은 모두 1px 윤곽선을 가진다. 흰 면 = --panel + --line · 관리자용 색면 = --own-soft + --own-line(또는 --own).
    색면에 윤곽선을 빼먹으면 tools/check-ui.sh 가 막는다. */
