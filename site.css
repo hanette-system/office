@@ -336,6 +336,8 @@ table.inv td.num input { width: 96px; font-weight: var(--fw-bold); }
 .buy table.buylist td.item { font-weight: var(--fw-bold); font-size: var(--fs-strong); min-width: 160px; overflow-wrap: anywhere; }
 .buy table.buylist td.note { min-width: 140px; overflow-wrap: anywhere; }
 .buy table.buylist td.flag label.check { display: inline-flex; gap: 6px; align-items: center; white-space: nowrap; min-height: var(--tap); }
+/* 날짜 자리를 미리 잡아 둔다: 체크하기 전에도 칸 너비가 같다(체크해도 표가 안 늘어난다) */
+.buy table.buylist td.flag label.check .hint { display: inline-block; min-width: 10ch; }
 .buy table.buylist td.flag input[type="checkbox"] { width: 24px; height: 24px; }
 .buy table.buylist td.acts { white-space: nowrap; text-align: right; }
 .buy table.buylist td.acts button { margin-left: 6px; }
@@ -545,7 +547,7 @@ nav.own a[aria-current="page"] { background: var(--own); color: var(--panel); }
 .tabs a.own { background: var(--own-soft); border-color: var(--own); color: var(--own); }
 .tabs a.own[aria-current="page"] { background: var(--own); border-color: var(--own); color: var(--panel); }
 button.own:not(.armed) { background: var(--own-soft); border-color: var(--own); color: var(--own); }
-label.check.own { background: var(--own-soft); outline: 1px solid var(--own); border-radius: var(--r-1); padding: 0 var(--sp-1); }
+label.check.own { background: var(--own-soft); border-radius: var(--r-1); padding: 0 var(--sp-1); }   /* 체크 칸 표시는 색면만(윤곽선 없음 · 회원님 12-13 · 20장 예외) */
 /* 두 단: 단은 display: contents 라 문들이 한 격자에 놓인다(셸이 줄 번호를 준다) — 같은 줄의 왼쪽 · 오른쪽 문 높이가 같다 */
 .doors.two { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: stretch; }
 .doorcol { display: contents; }
