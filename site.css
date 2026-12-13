@@ -555,7 +555,7 @@ table.plain a.rowlink { display: block; min-height: var(--tap); line-height: var
   /* 어떤 용지를 골라도 한 장(설계 39장): 종이 안의 mm · pt 를 「쪽 너비의 1/210」로 바꿔 통째로 줄고 는다. 높이는 너비 × 297/210 — 100vh 는 휴대폰 인쇄에서 쪽 높이가 아니다 */
   @supports (width: 1cqw) {
     html.paper-on body > #paper-out { container-type: inline-size; }
-    #paper-out .paper { --mm: calc(100cqw / 210); --pt: calc(100cqw / 210 * 0.3528); width: 100%; height: auto; aspect-ratio: 210 / 295; overflow: hidden; }
+    #paper-out .paper { --mm: calc(100cqw / 210); --pt: calc(100cqw / 210 * 0.3528); width: 100%; height: auto; aspect-ratio: 210 / 295; max-height: 100vh; overflow: hidden; }
   }
 }
 /* 면 규칙(docs/SHELL-DESIGN.md 20장): 판 · 카드 · 묶음 같은 면은 모두 1px 윤곽선을 가진다. 흰 면 = --panel + --line · 관리자용 색면 = --own-soft + --own-line(또는 --own).
