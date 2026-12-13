@@ -40,9 +40,14 @@ window.HanetteUI = (function () {
   }
   // 화면 안 알림 한 줄(저장했습니다 · 하지 못했습니다). 글이 없으면 아무것도 두지 않는다.
   function note(id, text, isBad) { return text ? el("p", { class: isBad ? "warn" : "notice", role: "status", id: id, text: text }) : null; }
+  // 읽기 번호: 같은 자료를 다시 읽을 때 늦게 온 옛 답이 새 답을 덮지 않게 한다.
+  // var fresh = UI.latest();  읽기 시작: var mine = fresh();  답이 오면: if (!mine()) return;
+  function latest() { var n = 0; return function () { var my = ++n; return function () { return my === n; }; }; }
   // 화면 등록: 화면 js 는 모두 screen(이름, 담는 칸의 class, mount) 한 꼴로 자신을 알린다.
   // 셸이 그 화면을 처음 열 때 mount(box, ctx) 를 한 번 부른다. ctx = { db, name, isOwner, userId, can(권한 이름) }
+  // mount 는 { busy(), show() } 를 돌려준다. busy() = 적던 것이 있나(셸이 창을 닫을 때 묻고, 화면은 show 에서 다시 읽을지 정한다).
+  // show() = 다른 화면에 다녀와 다시 붙을 때 셸이 부른다(처음 올릴 때는 부르지 않는다). 적던 것이 없으면 자료를 다시 읽는다.
   var screens = {};
   function screen(key, cls, mount) { screens[key] = { cls: cls, mount: mount }; }
-  return { screen: screen, screens: screens, note: note, el: el, ok: ok, okAll: okAll, why: why, notReadyPanel: notReadyPanel, fail: fail, notReady: notReady, rls: rls, won: won, token: token, toast: toast };
+  return { screen: screen, screens: screens, latest: latest, note: note, el: el, ok: ok, okAll: okAll, why: why, notReadyPanel: notReadyPanel, fail: fail, notReady: notReady, rls: rls, won: won, token: token, toast: toast };
 })();

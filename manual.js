@@ -134,13 +134,16 @@ window.HanetteUI.screen("manual", "tabwrap manualwrap", function (box, ctx) {
     }
     syncing = false;
   }
+  var fresh = UI.latest();
   async function fetchAll() {
+    var mine = fresh();
     var results = await Promise.all(TABLES.map(function (T) {
       var q = db.from(T.table).select("*");
       if (!T.noOrder) q = q.order("sort_order");
       return q.order("id");
     }));
     UI.okAll(results);
+    if (!mine()) return;
     // 이번에 새로 만든 줄은 화면 안의 id 가 임시 id 다. 보고 있던 제품을 놓치지 않게 서버 id 로 옮겨 둔다.
     function keep(v) { var d = v && ids.products ? ids.products[v] : null; return d == null ? "" : "g" + d; }
     currentProduct = keep(currentProduct); boardProduct = keep(boardProduct); selected = null;
@@ -546,7 +549,6 @@ window.HanetteUI.screen("manual", "tabwrap manualwrap", function (box, ctx) {
     view.appendChild(route === "board" ? viewBoard() : route === "products" ? viewProducts() : viewTasks());
   }
   document.addEventListener("keydown", function (e) { if (e.key === "Escape" && selected && root.isConnected) { selected = null; render(); } });
-  window.addEventListener("beforeunload", function (e) { if (dirty || syncing) { e.preventDefault(); e.returnValue = ""; } });
   // 다른 창에 다녀오면 다른 사람이 고친 내용을 받아 온다(저장할 것이 남아 있지 않을 때만)
   window.addEventListener("focus", function () { if (loaded && root.isConnected && !dirty && !syncing) reload(); });
 
@@ -563,4 +565,7 @@ window.HanetteUI.screen("manual", "tabwrap manualwrap", function (box, ctx) {
   window.addEventListener("hashchange", function () { if (window.HanetteRoute.page() === "manual") go(); });
   box.appendChild(tabs); box.appendChild(root);
   go(); reload();
+  // 적던 것: 아직 서버에 보내지 않은 고침 · 보내는 중. 창 닫기 묻기는 셸이 이 busy 로 한다.
+  function unsaved() { return dirty || syncing; }
+  return { busy: unsaved, show: function () { if (loaded && !unsaved()) reload(); } };
 });

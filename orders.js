@@ -12,9 +12,14 @@ window.HanetteOrders = function (app, DATA, API) {
     "900000003\t800000002\t시험-다라\t하네뜨목장 짜지않은 스트링 치즈 110g, 손으로 만드는 우유치즈, 아이들 안심간식\t\t3\t31000\t부산광역시 시험구 시험길 2\t010-0000-0000\t=부재 시 문 앞\t00000\t시험-다라\t5",
     "900000004\t800000003\t시험-마바\t지어낸 새 상품 이름\t\t1\t5000\t대전광역시 시험구 시험로 3\t010-0000-0000\t\t00000\t시험-마바\t40"].join("\n");
 
-  var itemByLabel = {};
-  DATA.items.forEach(function (i) { itemByLabel[i.label] = i; });
-  var nameKeys = Object.keys(DATA.names).sort(function (a, b) { return b.length - a.length; });
+  var itemByLabel = {}, nameKeys = [];
+  // 제품 자료에서 찾기 표를 짓는다(처음 한 번 · 돌아올 때 자료를 다시 읽은 뒤)
+  function index() {
+    itemByLabel = {};
+    DATA.items.forEach(function (i) { itemByLabel[i.label] = i; });
+    nameKeys = Object.keys(DATA.names).sort(function (a, b) { return b.length - a.length; });
+  }
+  index();
   var REGION = /(특별시|광역시|특별자치|경기|강원|충북|충남|충청|전북|전남|전라|경북|경남|경상|제주|서울|부산|대구|인천|광주|대전|울산|세종)/;
   var CH = { naver: "네이버", idus: "아이디어스", phone: "건별주문" }, PREFIX = { naver: "N", idus: "I", phone: "P" };
   function esc(s) { return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); }
@@ -1186,5 +1191,9 @@ window.HanetteOrders = function (app, DATA, API) {
   // 시험 고리: 시험 틀에서만 건다(파일 머리의 TEST). 실제 사이트에는 이 값이 없어 아무것도 바깥에 내놓지 않는다.
   if (TEST) { window.__parse = parse; window.__calc = calc; window.__state = function () { return allOrders().map(function (o) { return { ch: o.channel, no: o.orderNo, name: o.name, lines: o.lines, p: problems(o), c: calc(o) }; }); }; }
   render();
+  // 적던 것: 올린 파일 · 붙여 넣은 글 · 건별주문 · 송장 파일 · 열린 창 · 저장하는 중
+  function dirty() { return busy || fileBusy || !!modal || tables.length > 0 || singles.length > 0 || trackings.length > 0 || idusForms.length > 0 || !!curRaw.trim() || Object.keys(edits).length > 0; }
+  // refresh(새 제품 자료): 적던 것이 없을 때만 셸 쪽(orders-api.js)이 부른다. 같은 DATA 를 채워 넣고 찾기 표를 다시 짓는다.
+  return { busy: dirty, refresh: function (d) { DATA.items = d.items; DATA.names = d.names; DATA.aliases = d.aliases; DATA.boxes = d.boxes; index(); render(); } };
 };
 })();

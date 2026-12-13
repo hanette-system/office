@@ -147,6 +147,7 @@ window.HanetteUI.screen("orders", "orders", function (box, ctx) {
       }
     };
   }
+  var inner = null, fresh = UI.latest();
   // 붙여 넣은 내용은 이 화면 안에서만 계산한다. 서버로 보내거나 저장하지 않는다(저장 단추를 누를 때만 서버 함수로 간다).
   box.appendChild(el("p", { class: "hint", role: "status", text: "제품 목록을 불러오는 중입니다." }));
   loadProductData().then(function (data) {
@@ -158,9 +159,16 @@ window.HanetteUI.screen("orders", "orders", function (box, ctx) {
       return;
     }
     var api = ordersApi(); api.prep = prepApi();   // 발송 준비표는 주문 취합의 탭이다
-    window.HanetteOrders(box, data, api);
+    inner = window.HanetteOrders(box, data, api);
   }, function (e) {
     box.textContent = "";
     box.appendChild(el("p", { class: "warn", role: "alert", text: "제품 목록을 불러오지 못했습니다: " + fail(e) }));
   });
+  function dirty() { return !!inner && inner.busy(); }
+  // 돌아올 때: 올린 주문 · 적던 글이 없으면 제품 자료를 다시 읽어 넣는다(제품 등록에서 고친 것이 보이게). 실패하면 전 자료를 그대로 쓴다.
+  return { busy: dirty, show: function () {
+    if (!inner || dirty()) return;
+    var mine = fresh();
+    loadProductData().then(function (d) { if (mine() && !dirty() && d.items.length) inner.refresh(d); }, function () {});
+  } };
 });

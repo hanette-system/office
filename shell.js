@@ -75,7 +75,7 @@
     if (sub && sub.textContent !== p[1]) sub.textContent = p[1];
     document.title = PAGE === "home" ? SITE : p[0] + " · " + SITE;
   }
-  var held = {}, member = null, userId = null;   // held = 올려 둔 화면(이름 → 담는 칸)
+  var held = {}, inst = {}, member = null, userId = null;   // held = 올려 둔 화면(이름 → 담는 칸) · inst = 그 화면이 mount 에서 돌려준 { busy, show }
   var rules = null;   // { key: 직원에게 열렸는가 }. null = 서버에 권한 표가 아직 없음(그때는 전처럼 구성원이면 다 쓴다)
   var NEED = { orders: ["orders"], manual: ["manual"], stock: ["inv_count", "inv_day", "inv_soon", "inv_stats"], products: ["products"], board: ["board"], buy: ["buy"] };
   function can(key) { return !!member && (member.role === "owner" || (!rules && key !== "board") || (!!rules && rules[key] === true)); }
@@ -189,17 +189,24 @@
     var h = held[PAGE], sc = UI.screens[PAGE];
     if (!h) {
       h = held[PAGE] = el("div", { class: sc.cls });
-      sc.mount(h, { db: db, name: member.name, isOwner: member.role === "owner", userId: userId, can: can });
+      inst[PAGE] = sc.mount(h, { db: db, name: member.name, isOwner: member.role === "owner", userId: userId, can: can }) || {};
+      show([h]);
+    } else if (!h.isConnected) {
+      show([h]);
+      if (inst[PAGE].show) inst[PAGE].show();   // 다녀온 화면: 적던 것이 없으면 자료를 다시 읽는다
     }
-    if (!h.isConnected) show([h]);
   }
   window.addEventListener("hashchange", draw);
+  // 적던 것이 남은 화면이 하나라도 있으면 창을 닫을 때 한 번 묻는다(화면 사이 이동은 묻지 않는다 · 화면이 살아 있으므로)
+  window.addEventListener("beforeunload", function (e) {
+    if (Object.keys(inst).some(function (k) { return inst[k].busy && inst[k].busy(); })) { e.preventDefault(); e.returnValue = ""; }
+  });
 
   var stage = "";     // "" | "in"
 
   function signedIn(session) {
     if (userId === session.user.id && member) return; // 토큰 갱신 때마다 화면을 다시 그리지 않는다
-    userId = session.user.id; member = null; rules = null; held = {}; stage = "";
+    userId = session.user.id; member = null; rules = null; held = {}; inst = {}; stage = "";
     if (!(bar && bar.email === session.user.email)) drawWho("", session.user.email); else whoEmail = session.user.email;
     show([el("section", { class: "panel" }, [el("p", { class: "hint", role: "status", text: "확인하는 중입니다." })])]);
     enter(session);
@@ -227,7 +234,7 @@
   // 로그아웃하면 문서를 다시 읽는다: 올려 둔 화면 · 적던 내용 · 올린 주문이 메모리에서 모두 사라진다(공용 태블릿).
   function signedOut() {
     if (userId) { dropBar(); location.reload(); return; }
-    dropBar(); userId = null; member = null; rules = null; held = {}; stage = ""; drawNav(); loginView();
+    dropBar(); userId = null; member = null; rules = null; held = {}; inst = {}; stage = ""; drawNav(); loginView();
   }
 
   db.auth.onAuthStateChange(function (event, session) {

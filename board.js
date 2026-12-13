@@ -8,15 +8,18 @@ window.HanetteUI.screen("board", "board", function (box, ctx) {
   var note = "", bad = false, err = "", missing = false, busy = false, armed = null;
   function say(text, isBad) { note = text; bad = !!isBad; }
   function when(s) { if (!s) return ""; var d = new Date(s); if (isNaN(d)) return ""; function z(n) { return (n < 10 ? "0" : "") + n; } return d.getFullYear() + "-" + z(d.getMonth() + 1) + "-" + z(d.getDate()) + " " + z(d.getHours()) + ":" + z(d.getMinutes()); }
+  var fresh = UI.latest();
   function load() {
+    var mine = fresh();
     return Promise.all([
       db.from("board_posts").select("id, title, body, done, done_at, author, created_at").order("id", { ascending: false }).then(ok),
       db.from("board_comments").select("id, post_id, body, author, created_at").order("id").then(ok)
     ]).then(function (r) {
+      if (!mine()) return;
       posts = r[0]; comments = {};
       r[1].forEach(function (c) { (comments[c.post_id] = comments[c.post_id] || []).push(c); });
       err = ""; missing = false;
-    }, function (e) { if (UI.notReady(e)) missing = true; else err = fail(e); });
+    }, function (e) { if (!mine()) return; if (UI.notReady(e)) missing = true; else err = fail(e); });
   }
   function run(q, done) {
     busy = true; render();
@@ -100,4 +103,7 @@ window.HanetteUI.screen("board", "board", function (box, ctx) {
   }
   render();
   load().then(render);
+  // 적던 것: 새 글 · 고치는 글 · 적던 댓글
+  function dirty() { return busy || !!editId || !!(draft.title.trim() || draft.body.trim()) || Object.keys(cdraft).some(function (k) { return !!String(cdraft[k] || "").trim(); }); }
+  return { busy: dirty, show: function () { if (!dirty()) load().then(render); } };
 });

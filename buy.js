@@ -19,7 +19,9 @@ window.HanetteUI.screen("buy", "board buy", function (box, ctx) {
     try { var u = new URL(v); if ((u.protocol !== "https:" && u.protocol !== "http:") || u.hostname.indexOf(".") < 0 || /\s/.test(v) || v.length > 1000) return undefined; return v; } catch (e) { return undefined; }
   }
   function host(v) { try { return new URL(v).hostname.replace(/^www\./, ""); } catch (e) { return "링크"; } }
+  var fresh = UI.latest();
   function load() {
+    var mine = fresh();
     return Promise.all([
       // 구매 링크 칸(link)은 서버 준비(SQL) 뒤에만 있다. 없으면 빼고 읽는다.
       db.from("buy_items").select(COLS + ", link").order("id", { ascending: false }).limit(1000).then(function (r) {
@@ -28,8 +30,8 @@ window.HanetteUI.screen("buy", "board buy", function (box, ctx) {
         hasLink = false; return db.from("buy_items").select(COLS).order("id", { ascending: false }).limit(1000).then(ok);
       }),
       db.from("supplies").select("id, name, kind, unit, active").order("name").then(ok)])
-      .then(function (r) { items = r[0]; sups = r[1]; supBy = {}; sups.forEach(function (x) { supBy[x.id] = x; }); err = ""; missing = false; },
-        function (e) { if (UI.notReady(e)) missing = true; else err = fail(e); });
+      .then(function (r) { if (!mine()) return; items = r[0]; sups = r[1]; supBy = {}; sups.forEach(function (x) { supBy[x.id] = x; }); err = ""; missing = false; },
+        function (e) { if (!mine()) return; if (UI.notReady(e)) missing = true; else err = fail(e); });
   }
   function run(q, done) {
     busy = true; render();
@@ -176,4 +178,7 @@ window.HanetteUI.screen("buy", "board buy", function (box, ctx) {
   window.addEventListener("hashchange", function () { if (box.isConnected) { note = ""; render(); } });
   render();
   load().then(render);
+  // 적던 것: 올리던 줄 · 고치는 줄 · 품목 정리에서 고치던 줄
+  function dirty() { return busy || !!editId || !!(draft.item.trim() || String(draft.qty).trim() || draft.note.trim() || draft.link.trim()) || Object.keys(sdraft).some(function (k) { var x = supBy[k], d = sdraft[k]; return !x || d.name !== x.name || d.kind !== (x.kind || "") || d.unit !== (x.unit || "") || !!d.active !== !!x.active; }); }
+  return { busy: dirty, show: function () { if (!dirty()) { sdraft = {}; load().then(render); } } };
 });

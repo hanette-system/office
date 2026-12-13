@@ -13,7 +13,9 @@ window.HanetteUI.screen("products", "products", function (box, ctx) {
   var UNITS = [["ml", "ml (밀리리터)"], ["L", "L (리터)"], ["g", "g (그램)"], ["kg", "kg (킬로그램)"]];
   function sizeOf(t) { var m = /^\s*(\d+(?:\.\d+)?)\s*(ml|l|g|kg)\s*$/i.exec(t || ""); if (!m) return null; var u = m[2].toLowerCase(); return { v: m[1], u: u === "l" ? "L" : u }; }
   var hasShort = false;
+  var fresh = UI.latest();
   function load() {
+    var mine = fresh();
     return Promise.all([
       // 약식 이름 · 박스 단위 칸(short_name · box_qty)은 서버 준비(SQL) 뒤에만 있다
       db.from("products").select("id, name, short_name, box_qty, weight_kg, shelf_days, active").order("id").then(function (r) { if (!r.error) { hasShort = true; return r.data; } hasShort = false; return db.from("products").select("id, name, weight_kg, shelf_days, active").order("id").then(ok); }),
@@ -23,6 +25,7 @@ window.HanetteUI.screen("products", "products", function (box, ctx) {
       db.from("manual_steps").select("product_id, task_id, sort_order, note, parallel, hours").order("sort_order").then(ok),
       db.from("manual_tasks").select("id, name").then(ok)
     ]).then(function (r) {
+      if (!mine()) return;
       var det = {}, ing = {}, task = {};
       r[1].forEach(function (d) { det[d.product_id] = d; });
       r[2].forEach(function (g) { (ing[g.product_id] = ing[g.product_id] || []).push(g); });
@@ -30,6 +33,7 @@ window.HanetteUI.screen("products", "products", function (box, ctx) {
       data = { products: r[0], det: det, ing: ing, manuals: r[3], steps: r[4], task: task };
       err = ""; missing = false;
     }, function (e) {
+      if (!mine()) return;
       if (UI.notReady(e)) missing = true; else err = fail(e);
     });
   }
@@ -190,4 +194,7 @@ window.HanetteUI.screen("products", "products", function (box, ctx) {
   }
   render();
   load().then(render);
+  // 적던 것: 열어 둔 제품 폼
+  function dirty() { return busy || !!form; }
+  return { busy: dirty, show: function () { if (!dirty()) load().then(render); } };
 });

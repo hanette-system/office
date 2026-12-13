@@ -73,7 +73,9 @@ window.HanetteUI.screen("stock", "stock", function (box, ctx) {
   function dateText(l) { var a = []; if (l.made) a.push("생산 " + l.made); if (l.exp) a.push("소비 " + l.exp); return a.length ? a.join(" · ") : "모름"; }
 
   /* ---------- 읽기 ---------- */
+  var fresh = UI.latest();
   function loadBase() {
+    var mine = fresh();
     return Promise.all([
       db.from("inv_places").select("id, name, sort, active").order("sort").order("id").then(ok),
       db.from("inv_people").select("id, name, active").order("name").then(ok),
@@ -81,6 +83,7 @@ window.HanetteUI.screen("stock", "stock", function (box, ctx) {
       db.from("products").select("id, name, short_name, box_qty, shelf_days, active").order("id").then(function (r) { return r.error ? db.from("products").select("id, name, shelf_days, active").order("id").then(ok) : r.data; }),
       db.from("inv_lines").select("made_date").limit(1).then(function (r) { return !r.error; })
     ]).then(function (r) {
+      if (!mine()) return;
       dual = r[3];
       places = r[0]; people = r[1]; products = r[2]; pname = {}; plname = {}; shelf = {}; box1 = {};
       products.forEach(function (p) { pname[p.id] = p.name; shelf[p.id] = p.shelf_days; if (p.box_qty > 0) box1[p.id] = +p.box_qty; });
@@ -654,4 +657,10 @@ window.HanetteUI.screen("stock", "stock", function (box, ctx) {
   window.addEventListener("hashchange", function () { if (box.isConnected && window.HanetteRoute.page() === "stock") render(); });
   render();
   loadBase().then(render, function (e) { if (notReady(e)) missing = true; else loadErr = fail(e); render(); });
+  // 적던 것: 「더하기」 줄에 넣던 값 · 저장하는 중 · 작성자를 묻는 중(고르기 전의 할 일이 걸려 있다)
+  function dirty() {
+    return busy || !!pending || Object.keys(drafts).some(function (k) { var d = drafts[k]; return !!(d.prod || String(d.qty).trim() || d.made || d.exp || d.unk || String(d.note).trim()); });
+  }
+  // 돌아올 때 다시 읽는 것은 제품 · 공간 · 사람 목록뿐이다. 세던 표(그날의 줄)와 고른 작성자는 그대로 둔다.
+  return { busy: dirty, show: function () { if (loaded && !dirty()) loadBase().then(render, function () {}); } };
 });

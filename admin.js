@@ -8,14 +8,17 @@ window.HanetteUI.screen("admin", "admin", function (box, ctx) {
   var ROLE = { owner: "관리자", staff: "직원", director: "직원(디렉터)", none: "등록 안 됨" };
   var accounts = null, rules = null, note = "", bad = false, err = "", missing = false, busy = false;
   function say(text, isBad) { note = text; bad = !!isBad; }
+  var fresh = UI.latest();
   function load() {
+    var mine = fresh();
     return Promise.all([db.rpc("list_accounts"), db.from("access_rules").select("key, label, staff, sort").order("sort")]).then(function (r) {
+      if (!mine()) return;
       if (r[0].error || r[1].error) {
         var e = r[0].error || r[1].error;
         if (UI.notReady(e)) missing = true; else err = fail(e);
         return;
       }
-      accounts = r[0].data.map(function (a) { return { user_id: a.user_id, email: a.email, last: a.last_sign_in_at, name: a.name || "", role: a.role || "none", was: a.role || "none" }; });
+      accounts = r[0].data.map(function (a) { return { user_id: a.user_id, email: a.email, last: a.last_sign_in_at, name: a.name || "", name0: a.name || "", role: a.role || "none", was: a.role || "none" }; });
       rules = r[1].data; err = "";
     });
   }
@@ -29,7 +32,7 @@ window.HanetteUI.screen("admin", "admin", function (box, ctx) {
     q.then(function (r) {
       busy = false;
       if (r.error) { say("바꾸지 못했습니다: " + (/owner/i.test(r.error.message) ? "관리자는 언제나 한 명 이상 있어야 합니다." : r.error.message), true); a.role = a.was; render(); return; }
-      a.was = a.role; a.name = a.role === "none" ? "" : name;
+      a.was = a.role; a.name = a.name0 = a.role === "none" ? "" : name;
       say(a.email + " → " + ROLE[a.role] + " 으로 저장했습니다."); render();
     });
   }
@@ -84,4 +87,7 @@ window.HanetteUI.screen("admin", "admin", function (box, ctx) {
   }
   render();
   load().then(render, function (e) { err = fail(e); render(); });
+  // 적던 것: 이름 · 역할을 바꿔 놓고 아직 저장하지 않은 계정 줄
+  function dirty() { return busy || !!(accounts || []).some(function (a) { return a.role !== a.was || a.name !== a.name0; }); }
+  return { busy: dirty, show: function () { if (!dirty()) load().then(render, function (e) { err = fail(e); render(); }); } };
 });
