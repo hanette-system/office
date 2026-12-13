@@ -1,8 +1,9 @@
 // 하네뜨 백오피스 · 사용자와 권한 (관리자만)
 // 위: 로그인 계정마다 이름과 역할(관리자 · 직원 · 등록 안 됨). 아래: 화면마다 직원에게 열지 말지.
 // 계정을 새로 만드는 일은 Supabase 화면에서 한다(이 사이트는 가입을 받지 않는다). 화면 글자는 모두 textContent 로 넣는다.
-window.HanetteAdmin = function (box, db, opts) {
+window.HanetteUI.screen("admin", "admin", function (box, ctx) {
   "use strict";
+  var db = ctx.db, opts = ctx;
   var UI = window.HanetteUI, el = UI.el, fail = UI.fail;
   var ROLE = { owner: "관리자", staff: "직원", director: "직원(디렉터)", none: "등록 안 됨" };
   var accounts = null, rules = null, note = "", bad = false, err = "", missing = false, busy = false;
@@ -77,10 +78,10 @@ window.HanetteAdmin = function (box, db, opts) {
     if (missing) { box.appendChild(el("section", { class: "panel" }, [el("h2", { text: "사용자와 권한이 아직 서버에 준비되지 않았습니다" }), el("p", { class: "hint", text: "서버 준비(SQL)를 마친 뒤에 쓸 수 있습니다." })])); return; }
     if (!accounts) { box.appendChild(el("section", { class: "panel" }, [el("p", { class: err ? "warn" : "hint", role: "status", text: err ? "불러오지 못했습니다: " + err : "불러오는 중입니다." })])); return; }
     box.appendChild(el("div", { class: "stack" }, [
-      note ? el("p", { class: bad ? "warn" : "notice", role: "status", id: "admin-note", text: note }) : null,
+      UI.note("admin-note", note, bad),
       accountsView(), rulesView()]));
     var f = keep && document.getElementById(keep); if (f) f.focus();
   }
   render();
   load().then(render, function (e) { err = fail(e); render(); });
-};
+});

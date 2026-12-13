@@ -2,8 +2,9 @@
 // 탭: 세기 · 날짜별 보기 · 소비기한 임박 · 추이와 통계 · 설정(관리자). 어느 탭이 보이는지는 관리자 화면의 권한이 정한다.
 // 공용 계정 하나로 여러 사람이 쓰므로, 누가 셌는지는 이름을 골라서 줄마다 남긴다.
 // 화면 글자는 모두 textContent 로 넣는다.
-window.HanetteStock = function (box, db, opts) {
+window.HanetteUI.screen("stock", "stock", function (box, ctx) {
   "use strict";
+  var db = ctx.db, opts = ctx;
   var UI = window.HanetteUI, el = UI.el, ok = UI.ok, fail = UI.fail, notReady = UI.notReady;
   var can = opts.can, isOwner = !!opts.isOwner;
   var TABS = [["count", "세기", "inv_count"], ["day", "날짜별 보기", "inv_day"], ["soon", "소비기한 임박", "inv_soon"], ["stats", "추이와 통계", "inv_stats"], ["setup", "설정", null]];
@@ -653,4 +654,4 @@ window.HanetteStock = function (box, db, opts) {
   window.addEventListener("hashchange", function () { if (box.isConnected && window.HanetteRoute.page() === "stock") render(); });
   render();
   loadBase().then(render, function (e) { if (notReady(e)) missing = true; else loadErr = fail(e); render(); });
-};
+});

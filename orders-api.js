@@ -1,0 +1,167 @@
+// 하네뜨 백오피스 · 주문 취합 화면의 서버 길(제품 자료 읽기 · 주문 저장/읽기 · 발송 준비표 읽기)과 화면 등록
+// 계산과 화면은 orders.js · prep.js 에 있다. 여기는 서버와 오가는 길만 둔다.
+window.HanetteUI.screen("orders", "orders", function (box, ctx) {
+  "use strict";
+  var UI = window.HanetteUI, el = UI.el, fail = UI.fail, db = ctx.db;
+  // 제품 자료는 로그인한 구성원만 서버에서 받는다(사이트 파일에 두지 않는다).
+  // 꼴: items[{label, kg, parts}] · names{부르는 이름 → 판매 단위} · aliases{naver, idus}{상품명 → 판매 단위} · boxes[[박스, 최대무게, 부피, 크기, 택배사]]
+  function loadProductData() {
+    return Promise.all([
+      db.from("items").select("id, label, weight_kg").eq("active", true).order("id"),
+      db.from("products").select("id, name"),
+      db.from("item_components").select("item_id, product_id, qty"),
+      db.from("channel_aliases").select("channel, source_text, item_id"),
+      db.from("box_rules").select("box, max_weight_kg, volume, size_label, carrier").order("max_weight_kg")
+    ]).then(function (r) {
+      var bad = r.filter(function (x) { return x.error; })[0];
+      if (bad) throw new Error(bad.error.message);
+      var pname = {}, label = {}, parts = {};
+      r[1].data.forEach(function (p) { pname[p.id] = p.name; });
+      r[0].data.forEach(function (i) { label[i.id] = i.label; });
+      r[2].data.forEach(function (c) { if (pname[c.product_id]) { (parts[c.item_id] = parts[c.item_id] || {})[pname[c.product_id]] = c.qty; } });
+      var data = { items: [], names: {}, aliases: { naver: {}, idus: {} }, boxes: [] };
+      r[0].data.forEach(function (i) {
+        data.items.push({ label: i.label, kg: parseFloat(i.weight_kg), parts: parts[i.id] || null });
+        [i.label, i.label.replace(/ /g, ""), i.label.replace(/-/g, "")].forEach(function (n) { if (n && !data.names[n]) data.names[n] = i.label; });
+      });
+      r[3].data.forEach(function (a) {
+        var to = label[a.item_id]; if (!to) return;
+        if (a.channel === "naver" || a.channel === "idus") data.aliases[a.channel][a.source_text.split(/\s+/).filter(Boolean).join(" ")] = to;
+        else if (!data.names[a.source_text]) data.names[a.source_text] = to;
+      });
+      r[4].data.forEach(function (b) { data.boxes.push([b.box, parseFloat(b.max_weight_kg), b.volume, b.size_label, b.carrier === "post" ? "우체국" : "CJ"]); });
+      return data;
+    });
+  }
+  // 주문을 서버에 남기고 읽는 길. 쓰기는 서버 함수 둘(save_orders · save_tracking)로만 한다: 한 묶음이 통째로 들어가거나 통째로 안 들어간다.
+  function ordersApi() {
+    function ok(r) {
+      if (r.error) {
+        // 서버 함수가 아직 없을 때(관리자가 SQL 을 넣기 전)의 안내
+        if (r.error.code === "PGRST202" || /Could not find the function/i.test(r.error.message || "")) throw new Error("서버에 이 기능이 아직 준비되지 않았습니다. 관리자가 준비를 마친 뒤에 쓸 수 있습니다.");
+        throw new Error(r.error.message);
+      }
+      return r.data;
+    }
+    return {
+      save: function (shipDate, rows) { return db.rpc("save_orders", { p_ship_date: shipDate, p_orders: rows }).then(ok); },
+      saveTracking: function (rows) { return db.rpc("save_tracking", { p_rows: rows }).then(ok); },
+      pending: function () {
+        return db.from("orders").select("channel, channel_order_no, recipient_name, phone").is("tracking_no", null).order("id").limit(2000).then(ok)
+          .then(function (d) { return d.map(function (r) { return { channel: r.channel, order_no: r.channel_order_no, name: r.recipient_name, phone: r.phone || "" }; }); });
+      },
+      // 저장한 주문 하나를 고치려고 읽는다(품목 줄까지)
+      one: function (channel, orderNo) {
+        return db.from("orders").select("id, channel, channel_order_no, recipient_name, phone, zip, address, message, order_amount, grade, gift, tracking_no, updated_at")
+          .eq("channel", channel).eq("channel_order_no", orderNo).limit(1).then(ok).then(function (d) {
+            if (!d.length) throw new Error("그 주문을 찾지 못했습니다. 새로 고친 뒤 다시 해 주세요.");
+            var o = d[0];
+            return Promise.all([db.from("order_lines").select("source_product, item_id, qty").eq("order_id", o.id).order("id").then(ok), db.from("items").select("id, label").then(ok)]).then(function (r) {
+              var label = {}; r[1].forEach(function (i) { label[i.id] = i.label; });
+              return { channel: o.channel, orderNo: o.channel_order_no, name: o.recipient_name, phone: o.phone || "", zip: o.zip || "", addr: o.address, memo: o.message || "",
+                amount: o.order_amount, grade: o.grade || "", gift: o.gift, tracking_no: o.tracking_no, seen: o.updated_at || null,
+                lines: r[0].map(function (l) { return { src: l.source_product, label: label[l.item_id] || "", qty: l.qty }; }) };
+            });
+          });
+      },
+      // 저장하려는 주문 가운데 서버에 이미 있는 것을 품목 줄까지 읽는다(저장 전에 견주어 보려고). keys = [{channel, orderNo}]
+      many: function (keys) {
+        var want = {}, nos = [], chunks = [];
+        keys.forEach(function (k) { if (!want["|" + k.orderNo]) { want["|" + k.orderNo] = 1; nos.push(k.orderNo); } want[k.channel + "|" + k.orderNo] = 1; });
+        for (var i = 0; i < nos.length; i += 100) chunks.push(nos.slice(i, i + 100));
+        return Promise.all(chunks.map(function (c) {
+          return db.from("orders").select("id, batch_id, channel, channel_order_no, recipient_name, phone, zip, address, message, tracking_no, updated_at").in("channel_order_no", c).then(ok);
+        })).then(function (parts) {
+          var rows = [], ids = [], idChunks = [], bids = [];
+          parts.forEach(function (d) { d.forEach(function (o) { if (want[o.channel + "|" + o.channel_order_no]) { rows.push(o); ids.push(o.id); if (bids.indexOf(o.batch_id) < 0) bids.push(o.batch_id); } }); });
+          if (!rows.length) return [];
+          for (var j = 0; j < ids.length; j += 100) idChunks.push(ids.slice(j, j + 100));
+          return Promise.all([
+            Promise.all(idChunks.map(function (c) { return db.from("order_lines").select("order_id, source_product, item_id, qty").in("order_id", c).order("id").then(ok); })),
+            db.from("items").select("id, label").then(ok),
+            db.from("batches").select("id, ship_date").in("id", bids).then(ok)
+          ]).then(function (r) {
+            var label = {}, dateOf = {}, lines = {};
+            r[1].forEach(function (i) { label[i.id] = i.label; });
+            r[2].forEach(function (b) { dateOf[b.id] = b.ship_date; });
+            r[0].forEach(function (d) { d.forEach(function (l) { (lines[l.order_id] = lines[l.order_id] || []).push({ src: l.source_product, label: label[l.item_id] || "", qty: l.qty }); }); });
+            return rows.map(function (o) {
+              return { channel: o.channel, orderNo: o.channel_order_no, name: o.recipient_name, phone: o.phone || "", zip: o.zip || "", addr: o.address, memo: o.message || "",
+                tracking_no: o.tracking_no, seen: o.updated_at || null, ship_date: dateOf[o.batch_id] || "", lines: lines[o.id] || [] };
+            });
+          });
+        });
+      },
+      // 「둘 다 저장」 때 쓸 번호를 고르려고, 같은 주문번호 뒤에 -2, -3 … 이 붙어 이미 저장된 번호들을 읽는다
+      copies: function (channel, orderNo) {
+        return db.from("orders").select("channel_order_no").eq("channel", channel).like("channel_order_no", orderNo + "-%").limit(200).then(ok)
+          .then(function (d) { return d.map(function (r) { return r.channel_order_no; }); });
+      },
+      edit: function (channel, orderNo, order, seen) { return db.rpc("edit_order", { p_channel: channel, p_order_no: orderNo, p_order: order, p_seen: seen }).then(ok); },
+      remove: function (channel, orderNo) { return db.rpc("delete_order", { p_channel: channel, p_order_no: orderNo }).then(ok); },
+      // 발송일 기간 안의 저장된 주문(저장된 주문 탭 · 건별주문 송장 목록). 서버는 한 번에 1000줄까지만 주므로 나눠 읽는다.
+      range: function (from, to) {
+        return db.from("batches").select("id, ship_date").gte("ship_date", from).lte("ship_date", to).order("ship_date", { ascending: false }).limit(200).then(ok).then(function (bs) {
+          if (!bs.length) return [];
+          var dateOf = {}, all = [];
+          bs.forEach(function (b) { dateOf[b.id] = b.ship_date; });
+          function page(n) {
+            return db.from("orders").select("batch_id, channel, channel_order_no, recipient_name, buyer_name, phone, zip, address, message, label_text, box, carrier, grade, gift, tracking_no")
+              .in("batch_id", bs.map(function (b) { return b.id; })).order("id", { ascending: false }).range(n * 1000, n * 1000 + 999).then(ok).then(function (d) {
+                all = all.concat(d);
+                return d.length === 1000 && n < 9 ? page(n + 1) : all;
+              });
+          }
+          return page(0).then(function (d) {
+            return d.map(function (r) { return { ship_date: dateOf[r.batch_id], channel: r.channel, order_no: r.channel_order_no, name: r.recipient_name, buyer: r.buyer_name || "", phone: r.phone || "", zip: r.zip || "", address: r.address || "", memo: r.message || "",
+              label: r.label_text, box: r.box, carrier: r.carrier, grade: r.grade || "", gift: r.gift || "", tracking_no: r.tracking_no }; });
+          });
+        });
+      }
+    };
+  }
+  // 발송 준비표가 읽는 길: 제품 낱개 수와 박스 수만 센다. 받는 분 이름·연락처·주소는 읽지 않는다.
+  function prepApi() {
+    function ok(r) { if (r.error) throw new Error(r.error.message); return r.data; }
+    function chunks(ids, fn) { // 주문 번호를 200개씩 나눠 묻는다(주소 길이 한도)
+      var parts = []; for (var i = 0; i < ids.length; i += 200) parts.push(ids.slice(i, i + 200));
+      return Promise.all(parts.map(fn)).then(function (rs) { return [].concat.apply([], rs); });
+    }
+    return {
+      batches: function () { return db.from("batches").select("id, ship_date").order("ship_date", { ascending: false }).limit(60).then(ok); },
+      load: function (batchId) {
+        return Promise.all([
+          db.from("products").select("id, name, shelf_days").eq("active", true).order("id").then(ok),
+          db.from("item_components").select("item_id, product_id, qty").then(ok),
+          db.from("box_rules").select("box").order("max_weight_kg").then(ok),
+          db.from("orders").select("id, box, gift").eq("batch_id", batchId).limit(5000).then(ok)
+        ]).then(function (r) {
+          return chunks(r[3].map(function (o) { return o.id; }), function (ids) { return db.from("order_lines").select("item_id, qty").in("order_id", ids).limit(10000).then(ok); }).then(function (lines) {
+            var pname = {}, counts = {}, boxCount = {}, giftCount = {};
+            r[3].forEach(function (o) { if (o.gift) giftCount[o.gift] = (giftCount[o.gift] || 0) + 1; });
+            r[0].forEach(function (p) { pname[p.id] = p.name; });
+            lines.forEach(function (l) { r[1].forEach(function (c) { if (c.item_id === l.item_id && pname[c.product_id]) counts[pname[c.product_id]] = (counts[pname[c.product_id]] || 0) + c.qty * l.qty; }); });
+            r[3].forEach(function (o) { boxCount[o.box || ""] = (boxCount[o.box || ""] || 0) + 1; });
+            return { products: r[0].map(function (p) { return { name: p.name, shelf_days: p.shelf_days }; }), counts: counts, boxes: r[2].map(function (b) { return b.box; }), boxCount: boxCount, giftCount: giftCount, orders: r[3].length };
+          });
+        });
+      }
+    };
+  }
+  // 붙여 넣은 내용은 이 화면 안에서만 계산한다. 서버로 보내거나 저장하지 않는다(저장 단추를 누를 때만 서버 함수로 간다).
+  box.appendChild(el("p", { class: "hint", role: "status", text: "제품 목록을 불러오는 중입니다." }));
+  loadProductData().then(function (data) {
+    box.textContent = "";
+    if (!data.items.length) {
+      box.appendChild(el("section", { class: "panel" }, [
+        el("h2", { text: "제품 목록이 아직 서버에 없습니다" }),
+        el("p", { class: "hint", text: "제품과 무게, 사이트별 상품명을 서버에 한 번 넣어야 이 화면을 쓸 수 있습니다. 관리자에게 알려 주세요." })]));
+      return;
+    }
+    var api = ordersApi(); api.prep = prepApi();   // 발송 준비표는 주문 취합의 탭이다
+    window.HanetteOrders(box, data, api);
+  }, function (e) {
+    box.textContent = "";
+    box.appendChild(el("p", { class: "warn", role: "alert", text: "제품 목록을 불러오지 못했습니다: " + fail(e) }));
+  });
+});

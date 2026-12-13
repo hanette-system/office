@@ -1,13 +1,15 @@
 // 하네뜨 백오피스 · 구매 요청 (직원까지 쓴다)
 // 품목은 서버의 품목 표(supplies)에 한 번만 있고 요청 줄이 그것을 가리킨다(재고 · 회계가 뒤에 같은 품목을 쓴다). 이름을 치면 서버가 찾아 잇거나 새로 만든다.
 // 살 것을 한 줄씩 올린다 → 관리자 컨펌 → 구매 체크 → 수령 체크. 날짜는 서버가 찍는다. 화면 글자는 모두 textContent 로 넣는다.
-window.HanetteBuy = function (box, db, opts) {
+window.HanetteUI.screen("buy", "board buy", function (box, ctx) {
   "use strict";
+  var db = ctx.db, opts = ctx;
   var UI = window.HanetteUI, el = UI.el, ok = UI.ok, fail = UI.fail, won = UI.won;
   var items = null, sups = [], supBy = {}, view = "list", hideDone = false, draft = { item: "", qty: "", note: "", link: "" }, hasLink = false, editId = null, edit = { item: "", qty: "", amount: "", note: "", link: "" }, sdraft = {};
   var KINDS = ["", "원재료", "병·포장재", "소모품", "기타"];
   var note = "", bad = false, err = "", missing = false, busy = false, armed = null;
   function say(text, isBad) { note = text; bad = !!isBad; }
+  var into = null;   // 탭 몸통(그릴 때마다 새로 짓는다)
   function day(s) { if (!s) return ""; var d = new Date(s); if (isNaN(d)) return ""; function z(n) { return (n < 10 ? "0" : "") + n; } return d.getFullYear() + "-" + z(d.getMonth() + 1) + "-" + z(d.getDate()); }
   var COLS = "id, supply_id, item, qty, amount, note, author, user_id, confirmed, confirmed_at, bought, bought_at, received, received_at, created_at";
   // 구매 링크: http(s) 주소만 받는다. 앞머리 없이 치면 https:// 를 붙인다. 빈칸은 "", 주소가 아니면 undefined
@@ -106,10 +108,10 @@ window.HanetteBuy = function (box, db, opts) {
   }
   function supsView() {
     var used = {}; items.forEach(function (r) { used[r.supply_id] = (used[r.supply_id] || 0) + 1; });
-    box.appendChild(el("section", { class: "panel" }, [
+    into.appendChild(el("div", { class: "inner" }, [
       el("h2", { text: "품목 정리" }),
       el("p", { class: "hint", text: "요청을 올릴 때 새 이름을 치면 여기에 품목이 생깁니다. 이름을 바로잡고 분류와 단위를 정해 두면, 뒤에 재고와 회계가 같은 품목으로 이어집니다. 안 쓰는 품목은 「쓰는 중」을 끄면 고르는 목록에서 빠집니다." }),
-      note ? el("p", { class: bad ? "warn" : "notice", role: "status", id: "buy-note", text: note }) : null,
+      UI.note("buy-note", note, bad),
       sups.length ? el("div", { class: "scroll" }, [el("table", { class: "buylist", id: "sup-table" }, [
         el("thead", null, [el("tr", null, ["품목 이름", "분류", "단위", "쓰는 중", "요청", ""].map(function (h) { return el("th", { scope: "col", text: h }); }))]),
         el("tbody", null, sups.map(function (x) {
@@ -141,17 +143,19 @@ window.HanetteBuy = function (box, db, opts) {
     hide.addEventListener("change", function () { hideDone = hide.checked; render(); });
     var seg = el("div", { class: "row buycount" }, [el("span", { class: "hint", id: "buy-count", text: "진행 중 " + nOpen + " · 수령 " + (items.length - nOpen) }), el("label", { class: "check" }, [hide, el("span", { text: "수령한 것 숨기기" })])]);
     // 화면 전환은 다른 화면과 같은 탭 줄(관리자만 화면이 둘이다)
-    if (opts.isOwner) box.appendChild(el("div", { class: "tabs", role: "navigation", "aria-label": "구매 요청 화면" }, [["list", "구매 목록"], ["sups", "품목 정리 " + sups.length]].map(function (f) {
+    // 직원에게는 탭이 「구매 목록」 하나만 보인다. 꼴은 주문 취합 · 재고 관리와 같다(탭 줄 + 붙은 몸통).
+    into = el("section", { class: "panel tabbody" });
+    box.appendChild(el("div", { class: "tabwrap" }, [el("div", { class: "tabs", role: "navigation", "aria-label": "구매 요청 화면" }, [["list", "구매 목록"], opts.isOwner ? ["sups", "품목 정리 " + sups.length] : null].filter(Boolean).map(function (f) {
       return el("a", { href: window.HanetteRoute.href("buy", f[0]), id: "buyview-" + f[0], "aria-current": view === f[0] ? "page" : null, text: f[1] });
-    })));
+    })), into]));
     if (opts.isOwner && view === "sups") { supsView(); var f0 = keep && document.getElementById(keep); if (f0) f0.focus(); return; }
-    box.appendChild(el("datalist", { id: "buy-names" }, names.slice(0, 500).map(function (n) { return el("option", { value: n }); })));
+    into.appendChild(el("datalist", { id: "buy-names" }, names.slice(0, 500).map(function (n) { return el("option", { value: n }); })));
     var itemIn = bind(el("input", { type: "text", id: "buy-item", maxlength: "200", list: "buy-names", autocomplete: "off" }), draft, "item");
     var noteIn = bind(el("input", { type: "text", id: "buy-note-in", maxlength: "1000" }), draft, "note");
     var qtyIn = bind(el("input", { type: "text", id: "buy-qty", inputmode: "decimal", maxlength: "12" }), draft, "qty");
     var linkIn = hasLink ? bind(el("input", { type: "url", id: "buy-link", maxlength: "1000", inputmode: "url", placeholder: "https://" }), draft, "link") : null;
     [itemIn, qtyIn, noteIn, linkIn].filter(Boolean).forEach(function (n) { n.addEventListener("keydown", function (e) { if (e.key === "Enter" && !e.isComposing && !busy) add(); }); });
-    box.appendChild(el("section", { class: "panel" }, [
+    into.appendChild(el("div", { class: "inner" }, [
       el("h2", { text: "살 것 올리기" }),
       el("div", { class: "addrow" }, [
         el("div", { class: "field grow" }, [el("label", { for: "buy-item", text: "품목 (전에 쓴 이름이 있으면 골라 주세요)" }), itemIn]),
@@ -160,9 +164,9 @@ window.HanetteBuy = function (box, db, opts) {
         linkIn ? el("div", { class: "field grow" }, [el("label", { for: "buy-link", text: "구매 링크 (있으면)" }), linkIn]) : null,
         el("button", { type: "button", class: "primary", id: "buy-add", disabled: busy, text: "요청 올리기", onclick: add })]),
       el("p", { class: "hint", text: "입력일과 작성자는 자동으로 들어갑니다. 컨펌은 관리자만, 구매 · 수령 체크는 누구나 할 수 있습니다. 산 뒤에 「고치기」에서 구매 금액을 적어 두면 뒤에 회계에 씁니다." })]));
-    box.appendChild(el("section", { class: "panel" }, [
+    into.appendChild(el("div", { class: "inner" }, [
       el("div", { class: "row between" }, [el("h2", { text: "구매 목록" }), seg]),
-      note ? el("p", { class: bad ? "warn" : "notice", role: "status", id: "buy-note", text: note }) : null,
+      UI.note("buy-note", note, bad),
       shown.length ? el("div", { class: "scroll" }, [el("table", { class: "buylist", id: "buy-table" }, [
         el("thead", null, [el("tr", null, ["입력일", "품목", "수량", "작성자", "컨펌", "구매", "수령", "금액", hasLink ? "링크" : null, "비고", ""].filter(function (h) { return h !== null; }).map(function (h) { return el("th", { scope: "col", class: { "입력일": "date", "작성자": "who", "링크": "link", "비고": "note" }[h] || null, text: h }); }))]),
         el("tbody", null, shown.map(rowView))])])
@@ -172,4 +176,4 @@ window.HanetteBuy = function (box, db, opts) {
   window.addEventListener("hashchange", function () { if (box.isConnected) { note = ""; render(); } });
   render();
   load().then(render);
-};
+});

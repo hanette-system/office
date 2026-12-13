@@ -30,5 +30,11 @@ window.HanetteUI = (function () {
     document.body.appendChild(el("div", { id: "toast", class: "toast" + (isBad ? " bad" : ""), role: "status", text: text }));
     clearTimeout(toastTimer); toastTimer = setTimeout(function () { var t = document.getElementById("toast"); if (t) t.remove(); }, isBad ? 8000 : ms || 4000);
   }
-  return { el: el, ok: ok, fail: fail, notReady: notReady, rls: rls, won: won, token: token, toast: toast };
+  // 화면 안 알림 한 줄(저장했습니다 · 하지 못했습니다). 글이 없으면 아무것도 두지 않는다.
+  function note(id, text, isBad) { return text ? el("p", { class: isBad ? "warn" : "notice", role: "status", id: id, text: text }) : null; }
+  // 화면 등록: 화면 js 는 모두 screen(이름, 담는 칸의 class, mount) 한 꼴로 자신을 알린다.
+  // 셸이 그 화면을 처음 열 때 mount(box, ctx) 를 한 번 부른다. ctx = { db, name, isOwner, userId, can(권한 이름) }
+  var screens = {};
+  function screen(key, cls, mount) { screens[key] = { cls: cls, mount: mount }; }
+  return { screen: screen, screens: screens, note: note, el: el, ok: ok, fail: fail, notReady: notReady, rls: rls, won: won, token: token, toast: toast };
 })();

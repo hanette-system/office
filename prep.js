@@ -1,6 +1,9 @@
 // 하네뜨 오피스 · 발송 준비표 (주문 취합 화면의 셋째 탭. 따로 된 페이지가 아니다 · orders.js 가 탭 안에 붙인다)
 // 서버에 저장된 한 발송일의 주문을 제품 낱개 수량·소비기한·박스 수로 모아 보여 주고, 그림으로 복사한다.
 // 제품 이름·일수는 서버에서 받는다(이 파일에 두지 않는다). 고객 정보는 읽지 않는다.
+// 시험 깃발은 이 파일이 읽힐 때 한 번만 본다. 나중에 켜도 시험 고리는 걸리지 않는다. 사이트 코드에는 이 깃발을 켜는 줄이 없다.
+(function () {
+var TEST = window.__hanetteTest === true;
 window.HanettePrep = function (app, API) {
   "use strict";
   var UI = window.HanetteUI, el = UI.el, fail = UI.fail;
@@ -219,8 +222,8 @@ window.HanettePrep = function (app, API) {
     ]));
     kids.forEach(function (k) { app.appendChild(k); });
   }
-  window.__prep = function () { return data ? model() : null; };
-  window.__prepCanvas = function () { return paint(model()); };
+  // 시험 고리(시험 틀에서만 · orders.js 와 같다)
+  if (TEST) { window.__prep = function () { return data ? model() : null; }; window.__prepCanvas = function () { return paint(model()); }; }
 
   // 주문 취합의 「발송 준비표」 탭이 열릴 때마다 부른다. want = 열 발송일(없으면 보던 날, 그것도 없으면 가장 최근 발송일).
   function start(want) {
@@ -233,3 +236,4 @@ window.HanettePrep = function (app, API) {
   }
   return { open: start };
 };
+})();

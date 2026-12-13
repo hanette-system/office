@@ -1,0 +1,237 @@
+// 하네뜨 백오피스 · 셸: 로그인 · 권한 · 맨 위 줄 · 주소 · 화면 올리고 내리기
+(function () {
+  "use strict";
+  var UI = window.HanetteUI, el = UI.el;
+  var app = document.getElementById("app"), who = document.getElementById("who");
+  var cfg = window.HANETTE_CONFIG || {};
+  function show(nodes) { app.textContent = ""; nodes.forEach(function (n) { if (n) app.appendChild(n); }); }
+
+  if (!cfg.url || !cfg.publishableKey) {
+    show([el("section", { class: "panel center" }, [
+      el("h2", { text: "접속 정보가 아직 없습니다" }),
+      el("p", { class: "hint", text: "config.js 에 프로젝트 주소와 공개용 열쇠를 넣어야 합니다." })
+    ])]);
+    return;
+  }
+  if (/service_role|sb_secret_/.test(cfg.publishableKey)) {
+    show([el("section", { class: "panel center" }, [el("p", { class: "warn", text: "config.js 에 비밀 열쇠가 들어 있습니다. 공개용 열쇠로 바꾸고, 이 비밀 열쇠는 Supabase 에서 새로 발급해 주세요." })])]);
+    return;
+  }
+  var db = window.supabase.createClient(cfg.url, cfg.publishableKey);
+
+  function loginView(message) {
+    who.textContent = "";
+    var email = el("input", { type: "email", id: "email", autocomplete: "username", required: true });
+    var pass = el("input", { type: "password", id: "pass", autocomplete: "current-password", required: true });
+    var note = el("p", { class: "warn", role: "alert", text: message || "" });
+    var btn = el("button", { type: "submit", class: "primary", text: "로그인" });
+    var form = el("form", { class: "panel center", onsubmit: function (e) {
+      e.preventDefault(); btn.disabled = true; note.textContent = "";
+      db.auth.signInWithPassword({ email: email.value.trim(), password: pass.value }).then(function (r) {
+        btn.disabled = false;
+        if (r.error) { note.textContent = "로그인하지 못했습니다. 이메일과 비밀번호를 확인해 주세요."; pass.value = ""; }
+      });
+    } }, [
+      el("h2", { text: "로그인" }),
+      el("div", { class: "field" }, [el("label", { for: "email", text: "이메일" }), email]),
+      el("div", { class: "field" }, [el("label", { for: "pass", text: "비밀번호" }), pass]),
+      note, el("div", { class: "row" }, [btn]),
+      el("p", { class: "hint", text: "계정은 관리자가 만들어 드립니다. 직접 가입할 수 없습니다." })
+    ]);
+    show([form]);
+  }
+
+  var nav = document.getElementById("nav");
+  // 한 문서: index.html 하나가 맨 위 줄 · 로그인 · 권한을 한 번만 올리고, 화면 이동은 #화면/탭 주소로 본문만 바꾼다(docs/SHELL-DESIGN.md).
+  // 화면은 저마다 제 js 에서 HanetteUI.screen 으로 등록한다. 누가 무엇을 쓰는지는 서버의 access_rules 가 정한다(관리자는 언제나 다 쓴다).
+  var SITE = "하네뜨 - 온라인 오피스";
+  var PAGES = {
+    home: ["하네뜨 - 온라인 오피스", "주문 취합 · 업무 매뉴얼 · 재고 관리"],
+    orders: ["주문 취합", "주문을 택배 양식 하나로 모으고, 송장번호를 나눠 주고, 발송 준비표를 만듭니다."],
+    manual: ["업무 매뉴얼", "테스크를 정의하고, 제품별 순서에 넣고, 누가 언제 하는지 판 위에 놓습니다."],
+    stock: ["재고 관리", "하루의 시작과 끝에, 어디에 어떤 제품이 몇 개 있는지 세어 남깁니다."],
+    products: ["제품 등록", "제품마다 속성, 가격, 원재료를 적어 두고 제조 과정을 매뉴얼과 이어 봅니다."],
+    board: ["개선사항 게시판", "고칠 것을 적어 두고, 댓글로 검토하고, 끝나면 해결 완료로 표시합니다."],
+    buy: ["구매 요청", "살 것을 올리고, 컨펌 · 구매 · 수령을 체크합니다."],
+    admin: ["사용자 · 권한 관리", "누가 들어오고, 직원에게 어느 화면을 열지 정합니다."]
+  };
+  // 주소 읽기: #화면/탭
+  function route() {
+    var h = location.hash.slice(1), i = h.indexOf("/"), pg = i < 0 ? h : h.slice(0, i);
+    return UI.screens[pg] ? { page: pg, tab: i < 0 ? "" : h.slice(i + 1) } : { page: "home", tab: "" };
+  }
+  function pageHref(key) { return key === "home" ? "#" : "#" + key; }
+  // 화면 js 가 탭을 읽고 탭 주소를 지을 때 쓴다(화면은 location 을 직접 읽지 않는다)
+  window.HanetteRoute = {
+    page: function () { return route().page; },
+    tab: function (page) { var r = route(); return r.page === page ? r.tab : ""; },
+    href: function (page, tab) { return "#" + page + "/" + tab; }
+  };
+  var PAGE = route().page;
+  var h1 = document.querySelector("header h1"), sub = document.querySelector("header .sub");
+  function drawTitle() {
+    var p = PAGES[PAGE] || PAGES.home;
+    if (h1 && h1.textContent !== p[0]) h1.textContent = p[0];
+    if (sub && sub.textContent !== p[1]) sub.textContent = p[1];
+    document.title = PAGE === "home" ? SITE : p[0] + " · " + SITE;
+  }
+  var held = {}, member = null, userId = null;   // held = 올려 둔 화면(이름 → 담는 칸)
+  var rules = null;   // { key: 직원에게 열렸는가 }. null = 서버에 권한 표가 아직 없음(그때는 전처럼 구성원이면 다 쓴다)
+  var NEED = { orders: ["orders"], manual: ["manual"], stock: ["inv_count", "inv_day", "inv_soon", "inv_stats"], products: ["products"], board: ["board"], buy: ["buy"] };
+  function can(key) { return !!member && (member.role === "owner" || (!rules && key !== "board") || (!!rules && rules[key] === true)); }
+  function canPage(page) { return page === "admin" ? !!member && member.role === "owner" : (NEED[page] || []).some(can); }
+
+  // 맨 위 줄은 화면을 넘길 때마다 새로 그려지므로, 마지막으로 그린 모습(쓸 수 있는 화면 · 이름)을 이 창에 기억해 두었다가
+  // 서버 답을 기다리지 않고 바로 그린다. 그래야 줄이 사라졌다 나타나며 흔들리지 않는다. 로그아웃하면 지운다.
+  var BAR_KEY = "hanette.bar", bar = null;
+  try { bar = JSON.parse(sessionStorage.getItem(BAR_KEY) || "null"); if (!bar || !Array.isArray(bar.pages)) bar = null; } catch (e) { bar = null; }
+  var LINKS = [["orders", "주문"], ["manual", "매뉴얼"], ["stock", "재고"], ["products", "제품"], ["board", "개선사항"], ["buy", "구매"], ["admin", "관리"]];
+  function keepBar() {
+    if (!member) return;
+    bar = { pages: LINKS.map(function (l) { return l[0]; }).filter(canPage), board: can("board"), who: member.name + " · " + (member.role === "owner" ? "관리자" : "직원"), email: whoEmail };
+    try { sessionStorage.setItem(BAR_KEY, JSON.stringify(bar)); } catch (e) {}
+  }
+  function dropBar() { bar = null; try { sessionStorage.removeItem(BAR_KEY); } catch (e) {} }
+  function preBar() {
+    if (!bar) return;
+    drawNav(); drawWho(String(bar.who || ""), String(bar.email || ""));
+  }
+  // 누구인지: 맨 위 줄에는 이름만 보이고, 이름을 누르면 역할 · 이메일 · 로그아웃이 아래에 뜬다(바깥을 누르면 닫힌다)
+  var whoOpen = false, whoEmail = "";
+  function drawWho(role, email) {
+    whoEmail = email || "";
+    var name = role ? role.split(" · ")[0] : email;
+    who.textContent = ""; if (!name) return;
+    who.appendChild(el("button", { type: "button", id: "who-btn", "aria-expanded": whoOpen ? "true" : "false", text: name + " ▾", onclick: function () { whoOpen = !whoOpen; drawWho(role, email); } }));
+    who.appendChild(el("div", { class: "who-box", id: "who-box", hidden: !whoOpen }, [
+      role ? el("strong", { id: "who-role", text: role }) : null, el("span", { class: "hint", text: email }),
+      el("button", { type: "button", id: "who-out", text: "로그아웃", onclick: function () { db.auth.signOut(); } })]));
+  }
+  document.addEventListener("pointerdown", function (e) { if (whoOpen && !who.contains(e.target)) { whoOpen = false; var b = document.getElementById("who-box"), t = document.getElementById("who-btn"); if (b) b.hidden = true; if (t) t.setAttribute("aria-expanded", "false"); } });
+  function drawNav() {
+    if (member) keepBar();
+    drawMemo();
+    var keys = member ? LINKS.map(function (l) { return l[0]; }).filter(canPage) : bar ? bar.pages : null;
+    nav.textContent = ""; nav.hidden = !keys;
+    if (nav.hidden) return;
+    // 머리 줄의 화면 이동: 홈 + 이 사람이 쓸 수 있는 화면들(지금 화면은 색으로 표시)
+    nav.appendChild(el("a", { href: pageHref("home"), id: "nav-home", text: "홈", "aria-current": PAGE === "home" ? "page" : null }));
+    LINKS.forEach(function (l) {
+      if (keys.indexOf(l[0]) >= 0) nav.appendChild(el("a", { href: pageHref(l[0]), id: "nav-" + l[0], text: l[1], "aria-current": PAGE === l[0] ? "page" : null }));
+    });
+  }
+  // 개선사항 메모: 어느 화면에서든 머리 줄의 단추로 짧게 적어 두면 개선사항 게시판에 쌓인다(게시판이 열린 사람에게만 보인다)
+  var PAGENAME = { home: "홈", orders: "주문 취합", manual: "업무 매뉴얼", stock: "재고 관리", products: "제품 등록", board: "개선사항 게시판", buy: "구매 요청", admin: "사용자 · 권한 관리" };
+  var memo = { open: false, text: "", busy: false, note: "", bad: false }, memoNode = null;
+  function drawMemo() {
+    if (memoNode) { memoNode.remove(); memoNode = null; }
+    if (!(member ? can("board") : bar && bar.board) || PAGE === "board") { memo.open = false; return; }
+    var kids = [], host = document.querySelector("header > .row");
+    if (!host) return;
+    kids.push(el("button", { type: "button", class: "memo-fab", id: "memo-fab", "aria-expanded": memo.open ? "true" : "false", text: "✎ 메모", title: "개선사항 메모", onclick: function () { if (memo.open) { closeMemo(); return; } memo.open = true; memo.note = ""; drawMemo(); var t = document.getElementById("memo-text"); if (t) t.focus(); } }));
+    if (memo.open) {
+      var ta = el("textarea", { id: "memo-text", rows: "4", maxlength: "5000", placeholder: "고쳤으면 하는 점을 적어 주세요", "aria-label": "개선사항 메모" }); ta.value = memo.text;
+      ta.addEventListener("input", function () { memo.text = ta.value; });
+      kids.push(el("div", { class: "memo-box", id: "memo-box", role: "dialog", "aria-label": "개선사항 메모" }, [
+        el("div", { class: "row between" }, [el("strong", { text: "개선사항 메모" }), el("button", { type: "button", class: "quiet memo-x", id: "memo-close", text: "×", title: "닫기", "aria-label": "닫기", onclick: closeMemo })]),
+        ta,
+        memo.note ? el("p", { class: memo.bad ? "warn" : "hint", id: "memo-note", role: "status", text: memo.note }) : null,
+        el("div", { class: "row" }, [el("button", { type: "button", class: "primary", id: "memo-save", disabled: memo.busy, text: memo.busy ? "저장하는 중…" : "메모 저장", onclick: saveMemo }),
+          el("span", { class: "hint", text: "「개선사항 게시판」에 쌓입니다." })])]));
+    }
+    memoNode = el("div", { class: "memo" }, kids); host.insertBefore(memoNode, document.getElementById("who"));
+  }
+  // 닫기: × 를 누르거나 바깥을 누르면 닫힌다. 적던 내용이 있으면 지울지 먼저 묻는다(아니오면 그대로 둔다).
+  function closeMemo() {
+    if (!memo.open) return;
+    if (memo.text.trim() && !window.confirm("적던 내용을 삭제하시겠습니까?")) return;
+    memo.text = ""; memo.open = false; memo.note = ""; drawMemo();
+  }
+  document.addEventListener("pointerdown", function (e) { if (memo.open && memoNode && !memoNode.contains(e.target)) closeMemo(); });
+  function saveMemo() {
+    var t = memo.text.trim();
+    if (!t) { memo.note = "메모를 적어 주세요."; memo.bad = true; drawMemo(); return; }
+    var first = t.split("\n")[0].trim(), title = first.length > 60 ? first.slice(0, 60) + "…" : first;
+    memo.busy = true; drawMemo();
+    db.from("board_posts").insert({ title: title || "메모", body: t + "\n\n(" + (PAGENAME[PAGE] || PAGE) + " 화면에서 적음)", done: false }).then(function (r) {
+      memo.busy = false;
+      if (r.error) { memo.note = "저장하지 못했습니다: " + (UI.rls(r.error) ? "이 계정으로는 할 수 없습니다." : UI.fail(r.error)); memo.bad = true; }
+      else { memo.text = ""; memo.note = "저장했습니다. 개선사항 게시판에서 볼 수 있습니다."; memo.bad = false; }
+      drawMemo(); var x = document.getElementById("memo-text"); if (x && r.error) x.focus();
+    });
+  }
+  function homeView() {
+    var doors = [
+      ["orders", "orders/", "1", "주문 취합", "주문을 택배 양식 하나로 모으고, 송장번호를 다시 나눠 줍니다. 발송 준비표도 여기에 있습니다."],
+      ["manual", "manual/", "2", "업무 매뉴얼", "테스크, 제품별 순서, 누가 언제 하는지 놓는 배치판."],
+      ["stock", "stock/", "3", "재고 관리", "하루의 시작과 끝에 어디에 어떤 제품이 몇 개 있는지 세어 남깁니다. 소비기한이 가까운 것도 여기서 봅니다."],
+      ["products", "products/", "4", "제품 등록", "제품마다 속성, 가격, 원재료를 적어 두고, 제조 과정을 매뉴얼과 이어 봅니다."],
+      ["board", "board/", "5", "개선사항 게시판", "고칠 것을 적어 두고, 댓글로 검토하고, 끝나면 해결 완료로 표시합니다."],
+      ["buy", "buy/", "6", "구매 요청", "살 것을 올리고, 컨펌 · 구매 · 수령을 체크합니다."]
+    ].filter(function (d) { return canPage(d[0]); });
+    if (member.role === "owner") doors.push(["admin", "admin/", "7", "사용자 · 권한 관리", "누가 들어오고 어떤 화면을 쓰는지 정합니다. 관리자만 봅니다."]);
+    show([el("div", { class: "doors" }, doors.map(function (d) {
+      return el("a", { class: "door", href: pageHref(d[0]), id: d[0] === "admin" ? "to-admin" : "door-" + d[0] }, [el("span", { class: "door-no", text: d[2] }), el("span", { class: "door-name", text: d[3] }), el("span", { class: "hint", text: d[4] })]);
+    })),
+    !doors.length ? el("section", { class: "panel center" }, [el("p", { class: "hint", text: "볼 수 있는 화면이 없습니다. 관리자에게 알려 주세요." })]) : null]);
+  }
+  drawTitle(); preBar();
+  function draw() {
+    PAGE = route().page; drawTitle();
+    if (!member) return;
+    drawNav();
+    if (PAGE === "home") { if (!document.querySelector(".doors")) homeView(); return; }
+    if (!canPage(PAGE)) {
+      show([el("section", { class: "panel center" }, [el("h2", { text: "이 화면을 볼 권한이 없습니다" }), el("p", { class: "hint", text: "필요하면 관리자에게 알려 주세요." }), el("div", { class: "row" }, [el("a", { class: "button", href: pageHref("home"), text: "홈으로" })])])]);
+      return;
+    }
+    // 화면은 처음 열 때 한 번 올리고, 다른 화면에 다녀와도 그대로 둔다(적던 내용 · 올린 파일이 남는다)
+    var h = held[PAGE], sc = UI.screens[PAGE];
+    if (!h) {
+      h = held[PAGE] = el("div", { class: sc.cls });
+      sc.mount(h, { db: db, name: member.name, isOwner: member.role === "owner", userId: userId, can: can });
+    }
+    if (!h.isConnected) show([h]);
+  }
+  window.addEventListener("hashchange", draw);
+
+  var stage = "";     // "" | "in"
+
+  function signedIn(session) {
+    if (userId === session.user.id && member) return; // 토큰 갱신 때마다 화면을 다시 그리지 않는다
+    userId = session.user.id; member = null; rules = null; held = {}; stage = "";
+    if (!(bar && bar.email === session.user.email)) drawWho("", session.user.email); else whoEmail = session.user.email;
+    show([el("section", { class: "panel" }, [el("p", { class: "hint", role: "status", text: "확인하는 중입니다." })])]);
+    enter(session);
+  }
+  function enter(session) {
+    stage = "in";
+    var status = el("p", { class: "hint", role: "status", text: "확인하는 중입니다." });
+    show([el("section", { class: "panel" }, [status])]);
+    // 구성원인지 먼저 본다. 구성원이 아니면 표마다 잠금 때문에 0줄만 보인다.
+    db.from("members").select("name, role").eq("user_id", session.user.id).maybeSingle().then(function (r) {
+      if (r.error) { status.textContent = "서버에 닿지 못했습니다: " + r.error.message; return; }
+      if (!r.data) {
+        status.textContent = "로그인은 되었지만 구성원으로 등록되어 있지 않습니다. 관리자에게 등록을 부탁해 주세요."; return;
+      }
+      // 화면별 권한을 읽는다. 표가 아직 없으면(서버 준비 전) 전처럼 구성원이면 다 쓴다.
+      db.from("access_rules").select("key, staff").then(function (a) {
+        rules = null;
+        if (!a.error) { rules = {}; a.data.forEach(function (x) { rules[x.key] = !!x.staff; }); }
+        member = r.data;
+        drawWho(member.name + " · " + (member.role === "owner" ? "관리자" : "직원"), whoEmail);
+        draw();
+      });
+    });
+  }
+  // 로그아웃하면 문서를 다시 읽는다: 올려 둔 화면 · 적던 내용 · 올린 주문이 메모리에서 모두 사라진다(공용 태블릿).
+  function signedOut() {
+    if (userId) { dropBar(); location.reload(); return; }
+    dropBar(); userId = null; member = null; rules = null; held = {}; stage = ""; drawNav(); loginView();
+  }
+
+  db.auth.onAuthStateChange(function (event, session) {
+    // 콜백 안에서 바로 다른 요청을 보내면 멈출 수 있어 한 박자 늦춘다
+    setTimeout(function () { if (session) signedIn(session); else signedOut(); }, 0);
+  });
+})();

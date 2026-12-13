@@ -382,8 +382,9 @@ table.inv td.num input { width: 96px; font-weight: var(--fw-bold); }
 .buy tr.editing .addrow .field.grow { flex: 1 1 260px; }
 .buy tr.editing .row { margin-top: 4px; gap: 10px; }
 .buy tr.editing p.hint { margin: -8px 0 16px; }
-.buy .panel .addrow { gap: 12px 16px; }
-.buy .panel > .hint { margin-top: 12px; }
+.buy .inner .addrow { gap: 12px 16px; }
+.buy .inner > .hint { margin-top: 12px; }
+.buy .panel.tabbody { gap: 18px; }
 /* 제품 고치기: 이름표가 두 줄이 되어도 입력 칸은 같은 높이에 */
 .products .pform { align-items: end; gap: 16px 14px; }
 .products .pform .field label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -502,3 +503,6 @@ nav { min-height: 48px; }
   .buy table.buylist td.acts button { padding: 6px 8px; font-size: var(--fs-note); min-width: 0; }
   .buy table.buylist td.flag { padding-left: 2px; padding-right: 2px; }
 }
+/* 탭 몸통 안 구역의 머리띠가 「제목 + 오른쪽 조각」 한 줄일 때(구매 목록) */
+.inner > .row:first-child:has(> h2) { margin: -10px -10px 2px; padding: 8px 14px; background: var(--band); color: var(--band-ink); border-bottom: 1px solid var(--line); }
+.inner > .row:first-child:has(> h2) h2 { margin: 0; font-size: var(--fs-body); }

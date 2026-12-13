@@ -2,11 +2,10 @@
 // 시안(prototypes/manual-board)의 화면을 그대로 옮기고, 저장만 이 브라우저 대신 Supabase 로 바꿨다.
 // 저장 방식: 화면은 먼저 고치고, 고친 뒤의 모습과 서버에 마지막으로 맞춘 모습을 견주어 달라진 줄만 보낸다.
 // 화면 글자는 모두 textContent 로 넣는다.
-window.HanetteManual = function (db, opts) {
+window.HanetteUI.screen("manual", "tabwrap manualwrap", function (box, ctx) {
   "use strict";
   var UI = window.HanetteUI, el = UI.el;
-  opts = opts || {};
-  var isOwner = !!opts.isOwner;
+  var db = ctx.db, isOwner = !!ctx.isOwner;
 
   // 부모 표가 먼저 온다(넣을 때는 이 순서, 지울 때는 거꾸로).
   var TABLES = [
@@ -552,10 +551,17 @@ window.HanetteManual = function (db, opts) {
   // 다른 창에 다녀오면 다른 사람이 고친 내용을 받아 온다(저장할 것이 남아 있지 않을 때만)
   window.addEventListener("focus", function () { if (loaded && root.isConnected && !dirty && !syncing) reload(); });
 
-  return {
-    node: root,
-    load: reload,
-    setRoute: function (r) { route = r; selected = null; render(); },
-    busy: function () { return dirty || syncing; }
-  };
-};
+  // 탭(주문 취합 · 재고 관리와 같은 꼴): 어느 탭인지는 주소(#manual/탭)가 정한다
+  var TABS = [["tasks", "테스크 정의"], ["products", "제품별 순서"], ["board", "배치판"]];
+  var tabs = el("div", { class: "tabs", role: "navigation", "aria-label": "업무 매뉴얼 화면" });
+  function go() {
+    var h = window.HanetteRoute.tab("manual");
+    route = TABS.some(function (p) { return p[0] === h; }) ? h : "tasks"; selected = null;
+    tabs.textContent = "";
+    TABS.forEach(function (p) { tabs.appendChild(el("a", { href: window.HanetteRoute.href("manual", p[0]), text: p[1], "aria-current": route === p[0] ? "page" : null })); });
+    render();
+  }
+  window.addEventListener("hashchange", function () { if (window.HanetteRoute.page() === "manual") go(); });
+  box.appendChild(tabs); box.appendChild(root);
+  go(); reload();
+});

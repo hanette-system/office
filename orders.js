@@ -1,4 +1,7 @@
 // tools/build_product_seed.py 가 prototypes/paste-order/src.html 에서 만든다. 직접 고치지 않는다.
+// 시험 깃발은 이 파일이 읽힐 때 한 번만 본다. 나중에 켜도 시험 고리는 걸리지 않는다. 사이트 코드에는 이 깃발을 켜는 줄이 없다.
+(function () {
+var TEST = window.__hanetteTest === true;
 window.HanetteOrders = function (app, DATA, API) {
   "use strict";
   var UI = window.HanetteUI, el = UI.el, fail = UI.fail;
@@ -1180,7 +1183,8 @@ window.HanetteOrders = function (app, DATA, API) {
     if (tab() === "prep" && prepCtl && (prepWant || !prepFresh)) prepCtl.open(prepWant);   // 탭에 들어올 때마다 서버에서 새로 읽는다
     prepWant = null; prepFresh = false;
   });
-  window.__parse = parse; window.__calc = calc;
-  window.__state = function () { return allOrders().map(function (o) { return { ch: o.channel, no: o.orderNo, name: o.name, lines: o.lines, p: problems(o), c: calc(o) }; }); };
+  // 시험 고리: 시험 틀에서만 건다(파일 머리의 TEST). 실제 사이트에는 이 값이 없어 아무것도 바깥에 내놓지 않는다.
+  if (TEST) { window.__parse = parse; window.__calc = calc; window.__state = function () { return allOrders().map(function (o) { return { ch: o.channel, no: o.orderNo, name: o.name, lines: o.lines, p: problems(o), c: calc(o) }; }); }; }
   render();
 };
+})();

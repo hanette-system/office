@@ -1,7 +1,8 @@
 // 하네뜨 백오피스 · 개선사항 게시판 (기본은 관리자만)
 // 글(제목 · 내용) → 댓글로 검토 → 해결 완료 표시. 글 제목을 누르면 내용과 댓글이 펼쳐진다. 화면 글자는 모두 textContent 로 넣는다.
-window.HanetteBoard = function (box, db, opts) {
+window.HanetteUI.screen("board", "board", function (box, ctx) {
   "use strict";
+  var db = ctx.db, opts = ctx;
   var UI = window.HanetteUI, el = UI.el, ok = UI.ok, fail = UI.fail;
   var posts = null, comments = {}, filter = "open", openId = null, editId = null, draft = { title: "", body: "" }, edit = { title: "", body: "" }, cdraft = {};
   var note = "", bad = false, err = "", missing = false, busy = false, armed = null;
@@ -92,11 +93,11 @@ window.HanetteBoard = function (box, db, opts) {
       el("div", { class: "row" }, [el("button", { type: "button", class: "primary", id: "post-add", disabled: busy, text: "메모 올리기", onclick: addPost })])]));
     box.appendChild(el("section", { class: "panel" }, [
       el("div", { class: "row between" }, [el("h2", { text: "글 목록" }), seg]),
-      note ? el("p", { class: bad ? "warn" : "notice", role: "status", id: "board-note", text: note }) : null,
+      UI.note("board-note", note, bad),
       shown.length ? el("div", { class: "posts", id: "posts" }, shown.map(postView))
         : el("p", { class: "hint", id: "posts-empty", text: filter === "open" ? "미해결 글이 없습니다." : filter === "done" ? "해결 완료한 글이 없습니다." : "아직 글이 없습니다." })]));
     var f = keep && document.getElementById(keep); if (f) f.focus();
   }
   render();
   load().then(render);
-};
+});

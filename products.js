@@ -2,8 +2,9 @@
 // 목록: 제품마다 분류 · 규격 · 가격 · 소비기한 · 원재료 수 · 제조 과정 연결. 한 줄을 누르면 그 제품을 고친다.
 // 제조 과정은 여기서 적지 않는다. 업무 매뉴얼의 「제품별 순서」에 있는 제품을 이어 두면 그 순서를 그대로 보여 준다.
 // 가격과 원재료는 「제품 등록」이 열린 사람만 서버에서 읽는다. 화면 글자는 모두 textContent 로 넣는다.
-window.HanetteProducts = function (box, db) {
+window.HanetteUI.screen("products", "products", function (box, ctx) {
   "use strict";
+  var db = ctx.db, opts = ctx;
   var UI = window.HanetteUI, el = UI.el, ok = UI.ok, fail = UI.fail, won = UI.won;
   var data = null, form = null, note = "", bad = false, err = "", missing = false, busy = false, showOff = false;
   function say(text, isBad) { note = text; bad = !!isBad; }
@@ -144,7 +145,7 @@ window.HanetteProducts = function (box, db) {
     act.addEventListener("change", function () { form.active = act.checked; });
     return el("section", { class: "panel" }, [
       el("div", { class: "row between" }, [el("h2", { text: form.id ? "제품 고치기" : "새 제품" }), el("button", { type: "button", id: "pf-close", text: "목록으로", onclick: function () { form = null; note = ""; render(); } })]),
-      note ? el("p", { class: bad ? "warn" : "notice", role: "status", id: "prod-note", text: note }) : null,
+      UI.note("prod-note", note, bad),
       el("div", { class: "inner" }, [el("h2", { text: "기본" }), el("div", { class: "pform" }, [
         field("pf-name", "제품 이름 (정식 명칭)", "name"), hasShort ? field("pf-short", "약식 명칭 (짧은 이름)", "short", { ph: "표에서 고를 때 보입니다" }) : null, field("pf-cat", "분류", "category", { ph: "예: 우유 · 요거트 · 치즈" }), sizeField(), field("pf-shelf", "소비기한 (만든 날부터 며칠)", "shelf", { mode: "numeric" }), hasShort ? field("pf-box", "1박스에 몇 개 (박스 단위)", "box", { mode: "numeric", ph: "예: 2 · 박스로 세지 않으면 비움" }) : null, field("pf-storage", "보관 방법", "storage", { ph: "예: 냉장 0~10℃" })]),
         el("label", { class: "check" }, [act, el("span", { text: "지금 만드는 제품 (끄면 재고 세기의 제품 고르기에서 빠집니다)" })])]),
@@ -173,7 +174,7 @@ window.HanetteProducts = function (box, db) {
       el("div", { class: "row between" }, [el("h2", { id: "prod-count", text: "제품 " + rows.length + "가지" }),
         el("div", { class: "row" }, [off ? el("label", { class: "check" }, [chk, el("span", { text: "안 만드는 제품도 보기 (" + off + ")" })]) : null,
           el("button", { type: "button", class: "primary", id: "prod-new", text: "새 제품", onclick: function () { open(null); } })])]),
-      note ? el("p", { class: bad ? "warn" : "notice", role: "status", id: "prod-note", text: note }) : null,
+      UI.note("prod-note", note, bad),
       el("p", { class: "hint", text: "제품 한 줄을 누르면 속성, 가격, 원재료를 고치고 제조 과정을 볼 수 있습니다." }),
       rows.length ? el("div", { class: "tablewrap" }, [el("table", { class: "plist", id: "prod-list" }, [
         el("thead", {}, [el("tr", {}, [["제품"], ["분류"], ["규격"], ["판매가", 1], ["납품가", 1], ["소비기한", 1], hasShort ? ["1박스", 1] : null, ["원재료", 1], ["제조 과정"]].filter(Boolean).map(function (h) { return el("th", { class: h[1] ? "num" : "", text: h[0] }); }))]), tb])])
@@ -190,4 +191,4 @@ window.HanetteProducts = function (box, db) {
   }
   render();
   load().then(render);
-};
+});
