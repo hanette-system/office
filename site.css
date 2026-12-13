@@ -917,6 +917,9 @@ textarea.autogrow { display: block; width: 100%; min-height: var(--tap); resize:
 .srow .sname { font-weight: var(--fw-bold); overflow-wrap: anywhere; }
 .srow .sdesc { white-space: pre-wrap; overflow-wrap: anywhere; }
 .srow .taskact button { min-height: var(--tap); }
+/* 간단히 보기의 더하기 줄(47장): 이름 = 첫 칸 · 설명 = 가운데 세 칸 · 추가 = 끝 칸(목록과 같은 칸) */
+.srow.add > .sadddesc { grid-column: 2 / 5; min-width: 0; }
+.srow.add input, .srow.add textarea { width: 100%; }
 /* 모달 안의 편집 꼴: 같은 칸을 세로로 */
 .modal.taskmodal { width: min(560px, 100%); }
 .modal .task.inmodal { grid-template-columns: minmax(0, 1fr); border-top: 0; padding: 0; }
@@ -929,6 +932,8 @@ textarea.autogrow { display: block; width: 100%; min-height: var(--tap); resize:
   .srow > .sname { grid-column: 1; grid-row: 1; align-self: center; }
   .srow > .taskact { grid-column: 2; grid-row: 1; }
   .srow > .sdesc:empty { display: none; }
+  .srow.add > .sadddesc { grid-column: 1 / -1; }
+  .srow.add > input { grid-column: 1; grid-row: 1; }
 }
 
 /* == 내 메모 (45장) == */

@@ -219,8 +219,8 @@ window.HanetteUI.screen("manual", "tabwrap manualwrap", function (box, ctx) {
   }
 
   /* ---------- 테스크 정의 ---------- */
-  // 보기 둘(44장): 일반 보기 = 펼쳐진 입력 꼴 · 간단히 보기 = 정리된 글만(고치기는 모달). 고른 보기는 이 창에서 기억한다.
-  var taskView = "full"; try { if (sessionStorage.getItem("hanette.taskview") === "simple") taskView = "simple"; } catch (e) {}
+  // 보기 둘(44장 · 47장에서 순서와 기본을 바꿨다): 간단히 보기(기본 · 첫째) = 정리된 글 + 간단한 더하기 · 자세한 것은 모달 / 펼쳐보기(둘째) = 펼쳐진 입력 꼴. 고른 보기는 이 창에서 기억한다.
+  var taskView = "simple"; try { if (sessionStorage.getItem("hanette.taskview") === "full") taskView = "full"; } catch (e) {}
   var editTask = null, editFocus = false;   // 간단히 보기에서 모달로 고치는 테스크 id · 막 열었는가(초점)
   function setTaskView(v) { taskView = v; editTask = null; try { sessionStorage.setItem("hanette.taskview", v); } catch (e) {} render(); }
   function openTaskEdit(id) { editTask = id; editFocus = true; render(); }
@@ -301,7 +301,7 @@ window.HanetteUI.screen("manual", "tabwrap manualwrap", function (box, ctx) {
     });
     return out;
   }
-  // 테스크 한 줄의 편집 꼴(일반 보기의 줄 · 모달이 같이 쓴다). 칸 순서: 이름 · 제품 연결+설명 · 누가 · 언제 · 놓인 곳 · 저장/지우기
+  // 테스크 한 줄의 편집 꼴(펼쳐보기의 줄 · 모달이 같이 쓴다). 칸 순서: 이름 · 제품 연결+설명 · 누가 · 언제 · 놓인 곳 · 저장/지우기
   function taskEditor(t, inModal) {
     var n = el("input", { type: "text", value: t.name, "aria-label": "테스크 이름", id: "name-" + t.id });
     n.value = t.name;
@@ -359,8 +359,8 @@ window.HanetteUI.screen("manual", "tabwrap manualwrap", function (box, ctx) {
   function viewTasks() {
     var simple = taskView === "simple";
     var viewPick = el("div", { class: "picks taskview", role: "group", "aria-label": "보기" }, [
-      el("button", { type: "button", id: "task-view-full", "aria-pressed": simple ? "false" : "true", text: "일반 보기", onclick: function () { setTaskView("full"); } }),
-      el("button", { type: "button", id: "task-view-simple", "aria-pressed": simple ? "true" : "false", text: "간단히 보기", onclick: function () { setTaskView("simple"); } })
+      el("button", { type: "button", id: "task-view-simple", "aria-pressed": simple ? "true" : "false", text: "간단히 보기", onclick: function () { setTaskView("simple"); } }),
+      el("button", { type: "button", id: "task-view-full", "aria-pressed": simple ? "false" : "true", text: "펼쳐보기", onclick: function () { setTaskView("full"); } })
     ]);
     // 적을 때 고를 수 있게: 있는 담당 이름 · 있는 조건 줄
     var lists = el("div", { hidden: "" }); lists.appendChild(el("datalist", { id: "who-list" }, state.people.map(function (p) { return el("option", { value: p.name }); })));
@@ -370,13 +370,23 @@ window.HanetteUI.screen("manual", "tabwrap manualwrap", function (box, ctx) {
       var slist = el("div", { class: "tasklist simple" }, [
         el("div", { class: "srow head" }, [el("span", { text: "테스크" }), el("span", { text: "설명" }), el("span", { text: "연결된 제품" }), el("span", { text: "누가 · 언제" }), el("span", { text: "" })])
       ].concat(state.tasks.map(taskSimpleRow)));
-      if (!state.tasks.length) slist.appendChild(el("p", { class: "hint", text: "아직 테스크가 없습니다. 「일반 보기」에서 더합니다." }));
+      if (!state.tasks.length) slist.appendChild(el("p", { class: "hint", text: "아직 테스크가 없습니다. 아래 줄에 이름을 적고 「추가」를 누릅니다." }));
+      // 간단한 더하기(47장): 이름 · 설명만. 제품 연결 · 누가 · 언제 · 확인필요 · 자료는 더한 뒤 그 줄의 「수정」(모달)에서 적는다.
+      var sName = el("input", { type: "text", id: "snew-name", placeholder: "테스크 이름", "aria-label": "새 테스크 이름", maxlength: "200" });
+      var sDesc = descBox("snew-desc", "", "설명: 무엇을 어떻게 한다");
+      slist.appendChild(el("form", { class: "srow add", id: "stask-add", onsubmit: function (e) {
+        e.preventDefault();
+        var name = sName.value.trim(); if (!name) { sName.focus(); return; }
+        state.tasks.push({ id: uid("t"), name: name, desc: sDesc.value.trim() });
+        save(); render(); var x = document.getElementById("snew-name"); if (x) x.focus();
+      } }, [sName, el("div", { class: "sadddesc" }, [sDesc]),
+        el("div", { class: "row taskact" }, [el("button", { type: "submit", class: "primary", id: "stask-add-btn", text: "추가" })])]));
       var et = editTask ? byId(state.tasks, editTask) : null; if (!et) editTask = null;
       var out = el("div", { style: "display:flex;flex-direction:column;gap:16px" }, [
         viewPick,
         el("section", { class: "panel" }, [
           el("h2", { text: "테스크 " + state.tasks.length + "개" }),
-          el("p", { class: "hint", text: "정리된 내용만 보입니다. 「수정」을 누르면 창이 떠서 그 테스크를 고칩니다. 새 테스크는 「일반 보기」에서 더합니다." }),
+          el("p", { class: "hint", text: "정리된 내용이 보입니다. 맨 아래 줄에 이름과 설명을 적어 바로 더하고, 제품 연결 · 누가 · 언제 같은 자세한 것은 그 줄의 「수정」을 눌러 뜨는 창에서 적습니다. 한 화면에서 펼쳐 놓고 적으려면 「펼쳐보기」를 누릅니다." }),
           slist
         ]),
         et ? lists : null, et ? taskModal(et) : null
@@ -761,7 +771,7 @@ window.HanetteUI.screen("manual", "tabwrap manualwrap", function (box, ctx) {
         } })]);
     });
   }
-  // 테스크 줄 바로 아래의 한 줄(일반 보기 · 모달): 확인필요 체크 칸 · 이슈 글 · 자료
+  // 테스크 줄 바로 아래의 한 줄(펼쳐보기 · 모달): 확인필요 체크 칸 · 이슈 글 · 자료
   function taskExtra(t, inModal) {
     if (extra.ready !== true) return null;   // 서버 준비 전이면 칸을 숨긴다
     var key = t.id, n = openIssues(t).length, draft = issueDraft[key];
