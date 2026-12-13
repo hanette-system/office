@@ -91,14 +91,14 @@ window.HanetteUI.screen("manual", "tabwrap manualwrap", function (box, ctx) {
         var want = cur[T.key][id], have = synced[T.key][id];
         if (!have) {
           r = await db.from(T.table).insert(wire(T, want)).select("id").single();
-          if (r.error) throw new Error(r.error.message);
+          UI.ok(r);
           ids[T.key][id] = r.data.id; synced[T.key][id] = want;
         } else {
           var patch = {}, n = 0;
           Object.keys(want).forEach(function (c) { if (want[c] !== have[c]) { patch[c] = want[c]; n++; } });
           if (!n) continue;
           r = await db.from(T.table).update(wire(T, patch)).eq("id", ids[T.key][id]).select("id");
-          if (r.error) throw new Error(r.error.message);
+          UI.ok(r);
           if (!r.data || !r.data.length) throw new Error("고치려는 줄이 서버에 없습니다. 다른 사람이 지웠을 수 있습니다.");
           synced[T.key][id] = want;
         }
@@ -109,7 +109,7 @@ window.HanetteUI.screen("manual", "tabwrap manualwrap", function (box, ctx) {
       for (id in synced[T.key]) {
         if (cur[T.key][id]) continue;
         r = await db.from(T.table).delete().eq("id", ids[T.key][id]).select("id");
-        if (r.error) throw new Error(r.error.message);
+        UI.ok(r);
         // 자식 줄은 부모와 함께 이미 지워졌을 수 있다. 부모 줄이 0줄이면 권한이 없거나 이미 없는 것이다.
         if ((!r.data || !r.data.length) && !T.child) throw new Error("지우지 못했습니다. 지우기는 관리자만 할 수 있습니다.");
         delete synced[T.key][id]; delete ids[T.key][id];
@@ -140,8 +140,7 @@ window.HanetteUI.screen("manual", "tabwrap manualwrap", function (box, ctx) {
       if (!T.noOrder) q = q.order("sort_order");
       return q.order("id");
     }));
-    var bad = results.filter(function (r) { return r.error; })[0];
-    if (bad) throw new Error(bad.error.message);
+    UI.okAll(results);
     // 이번에 새로 만든 줄은 화면 안의 id 가 임시 id 다. 보고 있던 제품을 놓치지 않게 서버 id 로 옮겨 둔다.
     function keep(v) { var d = v && ids.products ? ids.products[v] : null; return d == null ? "" : "g" + d; }
     currentProduct = keep(currentProduct); boardProduct = keep(boardProduct); selected = null;

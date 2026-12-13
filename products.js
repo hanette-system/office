@@ -30,8 +30,7 @@ window.HanetteUI.screen("products", "products", function (box, ctx) {
       data = { products: r[0], det: det, ing: ing, manuals: r[3], steps: r[4], task: task };
       err = ""; missing = false;
     }, function (e) {
-      var m = fail(e);
-      if (/Could not find|does not exist|schema cache/i.test(m)) missing = true; else err = m;
+      if (UI.notReady(e)) missing = true; else err = fail(e);
     });
   }
   function stepsOf(mid) { return data.steps.filter(function (s) { return s.product_id === mid; }); }
@@ -184,7 +183,7 @@ window.HanetteUI.screen("products", "products", function (box, ctx) {
   function render() {
     var keep = document.activeElement && document.activeElement.id;
     box.textContent = "";
-    if (missing) { box.appendChild(el("section", { class: "panel" }, [el("h2", { text: "제품 등록이 아직 서버에 준비되지 않았습니다" }), el("p", { class: "hint", text: "서버 준비(SQL)를 마친 뒤에 쓸 수 있습니다." })])); return; }
+    if (missing) { box.appendChild(UI.notReadyPanel("제품 등록이")); return; }
     if (!data) { box.appendChild(el("section", { class: "panel" }, [el("p", { class: err ? "warn" : "hint", role: "status", text: err ? "불러오지 못했습니다: " + err : "불러오는 중입니다." })])); return; }
     box.appendChild(form ? formView() : listView());
     var f = keep && document.getElementById(keep); if (f) f.focus();

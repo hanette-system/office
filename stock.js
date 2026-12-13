@@ -139,7 +139,7 @@ window.HanetteUI.screen("stock", "stock", function (box, ctx) {
     if (!dual && next.made && next.exp) toast("서버 준비(SQL) 전이라 소비기한만 저장합니다.", true);
     var row = Object.assign({ place_id: next.place_id, product_id: next.product_id, qty: num(next.qty), note: next.note || "", counted_by: who || l.counted_by }, dateCols(next.made, next.exp));
     db.from("inv_lines").update(row).eq("id", l.id).then(function (r) {
-      if (r.error) { toast("고치지 못했습니다: " + r.error.message, true); render(); return; }
+      if (r.error) { toast("고치지 못했습니다: " + UI.why(r.error), true); render(); return; }
       Object.assign(l, row); norm(l);
       if (node) { node.classList.add("saved"); setTimeout(function () { node.classList.remove("saved"); }, 900); }
       var by = document.getElementById("by-" + l.id); if (by) by.textContent = l.counted_by;
@@ -188,7 +188,7 @@ window.HanetteUI.screen("stock", "stock", function (box, ctx) {
       el("td", { class: "grow" }, [note]), el("td", { class: "hint", id: "by-" + l.id, text: l.counted_by }),
       el("td", {}, [off ? null : el("button", { type: "button", class: "quiet", text: "×", title: "이 줄 지우기", "aria-label": "이 줄 지우기", onclick: function () {
         db.from("inv_lines").delete().eq("id", l.id).then(function (r) {
-          if (r.error) { toast("지우지 못했습니다: " + r.error.message, true); return; }
+          if (r.error) { toast("지우지 못했습니다: " + UI.why(r.error), true); return; }
           lines.splice(lines.indexOf(l), 1); render();
         });
       } })])
@@ -355,12 +355,12 @@ window.HanetteUI.screen("stock", "stock", function (box, ctx) {
       el("div", { class: "row" }, [
         sheet && sheet.done
           ? (isOwner ? el("button", { type: "button", id: "reopen", text: "다시 열기", onclick: function () {
-              db.from("inv_sheets").update({ done: false, done_by: "" }).eq("id", sheet.id).then(function (r) { if (r.error) { toast("다시 열지 못했습니다: " + r.error.message, true); return; } sheet.done = false; sheet.done_by = ""; render(); });
+              db.from("inv_sheets").update({ done: false, done_by: "" }).eq("id", sheet.id).then(function (r) { if (r.error) { toast("다시 열지 못했습니다: " + UI.why(r.error), true); return; } sheet.done = false; sheet.done_by = ""; render(); });
             } }) : null)
           : el("button", { type: "button", class: "primary", id: "finish", disabled: !lines.length, text: PHASE[phase] + " 세기 마침", onclick: function () {
               if (!needWho()) return;
               db.from("inv_sheets").update({ done: true, done_by: who }).eq("id", sheet.id).then(function (r) {
-                if (r.error) { toast("마치지 못했습니다: " + r.error.message, true); return; }
+                if (r.error) { toast("마치지 못했습니다: " + UI.why(r.error), true); return; }
                 sheet.done = true; sheet.done_by = who; toast(short(date) + " " + PHASE[phase] + " 세기를 마쳤습니다."); render();
               });
             } }),
@@ -614,7 +614,7 @@ window.HanetteUI.screen("stock", "stock", function (box, ctx) {
       var name = el("input", { type: "text", "aria-label": "이름" }); name.value = r.name;
       var act = el("input", { type: "checkbox", "aria-label": r.name + " 쓰는 중" }); act.checked = r.active;
       var sort = withSort ? el("input", { type: "number", step: "1", "aria-label": "순서" }) : null; if (sort) sort.value = r.sort;
-      function save(patch) { db.from(table).update(patch).eq("id", r.id).then(function (x) { if (x.error) { toast("고치지 못했습니다: " + x.error.message, true); render(); return; } Object.assign(r, patch); places.forEach(function (p) { plname[p.id] = p.name; }); toast("고쳤습니다."); }); }
+      function save(patch) { db.from(table).update(patch).eq("id", r.id).then(function (x) { if (x.error) { toast("고치지 못했습니다: " + UI.why(x.error), true); render(); return; } Object.assign(r, patch); places.forEach(function (p) { plname[p.id] = p.name; }); toast("고쳤습니다."); }); }
       name.addEventListener("change", function () { var v = name.value.trim(); if (!v) { name.value = r.name; return; } save({ name: v }); });
       act.addEventListener("change", function () { save({ active: act.checked }); });
       if (sort) sort.addEventListener("change", function () { save({ sort: parseInt(sort.value, 10) || 0 }); });
@@ -642,7 +642,7 @@ window.HanetteUI.screen("stock", "stock", function (box, ctx) {
   function render() {
     var keep = focusNext || (document.activeElement && document.activeElement.id), t = tab(), ts = tabs();
     focusNext = null; box.textContent = "";
-    if (missing) { box.appendChild(el("section", { class: "panel" }, [el("h2", { text: "재고 관리가 아직 서버에 준비되지 않았습니다" }), el("p", { class: "hint", text: "관리자가 서버 준비(SQL)를 마친 뒤에 쓸 수 있습니다." })])); return; }
+    if (missing) { box.appendChild(UI.notReadyPanel("재고 관리가")); return; }
     if (!loaded) { box.appendChild(el("section", { class: "panel" }, [el("p", { class: loadErr ? "warn" : "hint", role: "status", text: loadErr ? "불러오지 못했습니다: " + loadErr : "불러오는 중입니다." })])); return; }
     if (!ts.length) { box.appendChild(el("section", { class: "panel" }, [el("p", { class: "hint", text: "볼 수 있는 화면이 없습니다. 관리자에게 알려 주세요." })])); return; }
     var body = t === "day" ? dayView() : t === "soon" ? soonView() : t === "stats" ? statsView() : t === "setup" ? setupView() : countView();

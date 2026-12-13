@@ -16,10 +16,18 @@ window.HanetteUI = (function () {
   }
   // 서버 답 풀기: 오류면 던지고 아니면 자료를 돌려준다
   function ok(r) { if (r.error) throw r.error; return r.data; }
+  // 여러 답을 한꺼번에: 하나라도 오류면 던지고 아니면 자료들을 돌려준다
+  function okAll(rs) { return rs.map(ok); }
   function fail(e) { return e && e.message ? e.message : String(e); }
   // 표 · 칸이 아직 서버에 없다(서버 준비 전) / 이 계정으로는 할 수 없다
   function notReady(e) { return /does not exist|schema cache|Could not find|PGRST205|42P01/i.test(fail(e)); }
   function rls(e) { return /row-level security/i.test(fail(e)); }
+  // 사람에게 보일 까닭 한 줄(권한 오류는 서버 글 대신 쉬운 말로)
+  function why(e) { return rls(e) ? "이 계정으로는 할 수 없습니다." : fail(e); }
+  // 「서버 준비 전」 판: 그 화면의 표 · 함수가 아직 서버에 없을 때 화면마다 같은 꼴로 보인다
+  function notReadyPanel(title) {
+    return el("section", { class: "panel" }, [el("h2", { text: title + " 아직 서버에 준비되지 않았습니다" }), el("p", { class: "hint", text: "관리자가 서버 준비(SQL)를 마친 뒤에 쓸 수 있습니다." })]);
+  }
   function won(n) { return n == null || n === "" ? "" : String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ",") + "원"; }
   // 토큰 값 읽기(캔버스처럼 css 변수를 직접 못 쓰는 곳에서)
   function token(name) { return (getComputedStyle(document.documentElement).getPropertyValue("--" + name) || "").trim(); }
@@ -36,5 +44,5 @@ window.HanetteUI = (function () {
   // 셸이 그 화면을 처음 열 때 mount(box, ctx) 를 한 번 부른다. ctx = { db, name, isOwner, userId, can(권한 이름) }
   var screens = {};
   function screen(key, cls, mount) { screens[key] = { cls: cls, mount: mount }; }
-  return { screen: screen, screens: screens, note: note, el: el, ok: ok, fail: fail, notReady: notReady, rls: rls, won: won, token: token, toast: toast };
+  return { screen: screen, screens: screens, note: note, el: el, ok: ok, okAll: okAll, why: why, notReadyPanel: notReadyPanel, fail: fail, notReady: notReady, rls: rls, won: won, token: token, toast: toast };
 })();

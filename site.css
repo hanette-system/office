@@ -504,5 +504,5 @@ nav { min-height: 48px; }
   .buy table.buylist td.flag { padding-left: 2px; padding-right: 2px; }
 }
 /* 탭 몸통 안 구역의 머리띠가 「제목 + 오른쪽 조각」 한 줄일 때(구매 목록) */
-.inner > .row:first-child:has(> h2) { margin: -10px -10px 2px; padding: 8px 14px; background: var(--band); color: var(--band-ink); border-bottom: 1px solid var(--line); }
-.inner > .row:first-child:has(> h2) h2 { margin: 0; font-size: var(--fs-body); }
+.inner:not(.place) > .row:first-child:has(> h2) { margin: -10px -10px 2px; padding: 8px 14px; background: var(--band); color: var(--band-ink); border-bottom: 1px solid var(--line); }
+.inner:not(.place) > .row:first-child:has(> h2) h2 { margin: 0; font-size: var(--fs-body); }

@@ -11,8 +11,8 @@ window.HanetteUI.screen("admin", "admin", function (box, ctx) {
   function load() {
     return Promise.all([db.rpc("list_accounts"), db.from("access_rules").select("key, label, staff, sort").order("sort")]).then(function (r) {
       if (r[0].error || r[1].error) {
-        var m = (r[0].error || r[1].error).message || "";
-        if (/Could not find|does not exist|schema cache/i.test(m)) missing = true; else err = m;
+        var e = r[0].error || r[1].error;
+        if (UI.notReady(e)) missing = true; else err = fail(e);
         return;
       }
       accounts = r[0].data.map(function (a) { return { user_id: a.user_id, email: a.email, last: a.last_sign_in_at, name: a.name || "", role: a.role || "none", was: a.role || "none" }; });
@@ -75,7 +75,7 @@ window.HanetteUI.screen("admin", "admin", function (box, ctx) {
   function render() {
     var keep = document.activeElement && document.activeElement.id;
     box.textContent = "";
-    if (missing) { box.appendChild(el("section", { class: "panel" }, [el("h2", { text: "사용자와 권한이 아직 서버에 준비되지 않았습니다" }), el("p", { class: "hint", text: "서버 준비(SQL)를 마친 뒤에 쓸 수 있습니다." })])); return; }
+    if (missing) { box.appendChild(UI.notReadyPanel("사용자와 권한이")); return; }
     if (!accounts) { box.appendChild(el("section", { class: "panel" }, [el("p", { class: err ? "warn" : "hint", role: "status", text: err ? "불러오지 못했습니다: " + err : "불러오는 중입니다." })])); return; }
     box.appendChild(el("div", { class: "stack" }, [
       UI.note("admin-note", note, bad),

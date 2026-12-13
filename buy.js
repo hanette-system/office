@@ -29,7 +29,7 @@ window.HanetteUI.screen("buy", "board buy", function (box, ctx) {
       }),
       db.from("supplies").select("id, name, kind, unit, active").order("name").then(ok)])
       .then(function (r) { items = r[0]; sups = r[1]; supBy = {}; sups.forEach(function (x) { supBy[x.id] = x; }); err = ""; missing = false; },
-        function (e) { var m = fail(e); if (/Could not find|does not exist|schema cache/i.test(m)) missing = true; else err = m; });
+        function (e) { if (UI.notReady(e)) missing = true; else err = fail(e); });
   }
   function run(q, done) {
     busy = true; render();
@@ -133,7 +133,7 @@ window.HanetteUI.screen("buy", "board buy", function (box, ctx) {
     view = opts.isOwner && window.HanetteRoute.tab("buy") === "sups" ? "sups" : "list";   // 화면 전환은 주소(#buy/sups)가 정한다
     var keep = document.activeElement && document.activeElement.id;
     box.textContent = "";
-    if (missing) { box.appendChild(el("section", { class: "panel" }, [el("h2", { text: "구매 요청이 아직 서버에 준비되지 않았습니다" }), el("p", { class: "hint", text: "서버 준비(SQL)를 마친 뒤에 쓸 수 있습니다." })])); return; }
+    if (missing) { box.appendChild(UI.notReadyPanel("구매 요청이")); return; }
     if (!items) { box.appendChild(el("section", { class: "panel" }, [el("p", { class: err ? "warn" : "hint", role: "status", text: err ? "불러오지 못했습니다: " + err : "불러오는 중입니다." })])); return; }
     var names = sups.filter(function (x) { return x.active; }).map(function (x) { return x.name; });
     var nOpen = items.filter(function (r) { return !r.received; }).length;

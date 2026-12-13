@@ -13,8 +13,7 @@ window.HanetteUI.screen("orders", "orders", function (box, ctx) {
       db.from("channel_aliases").select("channel, source_text, item_id"),
       db.from("box_rules").select("box, max_weight_kg, volume, size_label, carrier").order("max_weight_kg")
     ]).then(function (r) {
-      var bad = r.filter(function (x) { return x.error; })[0];
-      if (bad) throw new Error(bad.error.message);
+      UI.okAll(r);
       var pname = {}, label = {}, parts = {};
       r[1].data.forEach(function (p) { pname[p.id] = p.name; });
       r[0].data.forEach(function (i) { label[i.id] = i.label; });
@@ -122,7 +121,7 @@ window.HanetteUI.screen("orders", "orders", function (box, ctx) {
   }
   // 발송 준비표가 읽는 길: 제품 낱개 수와 박스 수만 센다. 받는 분 이름·연락처·주소는 읽지 않는다.
   function prepApi() {
-    function ok(r) { if (r.error) throw new Error(r.error.message); return r.data; }
+    var ok = UI.ok;
     function chunks(ids, fn) { // 주문 번호를 200개씩 나눠 묻는다(주소 길이 한도)
       var parts = []; for (var i = 0; i < ids.length; i += 200) parts.push(ids.slice(i, i + 200));
       return Promise.all(parts.map(fn)).then(function (rs) { return [].concat.apply([], rs); });
