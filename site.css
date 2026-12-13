@@ -686,6 +686,8 @@ label.check.own { background: var(--own-soft); border-radius: var(--r-1); paddin
   .tasklist .task > .taskact { justify-content: flex-end; }
   /* 배치판: 테스크를 고르면 아래에 붙는 띠(무엇을 할 차례인지 · 풀기) */
   .pickbar { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; padding-block: var(--sp-2); padding-inline: var(--pad); background: var(--accent); color: var(--panel); font-weight: var(--fw-bold); }
+  .pickbar button { color: var(--accent); background: var(--panel); }
+  .board.picking { padding-bottom: 72px; }
   /* 홈: 첫 문이 바로 보이게 */
   .doors { margin-top: 0; }
   .doorcol h2 { align-self: auto; }

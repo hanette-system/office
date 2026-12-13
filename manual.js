@@ -560,7 +560,7 @@ window.HanetteUI.screen("manual", "tabwrap manualwrap", function (box, ctx) {
       el("span", { text: "놓을 칸을 누르세요" }),
       el("button", { type: "button", id: "pick-cancel", text: "고르기 풀기", onclick: function () { selected = null; render(); } })
     ]) : null;
-    return el("div", { class: "board" }, [pickbar,
+    return el("div", { class: selected ? "board picking" : "board" }, [pickbar,
       el("section", { class: "panel" }, [
         el("h2", { text: boardProduct ? "제품 순서대로" : "테스크 " + state.tasks.length + "개" }),
         filter,
