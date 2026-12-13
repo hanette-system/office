@@ -674,6 +674,15 @@ label.check.own { background: var(--own-soft); border-radius: var(--r-1); paddin
   /* 읽는 넓은 표(옆으로 미는 표): 첫 칸(이름)을 왼쪽에 붙여 둔다 — 밀어도 어느 줄인지 안 잃는다 */
   .tablewrap > table:not(.cardtable) th:first-child, .tablewrap > table:not(.cardtable) td:first-child,
   .scroll > table:not(.cardtable) th:first-child, .scroll > table:not(.cardtable) td:first-child { position: sticky; left: 0; z-index: 1; background: var(--panel); box-shadow: 1px 0 0 var(--line); }
+  /* 테스크 줄(휴대폰): 이름 / 설명 / 누가 · 언제 종류 / 요일 · 시간대(또는 조건) / 할당 / 놓인 곳 · 저장 · 지우기 — 칸 둘로 줄을 줄인다 */
+  .tasklist .task { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-2); }
+  .tasklist .task > * { grid-column: 1 / -1 !important; }
+  .tasklist .task > input:first-child { font-weight: var(--fw-bold); }
+  .tasklist .task > .whocol, .tasklist .task > .whencol { display: contents; }
+  .tasklist .task > .whocol > input, .tasklist .task > .whencol > select:first-child, .tasklist .task > .whencol > select[id^="day-"], .tasklist .task > .whencol > input[id^="time-"] { grid-column: auto; }
+  .tasklist .task > .whencol > * { min-height: var(--tap); min-width: 0; width: 100%; }
+  .tasklist .task:not(.add) > :nth-last-child(2), .tasklist .task:not(.add) > .taskact { grid-column: auto !important; align-self: center; }
+  .tasklist .task > .taskact { justify-content: flex-end; }
   /* 홈: 첫 문이 바로 보이게 */
   .doors { margin-top: 0; }
   .doorcol h2 { align-self: auto; }
