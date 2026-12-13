@@ -361,6 +361,16 @@ table.inv td.num input { width: 96px; font-weight: var(--fw-bold); }
 .buy table.buylist td.qty { white-space: nowrap; text-align: right; }
 .buy table.buylist select { min-height: var(--tap); padding: 6px var(--sp-2); border: 1px solid var(--line); border-radius: var(--r-1); background: var(--panel); }
 .buy table.buylist input.short { width: 9em; }
+/* 구매 목록 칸(설계 36장): 칸 너비를 미리 정한다 — 내용에 따라 안 움직이고 상자 밖으로 안 나간다. 입력일 · 작성자 · 비고 · 링크는 품목 아래 한 줄(.narrow-sub)로 모든 폭에서 보인다 */
+.buy table#buy-table { table-layout: fixed; }
+.buy table#buy-table tr:not(.editing) > .date, .buy table#buy-table tr:not(.editing) > .who, .buy table#buy-table tr:not(.editing) > .link, .buy table#buy-table tr:not(.editing) > .note { display: none; }
+.buy table#buy-table th:nth-child(3) { width: 80px; }
+.buy table#buy-table th:nth-child(5), .buy table#buy-table th:nth-child(6), .buy table#buy-table th:nth-child(7) { width: 160px; }
+.buy table#buy-table th:nth-child(8) { width: 110px; }
+.buy table#buy-table th:last-child { width: 170px; }
+.buy table#buy-table td.item { min-width: 0; white-space: normal; }
+.buy .narrow-sub { display: flex; flex-wrap: wrap; gap: 2px 10px; font-size: var(--fs-small); font-weight: var(--fw-normal); color: var(--muted); margin-top: 2px; }
+.buy .narrow-sub a { font-weight: var(--fw-bold); }
 .buy .addrow .field { margin: 0; }
 .buy #buy-qty, .buy #be-qty, .buy #be-amount { width: 9em; }
 .stock .whos.pick, .stock .whos.ask { background: var(--warn-soft-2); border-left: 4px solid var(--accent); border-radius: var(--r-1); padding: var(--sp-3) 14px; }
@@ -584,6 +594,11 @@ label.check.own { background: var(--own-soft); border-radius: var(--r-1); paddin
   #acc-table th:nth-child(4), #acc-table td:nth-child(4) { display: none; }
   .buy table.buylist tr:not(.editing) > .date, .buy table.buylist tr:not(.editing) > .who, .buy table.buylist tr:not(.editing) > .link, .buy table.buylist tr:not(.editing) > .note { display: none; }
   .buy table.buylist td.item { min-width: 0; }
+  .buy table#buy-table th:nth-child(3) { width: 52px; }
+  .buy table#buy-table th:nth-child(5), .buy table#buy-table th:nth-child(6), .buy table#buy-table th:nth-child(7) { width: 108px; }
+  .buy table#buy-table td.flag label.check { flex-direction: column; align-items: flex-start; gap: 2px; }
+  .buy table#buy-table th:nth-child(8) { width: 76px; }
+  .buy table#buy-table th:last-child { width: 76px; }
   .buy table.buylist th, .buy table.buylist td { padding: var(--sp-2) 6px; }
   .narrow-sub { display: flex; flex-wrap: wrap; gap: 2px 10px; font-size: var(--fs-small); font-weight: var(--fw-normal); color: var(--muted); margin-top: 2px; }
   .narrow-sub a { font-weight: var(--fw-bold); }
