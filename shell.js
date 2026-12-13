@@ -133,7 +133,7 @@
     drawMemo();
     var keys = member ? LINKS.map(function (l) { return l[0]; }).filter(canPage) : bar ? bar.pages : null;
     var own = !keys ? [] : member ? ownPages(keys) : Array.isArray(bar.own) ? bar.own : [];
-    nav.textContent = ""; nav.hidden = !keys; navOwn.textContent = ""; navOwn.hidden = !own.length;
+    nav.textContent = ""; nav.hidden = !keys; navOwn.textContent = ""; navOwn.hidden = !own.length; nav.classList.toggle("joined", own.length > 0);
     if (nav.hidden) return;
     // 머리 줄의 화면 이동: 홈 + 이 사람이 쓸 수 있는 화면들(지금 화면은 색으로 표시)
     nav.appendChild(el("a", { href: pageHref("home"), id: "nav-home", text: "홈", "aria-current": PAGE === "home" ? "page" : null }));
@@ -200,13 +200,20 @@
     function door(d) {
       return el("a", { class: "door", href: pageHref(d[0]), id: d[0] === "admin" ? "to-admin" : "door-" + d[0] }, [el("span", { class: "door-name", text: d[3] }), el("span", { class: "hint", text: d[4] })]);
     }
+    // 한 단 짓기: 이름 + 문들. 격자의 열 · 줄 번호를 매겨 두 단의 같은 줄이 높이를 맞춘다(좁은 화면에서는 css 가 한 단으로 쌓는다)
+    function col(cls, id, title, list, c) {
+      var kids = [el("h2", { text: title })].concat(list.map(door));
+      kids.forEach(function (k, i) { k.style.gridColumn = c; k.style.gridRow = String(i + 1); });
+      return el("div", { class: cls, id: id }, kids);
+    }
     // 관리자에게는 두 단: 왼쪽 = 직원도 쓰는 화면 · 오른쪽 = 관리자용. 직원에게는 한 단(자기가 쓰는 화면만 보인다).
     var own = ownPages(doors.map(function (d) { return d[0]; }));
     var left = doors.filter(function (d) { return own.indexOf(d[0]) < 0; }), right = doors.filter(function (d) { return own.indexOf(d[0]) >= 0; });
+    // 문 줄은 모두 같은 높이(가장 긴 설명에 맞춘다)
     show([right.length
-      ? el("div", { class: "doors two" }, [
-        el("div", { class: "doorcol", id: "doors-all" }, [el("h2", { text: "함께 쓰는 화면" })].concat(left.map(door))),
-        el("div", { class: "doorcol own", id: "doors-own" }, [el("h2", { text: "관리자용" })].concat(right.map(door)))])
+      ? UI.el("div", { class: "doors two", style: "grid-template-rows: auto repeat(" + Math.max(left.length, right.length) + ", 1fr)" }, [
+        col("doorcol", "doors-all", "함께 쓰는 화면", left, "1"),
+        col("doorcol own", "doors-own", "관리자용", right, "2")])
       : el("div", { class: "doors" }, doors.map(door)),
     !doors.length ? el("section", { class: "panel center" }, [el("p", { class: "hint", text: "볼 수 있는 화면이 없습니다. 관리자에게 알려 주세요." })]) : null]);
   }
