@@ -172,7 +172,7 @@ window.HanetteUI.screen("manual", "tabwrap manualwrap", function (box, ctx) {
   }
   async function reload() {
     setStatus("불러오는 중입니다.");
-    try { await fetchAll(); render(); setStatus("저장되어 있습니다."); }
+    try { await fetchAll(); await loadExtra(); render(); setStatus("저장되어 있습니다."); }
     catch (e) { setStatus("불러오지 못했습니다: " + (e && e.message ? e.message : e), true); }
   }
   function uid(p) { return p + "n" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
@@ -334,19 +334,21 @@ window.HanetteUI.screen("manual", "tabwrap manualwrap", function (box, ctx) {
   // 간단히 보기의 한 줄: 정리된 글만(입력 칸 없음). 뒤에 칸을 더 붙이려면 kids 에 더한다.
   function taskSimpleRow(t) {
     var prods = prodTags(t, false), places = placeTags(t, false);
-    return el("div", { class: "srow", id: "srow-" + t.id }, [
-      el("div", { class: "sname", text: t.name }),
+    var need = extra.ready === true ? openIssues(t).length : 0, mats = extra.ready === true ? matTags(t, false) : [];
+    return el("div", { class: "srow" + (need ? " needcheck" : ""), id: "srow-" + t.id }, [
+      el("div", { class: "sname" }, [el("span", { text: t.name })].concat(need ? [needTag(t, need)] : [])),
       el("div", { class: "sdesc", text: t.desc || "" }),
       el("div", { class: "where" }, prods.length ? prods : [el("span", { class: "none", text: "—" })]),
       el("div", { class: "where" }, places.length ? places : [el("span", { class: "none", text: "아직 놓지 않음" })]),
-      el("div", { class: "row taskact" }, [el("button", { type: "button", id: "edit-" + t.id, text: "수정", "aria-label": t.name + " 수정", onclick: function () { openTaskEdit(t.id); } })])
+      el("div", { class: "row taskact" }, [el("button", { type: "button", id: "edit-" + t.id, text: "수정", "aria-label": t.name + " 수정", onclick: function () { openTaskEdit(t.id); } })]),
+      mats.length ? el("div", { class: "smats" }, [el("span", { class: "exlabel", text: "자료" })].concat(mats)) : null
     ]);
   }
   function taskModal(t) {
     var back = el("div", { class: "modal-back", id: "task-modal" }, [
       el("div", { class: "modal wide taskmodal", role: "dialog", "aria-modal": "true", "aria-label": t.name + " 고치기" }, [
         el("h2", { text: "테스크 고치기" }),
-        taskEditor(t, true),
+        taskEditor(t, true), taskExtra(t, true),
         el("div", { class: "row taskact" }, [el("button", { type: "button", id: "task-modal-close", text: "닫기", onclick: closeTaskEdit })])
       ])
     ]);
@@ -418,7 +420,7 @@ window.HanetteUI.screen("manual", "tabwrap manualwrap", function (box, ctx) {
         el("span", { text: "테스크" }), el("span", { text: "제품 연결 · 설명" }), el("span", { text: "누가" }), el("span", { text: "언제 (요일 · 시간 또는 조건)" }), el("span", { text: "놓인 곳" }), el("span", { text: "" })
       ])
     ]);
-    state.tasks.forEach(function (t) { list.appendChild(taskEditor(t, false)); });
+    state.tasks.forEach(function (t) { var row = taskEditor(t, false), ex = taskExtra(t, false); if (openIssues(t).length) row.classList.add("needcheck"); list.appendChild(row); if (ex) list.appendChild(ex); });
     list.appendChild(addForm);
     growAll();
 
@@ -687,27 +689,243 @@ window.HanetteUI.screen("manual", "tabwrap manualwrap", function (box, ctx) {
       ])
     ]);
   }
+  /* ---------- 확인필요 · 이슈 리스트 · 자료 잇기 (46장 · SQL 0015) ---------- */
+  // 이 세 표(manual_issues · manual_issue_notes · manual_task_links)는 위의 동기화(state → save)에 넣지 않고 바로 읽고 쓴다.
+  // ready: true = 읽음 · false = 서버 준비 전(0015 없음) · null = 아직 안 읽었거나 읽지 못함(err 에 까닭)
+  var extra = { ready: null, issues: [], notes: [], links: [], sheets: null, err: "" };
+  var issueDraft = {};       // 테스크 id → true(이슈 글을 적는 중) | "close"(열린 이슈를 해결로 바꿀지 묻는 중)
+  var matOpen = {};          // 테스크 id → 자료 잇기 칸이 펼쳐져 있는가
+  var hideDone = true, showGone = false, focusTask = null;   // 이슈 리스트: 해결된 것 숨기기 · 테스크 줄의 꼬리표를 눌러 왔으면 그 테스크(서버 id)
+  var freshX = UI.latest();
+  async function loadExtra() {
+    var mine = freshX(), next;
+    try {
+      var d = UI.okAll(await Promise.all([
+        db.from("manual_issues").select("*").order("created_at").order("id"),
+        db.from("manual_issue_notes").select("*").order("created_at").order("id"),
+        db.from("manual_task_links").select("*").order("id")]));
+      var sheets = null;   // 인쇄 매뉴얼 화면이 닫혀 있거나 읽지 못하면 고르개만 숨긴다
+      if (ctx.can && ctx.can("print")) { try { sheets = UI.ok(await db.from("print_sheets").select("id, title").order("title")); } catch (e2) { sheets = null; } }
+      next = { ready: true, issues: d[0] || [], notes: d[1] || [], links: d[2] || [], sheets: sheets, err: "" };
+    } catch (e) {
+      next = { ready: UI.notReady(e) ? false : null, issues: [], notes: [], links: [], sheets: null, err: UI.notReady(e) ? "" : UI.why(e) };
+    }
+    if (!mine()) return;
+    extra = next; drawTabs();
+  }
+  function sidOf(t) { var v = ids.tasks ? ids.tasks[t.id] : null; return v == null ? null : v; }
+  function taskBySid(sid) { for (var i = 0; i < state.tasks.length; i++) if (sidOf(state.tasks[i]) === sid) return state.tasks[i]; return null; }
+  // 막 만든 테스크는 서버에 올라간 뒤에야 번호가 생긴다: 저장이 끝나기를 잠깐 기다렸다가 번호를 읽는다
+  async function serverTask(t) {
+    for (var i = 0; i < 100 && (dirty || syncing); i++) await new Promise(function (res) { setTimeout(res, 100); });
+    var v = sidOf(t); if (v == null) throw new Error("이 테스크가 아직 서버에 저장되지 않았습니다. 잠시 뒤 다시 해 주세요.");
+    return v;
+  }
+  // 「열린 이슈」를 정하는 곳은 여기 하나다(안 끝남 ∧ 안 치움). 테스크 줄 · 탭의 수 · 이슈 리스트가 모두 이것을 쓴다.
+  function allOpen() { return extra.issues.filter(function (x) { return !x.resolved_at && !x.deleted_at; }); }
+  function openIssues(t) { var v = sidOf(t); return v == null ? [] : allOpen().filter(function (x) { return x.task_id === v; }); }
+  function linksOf(t) { var v = sidOf(t); return v == null ? [] : extra.links.filter(function (x) { return x.task_id === v; }); }
+  function openCount() { return allOpen().length; }
+  function mineOrOwner(row) { return isOwner || (!!ctx.userId && row.user_id === ctx.userId); }
+  function when(iso) {
+    if (!iso) return ""; var d = new Date(iso); if (isNaN(d)) return "";
+    function p(n) { return (n < 10 ? "0" : "") + n; }
+    return (d.getMonth() + 1) + "/" + p(d.getDate()) + " " + p(d.getHours()) + ":" + p(d.getMinutes());
+  }
+  // 서버에 쓰는 일 하나: 하고 → 다시 읽고 → 다시 그린다. 실패하면 까닭을 알림으로(적던 화면을 오류 글로 덮지 않는다).
+  async function act(fn, done) {
+    try { await fn(); if (done) UI.toast(done); }
+    catch (e) { UI.toast(/duplicate|unique/i.test(UI.fail(e)) ? "이미 이어져 있습니다." : "하지 못했습니다: " + UI.why(e), true); }
+    await loadExtra(); render();
+  }
+  function issuesHref() { return window.HanetteRoute.href("manual", "issues"); }
+  function needTag(t, n) {
+    return el("a", { class: "tag need", id: "need-" + t.id, href: issuesHref(), title: "이슈 리스트에서 보기", text: "확인필요 " + n, onclick: function () { focusTask = sidOf(t); } });
+  }
+  function hostOf(u) { try { return new URL(u).hostname; } catch (e) { return "영상"; } }
+  function sheetTitle(id) { var z = (extra.sheets || []).filter(function (x) { return x.id === id; })[0]; return z ? z.title : "인쇄 매뉴얼"; }
+  // 자료 꼬리표: 인쇄 매뉴얼 = 그 장으로 간다(인쇄 화면이 닫힌 사람에게는 글만) · 영상 = 새 창 링크로만 연다(화면 안에 끼워 넣지 않는다)
+  function matTags(t, editable) {
+    return linksOf(t).map(function (l) {
+      var body;
+      if (l.kind === "print") {
+        var text = "인쇄 · " + (l.label || sheetTitle(l.print_sheet_id));   // 그림 글자는 기기 글꼴에 따라 빈 네모로 나와서 글로 적는다
+        body = extra.sheets ? el("a", { href: window.HanetteRoute.href("print", l.print_sheet_id), text: text }) : el("span", { text: text, title: "인쇄 매뉴얼 화면이 열려 있지 않습니다" });
+      } else {
+        var vt = "▶ " + (l.label || hostOf(l.url));
+        body = /^https:\/\//.test(l.url || "") ? el("a", { href: l.url, target: "_blank", rel: "noopener noreferrer", title: l.url, text: vt }) : el("span", { text: vt });
+      }
+      return el("span", { class: "tag mat", id: "mat-" + l.id }, [body, !(editable && mineOrOwner(l)) ? null :
+        el("button", { type: "button", class: "tagx", title: "이 자료 떼기", "aria-label": "자료 떼기", text: "×", onclick: function () {
+          act(async function () { UI.ok(await db.from("manual_task_links").delete().eq("id", l.id)); });
+        } })]);
+    });
+  }
+  // 테스크 줄 바로 아래의 한 줄(일반 보기 · 모달): 확인필요 체크 칸 · 이슈 글 · 자료
+  function taskExtra(t, inModal) {
+    if (extra.ready !== true) return null;   // 서버 준비 전이면 칸을 숨긴다
+    var key = t.id, n = openIssues(t).length, draft = issueDraft[key];
+    var ck = el("input", { type: "checkbox", id: "issue-ck-" + key, "aria-label": t.name + " 확인필요" });
+    ck.checked = n > 0 || draft === true;
+    ck.addEventListener("change", function () {
+      if (ck.checked) issueDraft[key] = true;
+      else if (n) issueDraft[key] = "close";   // 열린 이슈가 있으면 바로 풀지 않고 묻는다
+      else delete issueDraft[key];
+      render();
+      if (issueDraft[key] === true) { var b = document.getElementById("issue-body-" + key); if (b) b.focus(); }
+    });
+    var head = [el("label", { class: "check needck" }, [ck, el("span", { text: "확인필요" })])];
+    if (n) head.push(needTag(t, n));
+    if (draft === "close") {
+      head.push(UI.confirmButton("열린 이슈 " + n + "건을 해결로", "정말 해결로", function () {
+        delete issueDraft[key];
+        act(async function () {
+          var open = openIssues(t), stamp = new Date().toISOString();
+          for (var i = 0; i < open.length; i++) UI.ok(await db.from("manual_issues").update({ resolved_at: stamp }).eq("id", open[i].id).select("id"));
+        }, "해결로 바꿨습니다.");
+      }, { id: "issue-close-" + key, cls: "" }));
+      head.push(el("button", { type: "button", class: "quiet", text: "그대로 두기", onclick: function () { delete issueDraft[key]; render(); } }));
+    }
+    var mats = matTags(t, true);
+    var matBtn = el("button", { type: "button", id: "mat-open-" + key, "aria-expanded": matOpen[key] ? "true" : "false", text: matOpen[key] ? "자료 잇기 닫기" : "자료 잇기", onclick: function () { matOpen[key] = !matOpen[key]; render(); } });
+    var kids = [el("div", { class: "exhead" }, head.concat([el("span", { class: "exmats" }, [el("span", { class: "exlabel", text: "자료" })].concat(mats.length ? mats : [el("span", { class: "none", text: "없음" })])), matBtn]))];
+    if (draft === true) {
+      var body = el("textarea", { class: "autogrow", rows: "2", id: "issue-body-" + key, maxlength: "2000", placeholder: "무엇을 확인해야 하는지 적습니다", "aria-label": t.name + " 이슈 글" });
+      body.addEventListener("input", function () { grow(body); });
+      kids.push(el("div", { class: "exform" }, [body, el("div", { class: "row" }, [
+        el("button", { type: "button", class: "primary", id: "issue-add-" + key, text: "이슈 올리기", onclick: function () {
+          var v = body.value.trim(); if (!v) { body.focus(); return; }
+          delete issueDraft[key];
+          act(async function () { var sid = await serverTask(t); UI.ok(await db.from("manual_issues").insert({ task_id: sid, body: v }).select("id")); }, "이슈를 올렸습니다. 「이슈 리스트」에 보관됩니다.");
+        } }),
+        el("button", { type: "button", class: "quiet", text: "취소", onclick: function () { delete issueDraft[key]; render(); } })])]));
+    }
+    if (matOpen[key]) {
+      var form = [];
+      if (extra.sheets) {
+        var has = linksOf(t).filter(function (l) { return l.kind === "print"; }).map(function (l) { return l.print_sheet_id; });
+        var sel = el("select", { id: "mat-print-" + key, "aria-label": t.name + " 인쇄 매뉴얼 잇기" },
+          [el("option", { value: "", text: extra.sheets.length ? "인쇄 매뉴얼 잇기…" : "인쇄 매뉴얼 잇기… (매뉴얼 인쇄에서 장을 먼저 만듭니다)" })].concat(extra.sheets.map(function (z) { return el("option", { value: String(z.id), text: z.title + (has.indexOf(z.id) >= 0 ? " (이어짐)" : "") }); })));
+        sel.addEventListener("change", function () {
+          var pid = Number(sel.value); if (!pid) return;
+          act(async function () { var sid = await serverTask(t); UI.ok(await db.from("manual_task_links").insert({ task_id: sid, kind: "print", print_sheet_id: pid }).select("id")); });
+        });
+        form.push(sel);
+      }
+      var urlIn = el("input", { type: "text", inputmode: "url", autocapitalize: "off", id: "mat-url-" + key, maxlength: "500", placeholder: "영상 주소 (https://…)", "aria-label": t.name + " 영상 주소" });
+      var labIn = el("input", { type: "text", id: "mat-label-" + key, maxlength: "100", placeholder: "이름 (안 적어도 됨)", "aria-label": t.name + " 영상 이름" });
+      form.push(urlIn, labIn, el("button", { type: "button", id: "mat-add-" + key, text: "잇기", onclick: function () {
+        var u = urlIn.value.trim();
+        if (!/^https:\/\/\S{4,500}$/.test(u)) { UI.toast("영상 주소는 https:// 로 시작해야 합니다.", true); urlIn.focus(); return; }
+        var lab = labIn.value.trim();
+        act(async function () { var sid = await serverTask(t); UI.ok(await db.from("manual_task_links").insert({ task_id: sid, kind: "video", url: u, label: lab }).select("id")); });
+      } }));
+      kids.push(el("div", { class: "exform matform" }, form));
+    }
+    requestAnimationFrame(function () { var b = document.getElementById("issue-body-" + key); if (b) grow(b); });
+    return el("div", { class: "taskextra" + (n ? " needcheck" : "") + (inModal ? " inmodal" : ""), id: "extra-" + key }, kids);
+  }
+
+  /* ---------- 이슈 리스트 ---------- */
+  function issueCard(x) {
+    var t = taskBySid(x.task_id), done = !!x.resolved_at;
+    var notes = extra.notes.filter(function (z) { return z.issue_id === x.id; });
+    var noteIn = el("textarea", { class: "autogrow", rows: "1", id: "issue-note-" + x.id, maxlength: "2000", placeholder: "메모: 확인한 것 · 한 일을 적습니다", "aria-label": "이슈 메모" });
+    noteIn.addEventListener("input", function () { grow(noteIn); });
+    var toggle = done
+      ? el("button", { type: "button", id: "issue-reopen-" + x.id, text: "다시 열기", onclick: function () { act(async function () { UI.ok(await db.from("manual_issues").update({ resolved_at: null }).eq("id", x.id).select("id")); }, "다시 열었습니다."); } })
+      : el("button", { type: "button", class: "primary", id: "issue-resolve-" + x.id, text: "해결", onclick: function () { act(async function () { UI.ok(await db.from("manual_issues").update({ resolved_at: new Date().toISOString() }).eq("id", x.id).select("id")); }, "해결로 바꿨습니다."); } });
+    // 이슈와 그 메모는 기록이다(0015 3판): 줄을 지우지 않고 「치움」 표시만 한다. 치운 것은 「치운 것 보기」를 켜야 보인다.
+    var gone = !!x.deleted_at;
+    var del = !isOwner ? null : gone
+      ? el("button", { type: "button", class: "quiet own", id: "issue-back-" + x.id, text: "되살리기", onclick: function () { act(async function () { UI.ok(await db.from("manual_issues").update({ deleted_at: null }).eq("id", x.id).select("id")); }, "되살렸습니다."); } })
+      : UI.confirmButton("치우기", "정말 치우기(기록은 남습니다)", function () {
+        act(async function () { UI.ok(await db.from("manual_issues").update({ deleted_at: new Date().toISOString() }).eq("id", x.id).select("id")); }, "치웠습니다. 기록은 남아 있고 「치운 것 보기」에서 보입니다.");
+      }, { id: "issue-del-" + x.id, cls: "quiet own" });   // 관리자만 보는 단추
+    if (!showGone) notes = notes.filter(function (z) { return !z.deleted_at; });
+    return el("section", { class: "issue" + (gone ? " gone" : done ? " done" : " open"), id: "issue-" + x.id, "data-task": x.task_id == null ? "" : String(x.task_id) }, [
+      el("div", { class: "ihead" }, [
+        el("strong", { class: "itask", text: t ? t.name : (x.task_name || "이름 없음") + " (지운 테스크)" }),
+        el("span", { class: "tag " + (done ? "idone" : "need"), text: done ? "해결됨" : "확인필요" }),
+        gone ? el("span", { class: "tag igone", text: "치움" }) : null]),
+      el("p", { class: "ibody", text: x.body }),
+      el("p", { class: "imeta" }, [
+        el("span", { class: "iopened", text: "연 때 " + when(x.created_at) + (x.author ? " · " + x.author : "") }),
+        done ? el("span", { class: "iresolved", text: "해결 " + when(x.resolved_at) + (x.resolved_by ? " · " + x.resolved_by : "") }) : null,
+        gone ? el("span", { class: "igoneat", text: "치운 때 " + when(x.deleted_at) + (x.deleted_by ? " · " + x.deleted_by : "") }) : null]),
+      notes.length ? el("ul", { class: "inotes" }, notes.map(function (z) {
+        return el("li", { id: "inote-" + z.id, class: z.deleted_at ? "gone" : null }, [
+          el("span", { class: "nmeta", text: when(z.created_at) + (z.author ? " · " + z.author : "") + (z.deleted_at ? " · 치움 " + when(z.deleted_at) + (z.deleted_by ? " " + z.deleted_by : "") : "") }),
+          el("span", { class: "nbody", text: z.body }),
+          !mineOrOwner(z) ? null : z.deleted_at
+            ? el("button", { type: "button", class: "quiet nx", id: "inote-back-" + z.id, text: "↺", title: "되살리기", "aria-label": "되살리기", onclick: function () { act(async function () { UI.ok(await db.from("manual_issue_notes").update({ deleted_at: null }).eq("id", z.id).select("id")); }); } })
+            : UI.confirmButton("×", "치우기", function () { act(async function () { UI.ok(await db.from("manual_issue_notes").update({ deleted_at: new Date().toISOString() }).eq("id", z.id).select("id")); }); }, { cls: "quiet nx" })]);
+      })) : null,
+      el("div", { class: "iform" }, [noteIn, el("button", { type: "button", id: "issue-note-add-" + x.id, text: "메모", onclick: function () {
+        var v = noteIn.value.trim(); if (!v) { noteIn.focus(); return; }
+        act(async function () { UI.ok(await db.from("manual_issue_notes").insert({ issue_id: x.id, body: v }).select("id")); });
+      } })]),
+      el("div", { class: "row iact" }, [toggle, del])
+    ]);
+  }
+  function viewIssues() {
+    if (extra.ready === false) return UI.notReadyPanel("이슈 리스트가");
+    if (extra.ready !== true) return el("section", { class: "panel" }, [el("h2", { text: "이슈 리스트" }), el("p", { class: extra.err ? "warn" : "hint", text: extra.err ? "불러오지 못했습니다: " + extra.err : "불러오는 중입니다." })]);
+    var live = extra.issues.filter(function (x) { return !x.deleted_at; }), gone = extra.issues.filter(function (x) { return !!x.deleted_at; });
+    var open = allOpen();   // 오래된 것부터(읽을 때 그 순서)
+    var done = live.filter(function (x) { return !!x.resolved_at; }).sort(function (a, b) { return a.resolved_at < b.resolved_at ? 1 : a.resolved_at > b.resolved_at ? -1 : b.id - a.id; });
+    var hide = el("input", { type: "checkbox", id: "issues-hide-done" }); hide.checked = hideDone;
+    hide.addEventListener("change", function () { hideDone = hide.checked; render(); });
+    var sg = el("input", { type: "checkbox", id: "issues-show-gone" }); sg.checked = showGone;
+    sg.addEventListener("change", function () { showGone = sg.checked; render(); });
+    var cards = open.concat(hideDone ? [] : done).concat(showGone ? gone : []).map(issueCard);
+    var out = el("section", { class: "panel issues" }, [
+      el("div", { class: "row ibar" }, [
+        el("h2", { id: "issues-count", text: "열린 이슈 " + open.length + "건 · 해결 " + done.length + "건" }),
+        el("span", { class: "row icks" }, [el("label", { class: "check needck" }, [hide, el("span", { text: "해결된 것 숨기기" })]),
+          el("label", { class: "check needck" }, [sg, el("span", { id: "issues-gone-count", text: "치운 것 보기 " + gone.length })])])]),
+      el("p", { class: "hint", text: "테스크 정의에서 「확인필요」를 체크하고 글을 올리면 여기에 보관됩니다. 메모를 달아 가며 해결하고, 끝나면 「해결」을 누릅니다(연 때 · 해결한 때가 남습니다). 이슈와 메모는 지워지지 않습니다 — 「치우기」는 목록에서 감추기만 하고, 테스크를 지워도 이슈는 남습니다." })
+    ].concat(cards.length ? cards : [el("p", { class: "none", id: "issues-empty", text: open.length || !done.length ? "이슈가 없습니다." : "열린 이슈가 없습니다. 해결된 것은 숨겨져 있습니다." })]));
+    var ft = focusTask; focusTask = null;
+    requestAnimationFrame(function () {
+      [].forEach.call(out.querySelectorAll("textarea.autogrow"), grow);
+      var c = ft == null ? null : out.querySelector('.issue.open[data-task="' + String(ft).replace(/[^0-9a-zA-Z_-]/g, "") + '"]');
+      if (c) { c.classList.add("focus"); c.scrollIntoView({ block: "center" }); }
+    });
+    return out;
+  }
+
 
   /* ---------- 틀 ---------- */
   function render() {
     view.textContent = "";
     if (!loaded) return;
-    view.appendChild(route === "board" ? viewBoard() : route === "products" ? viewProducts() : viewTasks());
+    view.appendChild(route === "board" ? viewBoard() : route === "products" ? viewProducts() : route === "issues" ? viewIssues() : viewTasks());
   }
   document.addEventListener("keydown", function (e) { if (e.key === "Escape" && selected && root.isConnected) { selected = null; render(); } });
   document.addEventListener("keydown", function (e) { if (e.key === "Escape" && editTask && root.isConnected) { e.preventDefault(); closeTaskEdit(); } });
   // 다른 창에 다녀오면 다른 사람이 고친 내용을 받아 온다(저장할 것이 남아 있지 않을 때만)
-  window.addEventListener("focus", function () { if (loaded && root.isConnected && !dirty && !syncing) reload(); });
+  // (이슈 글 · 메모를 적는 중이면 다시 그리지 않는다 — 적던 글이 지워진다)
+  function typing() { return [].some.call(view.querySelectorAll(".exform textarea, .iform textarea, .matform input"), function (x) { return !!x.value.trim(); }); }
+  window.addEventListener("focus", function () { if (loaded && root.isConnected && !dirty && !syncing && !typing()) reload(); });
 
   // 탭(주문 취합 · 재고 관리와 같은 꼴): 어느 탭인지는 주소(#manual/탭)가 정한다
-  var TABS = [["tasks", "테스크 정의"], ["products", "제품별 순서"], ["board", "배치판"]];
+  var TABS = [["tasks", "테스크 정의"], ["products", "제품별 순서"], ["board", "배치판"], ["issues", "이슈 리스트"]];
   var tabs = null;
+  // 탭 줄: 이슈 리스트 탭에는 열린 이슈 수가 붙는다(이슈를 읽거나 바꿀 때마다 다시 짓는다)
+  function drawTabs() {
+    var n = extra.ready === true ? openCount() : 0;
+    var next = UI.tabs("manual", "업무 매뉴얼 화면", TABS.map(function (p) { return p[0] === "issues" ? [p[0], p[1] + (n ? " " + n : ""), "tab-issues"] : p; }), route);
+    if (tabs) box.replaceChild(next, tabs); else box.appendChild(next);
+    tabs = next;
+    // 탭 줄이 좁아 옆으로 밀리는 꼴(휴대폰)에서는 지금 탭이 보이게 맞춘다
+    var cur = next.querySelector('[aria-current="page"]');
+    if (cur && next.scrollWidth > next.clientWidth) { var cr = cur.getBoundingClientRect(), sr = next.getBoundingClientRect(); if (cr.left < sr.left || cr.right > sr.right) next.scrollLeft += cr.right - sr.right + 12; }
+  }
   function go() {
     var h = window.HanetteRoute.tab("manual");
     route = TABS.some(function (p) { return p[0] === h; }) ? h : "tasks"; selected = null;
-    var next = UI.tabs("manual", "업무 매뉴얼 화면", TABS, route);
-    if (tabs) box.replaceChild(next, tabs); else box.appendChild(next);
-    tabs = next;
+    drawTabs();
     render();
   }
   window.addEventListener("hashchange", function () { if (window.HanetteRoute.page() === "manual") go(); });

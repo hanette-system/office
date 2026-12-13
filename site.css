@@ -16,6 +16,8 @@
   --accent: #1f6b5c; --accent-soft: #dcebe6; --accent-strong: #1f4d43; --on-accent: #ffffff;
   --warn: #8a5a12; --warn-soft: #f3e6cf; --warn-soft-2: #f1e4cc; --mark: #fff6d8;
   --danger: #a3372d;
+  --danger-soft: #f8e6e3;   /* 확인필요(이슈가 열린 테스크)의 옅은 붉은 바탕 */
+  --danger-line: #e3b7b1;   /*   그 바탕의 윤곽선 */
   --shadow: rgba(0, 0, 0, .18); --shadow-strong: rgba(0, 0, 0, .3); --veil: rgba(0, 0, 0, .45);
   /* 글자 */
   --font-system: system-ui, -apple-system, "Roboto", "Noto Sans KR", "Noto Sans CJK KR", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
@@ -950,4 +952,52 @@ textarea.autogrow { display: block; width: 100%; min-height: var(--tap); resize:
   .note-list .noteact button { min-height: var(--tap); }
 }
 
+/* == 이슈 · 자료 잇기 (46장) == */
+/* 테스크 줄 바로 아래의 한 줄: 확인필요 체크 칸 · 자료. 테스크 줄의 격자(열 너비)는 건드리지 않는다 */
+.taskextra { display: flex; flex-direction: column; gap: var(--sp-2); padding-block: 0 10px; min-width: 0; }
+.exhead { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); min-width: 0; }
+label.check.needck { display: inline-flex; gap: 6px; align-items: center; min-height: var(--tap); white-space: nowrap; font-weight: var(--fw-medium); cursor: pointer; }
+label.check.needck input { width: 22px; height: 22px; min-height: 0; margin: 0; }
+.exmats, .smats { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); min-width: 0; }
+.exlabel { color: var(--muted); font-size: var(--fs-small); }
+.exhead > button { min-height: var(--tap); }
+.exform { display: flex; flex-direction: column; gap: 6px; max-width: 640px; min-width: 0; }
+.exform.matform { flex-direction: row; flex-wrap: wrap; align-items: center; }
+.exform.matform > select, .exform.matform > input { flex: 1 1 200px; min-width: 0; min-height: var(--tap); }
+.exform.matform > button { flex: none; min-height: var(--tap); }
+/* 확인필요: 열린 이슈가 있는 테스크는 붉은 색면 + 윤곽선. 좌우로만 판 여백만큼 넓혀 칸 자리는 그대로 둔다 */
+.task.needcheck, .taskextra.needcheck, .srow.needcheck { background: var(--danger-soft); box-shadow: inset 3px 0 0 var(--danger); margin-inline: calc(-1 * var(--sp-3)); padding-inline: var(--sp-3); }
+.task.needcheck, .srow.needcheck { border-top-color: var(--danger-line); }
+.taskextra.needcheck, .srow.needcheck { border-bottom: 1px solid var(--danger-line); }
+.tag.need { background: var(--danger); color: var(--panel); text-decoration: none; white-space: nowrap; }
+.tag.idone { background: var(--bg); color: var(--muted); box-shadow: inset 0 0 0 1px var(--line); white-space: nowrap; }
+.tag.mat { background: var(--panel); box-shadow: inset 0 0 0 1px var(--line-strong); overflow-wrap: anywhere; }
+.tag.mat a { color: var(--accent); }
+.srow .sname { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); }
+.srow > .smats { grid-column: 1 / -1; }
+/* 이슈 리스트 */
+.issues { display: flex; flex-direction: column; gap: var(--sp-3); }
+.issues .ibar { justify-content: space-between; }
+.issues .ibar h2 { margin: 0; }
+.issues .icks { gap: var(--sp-3); flex-wrap: wrap; }
+.issue.gone, .issue .inotes li.gone { opacity: .6; }   /* 치운 것(기록으로만 남은 것) */
+.issue .inotes li.gone .nbody { text-decoration: line-through; }
+.issue { display: flex; flex-direction: column; gap: var(--sp-2); border: 1px solid var(--line); border-radius: var(--r-3); background: var(--panel); padding: 14px; min-width: 0; }
+.issue.open { background: var(--danger-soft); border-color: var(--danger-line); }
+.issue.focus { outline: 2px solid var(--danger); outline-offset: 2px; }
+.issue .ihead { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+.issue .ibody, .issue .nbody { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.issue .imeta { margin: 0; display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-4); color: var(--muted); font-size: var(--fs-small); }
+.issue .inotes { list-style: none; margin: 0; padding-inline: 0; display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-1); }
+.issue .inotes li { display: grid; grid-template-columns: 200px minmax(0, 1fr) var(--tap); gap: var(--sp-2); align-items: start; padding-block: 6px; padding-inline: 10px; }
+.issue .inotes li + li { border-top: 1px solid var(--line); }
+.issue .nmeta { color: var(--muted); font-size: var(--fs-small); }
+.issue .nx { min-height: 0; justify-self: end; }
+.issue .iform { display: flex; gap: var(--sp-2); align-items: flex-start; }
+.issue .iform textarea { flex: 1 1 auto; min-width: 0; background: var(--field); }
+.issue .iform button, .issue .iact button { flex: none; min-height: var(--tap); }
+@media (max-width: 640px) {
+  .issue .inotes li { grid-template-columns: minmax(0, 1fr) var(--tap); }
+  .issue .inotes li .nmeta { grid-column: 1 / -1; }
+  .exform.matform > select, .exform.matform > input { flex-basis: 100%; }
 }
