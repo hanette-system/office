@@ -4,6 +4,25 @@
   var UI = window.HanetteUI, el = UI.el;
   var app = document.getElementById("app"), who = document.getElementById("who");
   var cfg = window.HANETTE_CONFIG || {};
+  // 휴대폰 카드 꼴(docs/SHELL-DESIGN.md 29장): 「적는 표」(줄에 글 칸 · 고르개 · 단추 · 체크가 든 표)는 휴대폰에서 줄마다 카드가 된다(css 의 table.stack).
+  // 어느 표가 적는 표인지와 칸 이름(머리글)을 여기 한 곳에서 붙인다 — 화면 js 는 모른다. class nostack 을 준 표는 건드리지 않는다.
+  function cards() {
+    app.querySelectorAll("table").forEach(function (t) {
+      if (t.classList.contains("nostack")) return;
+      var form = !!t.querySelector("tbody input, tbody select, tbody button, tbody textarea");
+      if (t.classList.contains("stack") !== form) t.classList.toggle("stack", form);
+      if (!form) return;
+      var heads = [].map.call(t.querySelectorAll("thead tr:last-child th"), function (h) { return h.textContent.replace(/[▲▼]/g, "").trim(); });
+      t.querySelectorAll("tbody > tr").forEach(function (tr) {
+        var i = 0, lead = null;
+        [].forEach.call(tr.children, function (td) { if (!lead && td.offsetParent !== null) lead = td; });
+        [].forEach.call(tr.children, function (td) { var on = td === lead; if (td.classList.contains("lead") !== on) td.classList.toggle("lead", on); });
+        [].forEach.call(tr.children, function (td) { var l = heads[i] || ""; if (td.getAttribute("data-l") !== l) td.setAttribute("data-l", l); i += td.colSpan || 1; });
+      });
+    });
+  }
+  var cardWait = 0;
+  new MutationObserver(function () { if (!cardWait) cardWait = requestAnimationFrame(function () { cardWait = 0; cards(); }); }).observe(app, { childList: true, subtree: true });
   function show(nodes) { app.textContent = ""; nodes.forEach(function (n) { if (n) app.appendChild(n); }); }
 
   if (!cfg.url || !cfg.publishableKey) {
