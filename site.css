@@ -55,6 +55,7 @@ h1 { font-family: var(--font-display); font-size: var(--fs-title); font-weight: 
 .sub:empty::before { content: "\00a0"; }   /* 설명 줄이 빈 화면(홈)도 같은 높이 */
 nav { display: flex; gap: var(--sp-1); background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-seg); padding: var(--sp-1); }
 nav a { padding: 6px 14px; border-radius: 5px; color: var(--muted); text-decoration: none; font-weight: var(--fw-medium); }
+:root.big nav a { padding-inline: 10px; }   /* 큰 글씨에서도 1280 폭에 메뉴 12개가 한 줄에 든다(잰 값은 SHELL-DESIGN 42장) */
 nav a[aria-current="page"] { background: var(--accent); color: var(--panel); }
 .notice { background: var(--warn-soft); color: var(--ink); border-left: 3px solid var(--warn); padding: var(--sp-2) var(--sp-3); font-size: var(--fs-note); border-radius: 0 var(--r-1) var(--r-1) 0; display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-4); align-items: center; justify-content: space-between; }
 button, input, textarea, select { font: inherit; color: inherit; }
@@ -479,8 +480,11 @@ header > .row { min-height: 62px; }
 #who-btn { min-height: 40px; white-space: nowrap; }
 .who-box { position: absolute; right: 0; top: calc(100% + 10px); z-index: 45; min-width: 220px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-3); padding: 14px; display: flex; flex-direction: column; gap: var(--sp-2); align-items: flex-start; box-shadow: 0 6px 24px var(--shadow); }
 .who-box[hidden] { display: none; }
-header > .row { justify-content: flex-start; }
-header > .row > .navs { margin-right: auto; display: flex; min-width: 0; }
+header > .row { justify-content: flex-start; flex-wrap: nowrap; }
+/* 메뉴가 줄보다 길면(화면이 좁거나 큰 글씨) 줄을 바꾸지 않고 메뉴 띠만 옆으로 민다 — 개선메모 · 이름 단추는 늘 제자리(42장 준비: 메뉴 12개) */
+header > .row > .navs { margin-right: auto; display: flex; min-width: 0; flex: 0 1 auto; overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain; }
+header > .row > .navs::-webkit-scrollbar { display: none; }
+.navs > nav { flex: 0 0 auto; flex-wrap: nowrap; }
 /* 맨 위 줄의 높이는 내용이 붙기 전부터 같다(메뉴가 늦게 붙어 본문이 밀리지 않게) */
 header > .row { min-height: 70px; }
 nav { min-height: 48px; }
@@ -584,6 +588,7 @@ label.check.own { background: var(--own-soft); border-radius: var(--r-1); paddin
 .doorcol.own .door:hover { border-color: var(--own); }
 @media (max-width: 700px) { .doors.two { display: flex; flex-direction: column; } .doorcol { display: flex; flex-direction: column; gap: var(--sp-4); } }
 @media (max-width: 900px) {
+  #app .gorders .goform { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .task { grid-template-columns: 150px 250px minmax(0, 1fr) 126px; }
   .task > :nth-child(1) { grid-column: 1; grid-row: 1; } .task > :nth-child(2) { grid-column: 2 / 4; grid-row: 1; }
   .task > :nth-child(3) { grid-column: 1; grid-row: 2; } .task > :nth-child(4) { grid-column: 2; grid-row: 2; }
@@ -636,10 +641,8 @@ label.check.own { background: var(--own-soft); border-radius: var(--r-1); paddin
 /* ── 휴대폰(640px 아래) 공통 규칙(docs/SHELL-DESIGN.md 28장). 화면마다 따로 고치지 않고 여기 한 곳에 둔다 ── */
 @media (max-width: 640px) {
   /* 맨 위 줄: 한 줄. 메뉴는 옆으로 미는 띠 하나 · 개선메모는 연필만 · 이름은 줄임 */
-  header > .row { flex-wrap: nowrap; min-height: 58px; gap: var(--sp-2); }
-  header > .row > .navs { flex: 1 1 0; overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain; }
-  header > .row > .navs::-webkit-scrollbar { display: none; }
-  .navs > nav { flex: 0 0 auto; flex-wrap: nowrap; }
+  header > .row { min-height: 58px; gap: var(--sp-2); }
+  header > .row > .navs { flex: 1 1 0; }
   .navs > nav a { white-space: nowrap; min-width: var(--tap); text-align: center; }
   .memo-fab .lbl { display: none; }
   .memo-fab { min-width: var(--tap); }
@@ -722,6 +725,177 @@ label.check.own { background: var(--own-soft); border-radius: var(--r-1); paddin
   .doors { margin-top: 0; }
   .doorcol h2 { align-self: auto; }
   .sub:empty::before { content: none; }
+}
+
+/* == 일반 주문 (gorders.js · docs/GENERAL-ORDERS-DESIGN.md) == */
+/* 일반 주문 (gorders.js) — site.css 에 합칠 조각. 칸 너비는 내용과 무관하게 고정한다. */
+.gorders textarea { width: 100%; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-1); padding: var(--sp-2) 10px; font: inherit; resize: vertical; }
+.gorders .between { justify-content: space-between; }
+.gorders .goform { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--sp-2); }
+.gorders .goform .field.wide { grid-column: 1 / -1; }
+.gorders .goform select, .gorders .goform input { min-height: var(--tap); }
+.gorders .goform select { width: 100%; padding: 6px var(--sp-2); border: 1px solid var(--line); border-radius: var(--r-1); background: var(--panel); }
+.gorders .goitems { display: flex; flex-direction: column; gap: var(--sp-2); }
+.gorders .golabel { color: var(--muted); font-size: var(--fs-note); margin: 0; }
+.gorders .goitem { display: grid; grid-template-columns: minmax(0, 1fr) 7em 9em var(--tap); gap: var(--sp-2); align-items: center; }
+.gorders .goitem input { width: 100%; min-height: var(--tap); background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-1); padding: var(--sp-2) 10px; }
+.gorders .goitem .gi-qty, .gorders .goitem .gi-price { text-align: right; }
+.gorders .goitem button { min-height: var(--tap); }
+.gorders table.golist { width: 100%; border-collapse: collapse; table-layout: fixed; min-width: 880px; }
+.gorders table.golist th.when { width: 104px; }
+.gorders table.golist th.amt { width: 104px; }
+.gorders table.golist th.who { width: 136px; }
+.gorders table.golist th.st { width: 96px; }
+.gorders table.golist th.pay { width: 104px; }
+.gorders table.golist th.acts { width: 168px; }
+.gorders table.golist td { overflow-wrap: anywhere; }
+.gorders table.golist td.when .d { display: block; font-weight: var(--fw-bold); white-space: nowrap; }
+.gorders table.golist td.when .t { display: block; white-space: nowrap; }
+.gorders table.golist .ttl { display: block; font-weight: var(--fw-bold); font-size: var(--fs-strong); }
+.gorders table.golist .sub { display: block; color: var(--muted); font-size: var(--fs-small); }
+.gorders table.golist td.who span { display: block; }
+.gorders table.golist td.amt, .gorders table.golist th.amt { text-align: right; white-space: nowrap; }
+.gorders table.golist select { width: 100%; min-height: var(--tap); padding: 6px var(--sp-2); border: 1px solid var(--line); border-radius: var(--r-1); background: var(--panel); }
+.gorders table.golist label.check { display: inline-flex; gap: 6px; align-items: center; white-space: nowrap; min-height: var(--tap); }
+.gorders table.golist input[type="checkbox"] { width: 24px; height: 24px; }
+.gorders table.golist td.acts { white-space: nowrap; text-align: right; }
+.gorders table.golist td.acts button { margin-left: 6px; }
+.gorders table.golist tr.isdone td { color: var(--muted); background: var(--bg); }
+.gorders table.golist tr.isdone .ttl { font-weight: var(--fw-normal); }
+.gorders table.golist tr.iscancel .ttl { text-decoration: line-through; }
+@media (max-width: 640px) {
+  .gorders .goitem { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) var(--tap); }
+  .gorders .goitem .gi-name { grid-column: 1 / -1; }
+  .gorders .goitem + .goitem { border-top: 1px solid var(--line); padding-block: var(--sp-2) 0; }
+  .gorders table.golist { min-width: 0; }
+  .gorders table.golist.cardtable > tbody > tr > td { height: auto; }
+  .gorders table.golist.cardtable > tbody > tr { align-items: start; }
+  .gorders table.golist.cardtable > tbody > tr > td.what { grid-column: 1 / -1; }
+  .gorders .goacts .primary { flex: 1 1 100%; }
+}
+
+/* == 할 일 · 달력 (todo.js · docs/GENERAL-ORDERS-DESIGN.md) == */
+/* 할 일 · 달력 (site/todo.js) — site.css 에 합칠 조각. 선택자는 모두 .todo 로 시작한다 */
+.todo .tabwrap { grid-column: 1 / -1; min-width: 0; }
+.todo .tadd { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-3); align-items: flex-end; }
+.todo .tadd .field.grow { flex: 1 1 240px; }
+.todo .tadd #td-who { width: 140px; }
+.todo .tbar { margin-block: var(--sp-2); }
+.todo label.check { display: inline-flex; gap: var(--sp-2); align-items: center; white-space: nowrap; }
+.todo label.check input { min-height: 0; }
+.todo .tday { display: grid; grid-template-columns: 84px minmax(0, 1fr); align-items: start; border-top: 1px solid var(--line); }
+.todo .tday:first-child { border-top: 0; }
+.todo .tday > .tline { grid-column: 2; }
+.todo .tday > .tline:first-child { grid-column: 1 / -1; }
+.todo .tdate { color: var(--muted); font-size: var(--fs-small); padding-block: var(--sp-3); white-space: nowrap; }
+.todo .tline { display: grid; grid-template-columns: 56px 48px minmax(0, 1fr) 96px 150px; gap: var(--sp-2); align-items: center; min-height: var(--tap); padding-block: var(--sp-2); }
+.todo #td-daylist .tline { border-top: 1px solid var(--line); grid-template-columns: 56px 48px minmax(0, 1fr) 96px; }
+.todo #td-daylist .tline:first-child { border-top: 0; }
+.todo #td-daylist .tacts { display: none; }
+.todo .tcheck { display: flex; justify-content: center; }
+.todo .tcheck input { min-height: 0; width: 20px; height: 20px; }
+.todo .tstate { font-size: var(--fs-small); color: var(--muted); white-space: nowrap; }
+.todo .ttime { font-size: var(--fs-small); color: var(--muted); font-variant-numeric: tabular-nums; }
+.todo .ttitle { display: flex; gap: var(--sp-2); align-items: baseline; min-width: 0; }
+.todo .tname { overflow-wrap: anywhere; font-weight: var(--fw-medium); }
+.todo .tsub { font-size: var(--fs-small); color: var(--muted); overflow-wrap: anywhere; }
+.todo .twho { font-size: var(--fs-small); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.todo .tacts { justify-content: flex-end; flex-wrap: nowrap; gap: var(--sp-1); }
+.todo .tline.isdone .tname { text-decoration: line-through; color: var(--muted); font-weight: var(--fw-normal); }
+.todo .tedit { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.todo .tedit #td-edit-title { flex: 1 1 200px; min-width: 0; }
+.todo .tedit #td-edit-who { width: 120px; }
+.todo .tline.editing { grid-template-columns: 56px 48px minmax(0, 1fr) 150px; }
+.todo .kind { flex: none; border-radius: var(--r-1); padding: 1px 7px; font-size: var(--fs-small); white-space: nowrap; }
+.todo .kind.give, .todo .calline.give, .todo .caldot.give { background: var(--accent-soft); color: var(--accent-strong); }
+.todo .kind.pack, .todo .calline.pack, .todo .caldot.pack { background: var(--warn-soft); color: var(--ink); }
+.todo .kind.own, .todo .calline.own, .todo .caldot.own { background: var(--bg); color: var(--ink); box-shadow: inset 0 0 0 1px var(--line-strong); }
+.todo .calbar { margin-bottom: var(--sp-2); }
+.todo .calbar h2 { margin: 0; min-width: 9em; }
+.todo .cal { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); border-top: 1px solid var(--line); border-left: 1px solid var(--line); }
+.todo .calhead { text-align: center; font-size: var(--fs-small); color: var(--muted); padding-block: var(--sp-1); border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); background: var(--bg); }
+.todo .calcell { display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start; gap: 2px; height: 112px; min-height: 0; padding: var(--sp-1); margin: 0; border: 0; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); border-radius: 0; background: var(--panel); color: var(--ink); font: inherit; text-align: left; overflow: hidden; cursor: pointer; }
+.todo .calcell.out { background: var(--bg); }
+.todo .calcell.out .calnum { color: var(--muted); }
+.todo .calcell.today .calnum { background: var(--accent); color: var(--on-accent); }
+.todo .calcell.picked { box-shadow: inset 0 0 0 2px var(--accent); }
+.todo .calnum { align-self: flex-start; min-width: 24px; height: 24px; line-height: 24px; text-align: center; border-radius: var(--r-pill); font-size: var(--fs-small); font-variant-numeric: tabular-nums; }
+.todo .callines { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.todo .calline { display: block; border-radius: var(--r-1); padding-inline: var(--sp-1); font-size: var(--fs-small); line-height: 18px; height: 18px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.todo .calline.isdone { text-decoration: line-through; color: var(--muted); }
+.todo .calmore { font-size: var(--fs-small); color: var(--muted); line-height: 16px; }
+.todo .caldots { display: none; }
+.todo .callegend { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; margin-top: var(--sp-2); }
+@media (max-width: 640px) {
+  .todo .tadd .field { flex: 1 1 120px; }
+  .todo .tadd .field.grow { flex-basis: 100%; }
+  .todo .tadd #td-who { width: 100%; }
+  .todo .tday { grid-template-columns: minmax(0, 1fr); }
+  .todo .tday > .tline { grid-column: 1; }
+  .todo .tdate { padding-block: var(--sp-2) 0; }
+  .todo .tline, .todo #td-daylist .tline, .todo .tline.editing { grid-template-columns: 48px minmax(0, 1fr); }
+  .todo .tline .ttime:empty, .todo .tline .twho:empty { display: none; }
+  .todo .tline .ttime, .todo .tline .twho, .todo .tline .tacts { grid-column: 2; }
+  .todo .tline .tmain { grid-column: 2; grid-row: 1; }
+  .todo .tline .tcheck { grid-row: 1; }
+  .todo .tacts { justify-content: flex-start; }
+  .todo .calbar h2 { min-width: 0; }
+  .todo .calcell { height: 64px; align-items: center; padding: 2px; }
+  .todo .calnum { align-self: center; }
+  .todo .callines { display: none; }
+  .todo .caldots { display: flex; flex-wrap: wrap; gap: 2px; justify-content: center; }
+  .todo .caldot { min-width: 16px; height: 16px; line-height: 16px; border-radius: var(--r-pill); font-size: var(--fs-small); text-align: center; }
+}
+
+/* == 고객 (crm.js · docs/GENERAL-ORDERS-DESIGN.md §9) == */
+/* 고객(관리자) — site.css 에 합칠 조각. 선택자는 .crm 로 시작한다(맨 첫 줄만 화면 뼈대 격자를 한 칸으로 돌리는 .board.crm). */
+.board.crm { grid-template-columns: minmax(0, 1fr); }
+.crm .tabbody { display: flex; flex-direction: column; gap: var(--sp-3); }
+.crm .field.find { max-width: 320px; }
+.crm .field.find input { min-height: var(--tap); }
+.crm table.list { width: 100%; border-collapse: collapse; table-layout: fixed; min-width: 860px; }
+.crm table.list td { overflow-wrap: anywhere; }
+.crm table.list th.amt, .crm table.list td.amt { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.crm table.list td.day, .crm table.list td.tel, .crm table.list td.when { white-space: nowrap; color: var(--muted); font-variant-numeric: tabular-nums; }
+.crm table.list td.name { font-weight: var(--fw-bold); }
+.crm table.list tr.open td { background: var(--own-soft); border-color: var(--own-line); }
+.crm table.list tr.off td { color: var(--muted); }
+.crm table.crm-people th.tel { width: 150px; }
+.crm table.crm-people th.kind { width: 70px; }
+.crm table.crm-people th.org { width: 170px; }
+.crm table.crm-people th.amt { width: 120px; }
+.crm table.crm-people th.day { width: 130px; }
+.crm table.crm-people th.acts { width: 90px; }
+.crm table.crm-orders { min-width: 560px; }
+.crm table.crm-orders th.day { width: 130px; }
+.crm table.crm-orders th.amt { width: 120px; }
+.crm table.crm-orders th.st { width: 80px; }
+.crm table.crm-orders th.acts { width: 150px; }
+.crm table.crm-queue th.day { width: 130px; }
+.crm table.crm-queue th.who { width: 140px; }
+.crm table.crm-queue th.why { width: 210px; }
+.crm table.crm-queue th.pick { width: 330px; }
+.crm table.crm-queue td.pick .row { flex-wrap: nowrap; }
+.crm table.crm-queue td.pick select { flex: 1 1 auto; min-width: 0; }
+.crm table.crm-log th.when { width: 170px; }
+.crm table.crm-log th.act { width: 110px; }
+.crm table.crm-log th.who { width: 150px; }
+.crm table.crm-log th.rule { width: 120px; }
+.crm select { min-height: var(--tap); padding-block: 6px; padding-inline: var(--sp-2); border: 1px solid var(--line); border-radius: var(--r-1); background: var(--panel); font: inherit; }
+.crm .editrow { display: flex; flex-wrap: wrap; gap: var(--sp-3) var(--sp-4); align-items: flex-end; }
+.crm .editrow .field { flex: 0 1 220px; margin: 0; }
+.crm .editrow .field.grow { flex: 1 1 260px; }
+.crm .section h3 { margin: var(--sp-2) 0 0; font-size: var(--fs-body); font-weight: var(--fw-bold); }
+.crm textarea { width: 100%; }
+.crm button.danger { color: var(--danger); }
+@media (max-width: 640px) {
+  .crm table.list { min-width: 0; table-layout: auto; }
+  .crm table.list td { height: auto; }
+  .crm table.list td.amt { text-align: left; }
+  .crm table.crm-queue td.pick .row { flex-wrap: wrap; }
+  .crm table.crm-queue td.pick select { width: 100%; }
+  .crm .editrow .field { flex: 1 1 100%; }
+  .crm .field.find { max-width: none; }
 }
 
 /* == 테스크 정의 (44장) == */
