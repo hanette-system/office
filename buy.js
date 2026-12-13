@@ -96,12 +96,12 @@ window.HanetteUI.screen("buy", "board buy", function (box, ctx) {
       el("td", { class: "item" }, [el("span", { text: nameOf(r) }), el("div", { class: "narrow-sub" }, [
         el("span", { text: [day(r.created_at), r.author || ""].filter(Boolean).join(" · ") }),
         r.note ? el("span", { text: r.note }) : null,
-        hasLink && r.link && linkOf(r.link) ? el("a", { href: linkOf(r.link), target: "_blank", rel: "noopener noreferrer", title: r.link, text: host(r.link) + " ↗" }) : null])]),
+        hasLink && r.link && linkOf(r.link) ? el("a", { id: "buy-link-" + r.id, href: linkOf(r.link), target: "_blank", rel: "noopener noreferrer", title: r.link, text: host(r.link) + " ↗" }) : null])]),
       el("td", { class: "qty", text: r.qty == null ? "" : String(Number(r.qty)) + (unitOf(r) ? " " + unitOf(r) : "") }),
       el("td", { class: "who", text: r.author || "" }),
       flag(r, "confirmed", opts.isOwner), flag(r, "bought", true), flag(r, "received", true),
       el("td", { class: "qty", text: won(r.amount) }),
-      hasLink ? el("td", { class: "link" }, [r.link && linkOf(r.link) ? el("a", { id: "buy-link-" + r.id, href: linkOf(r.link), target: "_blank", rel: "noopener noreferrer", title: r.link, text: host(r.link) + " ↗" }) : null]) : null,
+      hasLink ? el("td", { class: "link" }, [r.link && linkOf(r.link) ? el("a", { href: linkOf(r.link), target: "_blank", rel: "noopener noreferrer", title: r.link, text: host(r.link) + " ↗" }) : null]) : null,
       el("td", { class: "note", text: r.note || "" }),
       el("td", { class: "acts" }, [
         el("button", { type: "button", id: "buy-edit-" + r.id, disabled: busy, text: "고치기", onclick: function () { editId = r.id; edit = { item: nameOf(r), qty: r.qty == null ? "" : String(Number(r.qty)), amount: r.amount == null ? "" : String(r.amount), note: r.note || "", link: r.link || "" }; render(); } }),

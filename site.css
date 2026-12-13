@@ -705,10 +705,12 @@ label.check.own { background: var(--own-soft); border-radius: var(--r-1); paddin
   p.hint.fold:not(.open) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; cursor: pointer; }
   /* 긴 편집 화면: 저장 단추가 화면 아래에 붙어 따라온다 */
   .printbar { position: sticky; top: 68px; z-index: 5; background: var(--bg); padding-block: var(--sp-2); box-shadow: 0 1px 0 var(--line); }
-  .products #pf-save { position: sticky; bottom: var(--sp-2); z-index: 5; width: 100%; }
+  .products .savebar { position: sticky; bottom: 0; z-index: 5; background: var(--panel); padding-block: var(--sp-2); box-shadow: 0 -1px 0 var(--line); }
+  .products .savebar #pf-save { flex: 1 1 auto; }
   /* 올린 주문 표(칸이 많은 격자): 카드로 안 바꾸고 상자 안에서 민다 · 줄 번호 칸을 왼쪽에 붙여 둔다 */
   .sheetwrap { max-height: 60vh; }
-  table.sheet td.rn, table.sheet thead th:first-child { position: sticky; left: 0; z-index: 1; }
+  table.sheet td.rn { position: sticky; left: 0; z-index: 1; }
+  table.sheet thead th:first-child { position: sticky; left: 0; z-index: 2; }
   /* 홈: 첫 문이 바로 보이게 */
   .doors { margin-top: 0; }
   .doorcol h2 { align-self: auto; }

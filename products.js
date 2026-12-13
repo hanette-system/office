@@ -156,7 +156,7 @@ window.HanetteUI.screen("products", "products", function (box, ctx) {
         field("pf-price", "판매가 (원)", "price", { mode: "numeric" }), field("pf-whole", "납품가 (원)", "whole", { mode: "numeric" })])]),
       ingsView(), processView(),
       el("div", { class: "inner" }, [el("h2", { text: "메모" }), field("pf-note", "그 밖에 적어 둘 것", "note", { area: true, wide: true })]),
-      el("div", { class: "row" }, [el("button", { type: "button", class: "primary big", id: "pf-save", disabled: busy, text: busy ? "저장하는 중…" : "저장", onclick: save }),
+      el("div", { class: "row savebar" }, [el("button", { type: "button", class: "primary big", id: "pf-save", disabled: busy, text: busy ? "저장하는 중…" : "저장", onclick: save }),
         el("span", { class: "hint", text: "「저장」을 눌러야 서버에 남습니다." })])]);
   }
   function listView() {
