@@ -661,6 +661,19 @@ window.HanetteUI.screen("stock", "stock", function (box, ctx) {
   function dirty() {
     return busy || !!pending || Object.keys(drafts).some(function (k) { var d = drafts[k]; return !!(d.prod || String(d.qty).trim() || d.made || d.exp || d.unk || String(d.note).trim()); });
   }
-  // 돌아올 때 다시 읽는 것은 제품 · 공간 · 사람 목록뿐이다. 세던 표(그날의 줄)와 고른 작성자는 그대로 둔다.
-  return { busy: dirty, show: function () { if (loaded && !dirty()) loadBase().then(render, function () {}); } };
+  // 돌아올 때(적던 것이 없을 때만): 제품 · 공간 · 사람 목록과 그날 센 줄을 다시 읽는다. 다른 기기가 넣은 줄이 새로고침 없이 보이게 한다.
+  // 세던 표는 「불러오는 중」으로 비우지 않고 답이 온 뒤에 바꿔 끼운다. 고른 작성자 · 날짜 · 시작/끝은 그대로 둔다. 다른 탭의 자료는 그 탭을 열 때 새로 읽는다.
+  var freshSheet = UI.latest();
+  function reread() {
+    if (!loaded || dirty()) return;
+    day = null; soon = null; stats = null;
+    loadBase().then(render, function () {});
+    if (sheetState !== "ready") return;
+    var mine = freshSheet(), d = date, ph = phase;
+    readSheet(d, ph).then(function (r) {
+      if (!mine() || d !== date || ph !== phase || sheetState !== "ready" || dirty()) return;
+      sheet = r.sheet; lines = r.lines; render();
+    }, function () {});
+  }
+  return { busy: dirty, show: reread };
 });
