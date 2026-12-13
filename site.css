@@ -92,9 +92,7 @@ textarea { width: 100%; resize: vertical; }
 .whencol > .days[hidden] { display: none; }
 .dayck { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: var(--tap); border: 1px solid var(--line); border-radius: var(--r-1); background: var(--field); font-size: var(--fs-small); color: var(--muted); cursor: pointer; }
 .dayck > input { width: 18px; height: 18px; margin: 0; }
-.task.add .addhint { grid-column: 3 / 6; }
 .taskact { flex-wrap: nowrap; justify-content: flex-end; }
-.task.add { align-items: center; }
 .tag .tagx { border: 0; background: transparent; padding: 0; margin-left: var(--sp-1); min-height: 0; font: inherit; color: var(--muted); cursor: pointer; }
 .tag .tagx:hover { color: var(--danger); }
 .tag { background: var(--accent-soft); border-radius: 4px; padding: 1px 7px; font-size: var(--fs-small); }
@@ -114,7 +112,6 @@ textarea { width: 100%; resize: vertical; }
 .chip.dim { opacity: .38; }
 @media (max-width: 760px) {
   .tasklist .task { grid-template-columns: 1fr; gap: 6px; }
-  .task.add .addhint { grid-column: auto; }
   .task > * { grid-column: auto !important; grid-row: auto !important; }
   .task.head { display: none; }
 }
@@ -591,7 +588,6 @@ label.check.own { background: var(--own-soft); border-radius: var(--r-1); paddin
   .task > :nth-child(1) { grid-column: 1; grid-row: 1; } .task > :nth-child(2) { grid-column: 2 / 4; grid-row: 1; }
   .task > :nth-child(3) { grid-column: 1; grid-row: 2; } .task > :nth-child(4) { grid-column: 2; grid-row: 2; }
   .task > :nth-child(5) { grid-column: 3 / 5; grid-row: 2; } .task > :nth-child(6) { grid-column: 4; grid-row: 1; }
-  .task.add > :nth-child(3) { grid-column: 1 / 4; grid-row: 2; } .task.add > :nth-child(4) { grid-column: 4; grid-row: 1; }
   .step { grid-template-columns: 1fr; gap: 6px; } .step.head { display: none; }
   .stock table.inv-day.byplace { min-width: 760px; }
   .stock table#day-sum.bycols { width: 362px; } .stock table.bycols col.c-pn { width: 170px; } .stock table.bycols col.c-n { width: 64px; }
@@ -726,4 +722,34 @@ label.check.own { background: var(--own-soft); border-radius: var(--r-1); paddin
   .doors { margin-top: 0; }
   .doorcol h2 { align-self: auto; }
   .sub:empty::before { content: none; }
+}
+
+/* == 테스크 정의 (44장) == */
+/* 설명 칸: 내용만큼 아래로 자란다(높이는 manual.js 의 grow 가 맞춘다) · 너비는 열 너비 그대로 */
+textarea.autogrow { display: block; width: 100%; min-height: var(--tap); resize: none; overflow: hidden; line-height: 1.45; }
+.desccol { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.linkrow { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); min-width: 0; }
+.linkrow > select.linksel { flex: 0 0 100%; width: 100%; min-width: 0; min-height: var(--tap); }
+.task.add .addhint { align-self: center; }
+.stepname .stepdesc { display: block; margin-top: 2px; color: var(--muted); font-size: var(--fs-small); white-space: pre-wrap; overflow-wrap: anywhere; }
+/* 보기 고르개 */
+.picks.taskview { margin: 0; }
+/* 간단히 보기: 입력 칸 없이 정리된 글만. 열 너비는 고정 비율 */
+.srow { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1.5fr) 76px; gap: 10px; align-items: start; padding: 10px 0; border-top: 1px solid var(--line); }
+.srow.head { border-top: 0; color: var(--muted); font-size: var(--fs-small); font-weight: var(--fw-bold); padding: 0 0 6px; }
+.srow .sname { font-weight: var(--fw-bold); overflow-wrap: anywhere; }
+.srow .sdesc { white-space: pre-wrap; overflow-wrap: anywhere; }
+.srow .taskact button { min-height: var(--tap); }
+/* 모달 안의 편집 꼴: 같은 칸을 세로로 */
+.modal.taskmodal { width: min(560px, 100%); }
+.modal .task.inmodal { grid-template-columns: minmax(0, 1fr); border-top: 0; padding: 0; }
+.modal .task.inmodal > * { grid-column: 1 / -1; grid-row: auto; }
+.modal .task.inmodal > .taskact { justify-content: flex-start; }
+@media (max-width: 640px) {
+  .srow { grid-template-columns: minmax(0, 1fr) 76px; gap: 6px; }
+  .srow.head { display: none; }
+  .srow > * { grid-column: 1 / -1; }
+  .srow > .sname { grid-column: 1; grid-row: 1; align-self: center; }
+  .srow > .taskact { grid-column: 2; grid-row: 1; }
+  .srow > .sdesc:empty { display: none; }
 }
