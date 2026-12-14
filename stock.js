@@ -543,12 +543,14 @@ window.HanetteUI.screen("stock", "stock", function (box, ctx) {
     // 하루 끝은 「마침」을 눌러야 숫자를 보인다(세는 중인 숫자는 아직 믿을 수 없다)
     // 세지 못함(51장)으로 적힌 때는 줄이 있어도 수로 모으지 않는다(0 도 아니다 · 「-」)
     var skipped = { open: skippedOf(day.open.sheet), close: skippedOf(day.close.sheet) };
-    var endOk = !!(day.close.sheet && day.close.sheet.done) && !skipped.close, endWait = !endOk && !skipped.close && day.close.lines.length > 0;
+    // 53장(회원님 12-14): 하루 시작도 「마침」 뒤에만 아래 표에 나온다 — 세는 중인 수는 시작 · 끝 모두 아래에 안 뜬다
+    var okPh = { open: !!(day.open.sheet && day.open.sheet.done) && !skipped.open, close: !!(day.close.sheet && day.close.sheet.done) && !skipped.close };
+    var waitPh = { open: !okPh.open && !skipped.open && day.open.lines.length > 0, close: !okPh.close && !skipped.close && day.close.lines.length > 0 };
+    var endOk = okPh.close, endWait = waitPh.close;
     // 같은 공간 · 제품 · 날짜인 줄을 시작과 끝으로 나란히 놓는다
     var rows = {}, order = [];
     ["open", "close"].forEach(function (ph) {
-      if (ph === "close" && !endOk) return;
-      if (skipped[ph]) return;
+      if (!okPh[ph]) return;
       day[ph].lines.forEach(function (l) {
         var k = l.place_id + "|" + l.product_id + "|" + (l.made || "") + "|" + (l.exp || "");
         if (!rows[k]) { rows[k] = { place_id: l.place_id, product_id: l.product_id, made: l.made, exp: l.exp, open: null, close: null, notes: [], by: {}, disc: 0 }; order.push(k); }
@@ -560,10 +562,11 @@ window.HanetteUI.screen("stock", "stock", function (box, ctx) {
     var all = order.map(function (k) { return rows[k]; });
     // 그 때를 셌는가(50장): 센 때는 줄이 없는 제품이 0 이고, 안 센 때는 「-」다. 하루 끝은 「마침」 뒤에만 센 것으로 본다.
     // 하루 시작은 줄이 하나라도 있어야 센 것으로 본다 — 장만 열리고(특이사항만 적는 등) 줄이 없는 때가 「전부 0」으로 읽히지 않게(51장)
-    var counted = { open: !!day.open.sheet && !skipped.open && (day.open.lines.length > 0 || !!day.open.sheet.done), close: endOk };
+    var counted = { open: okPh.open, close: okPh.close };
     function zero(ph) { return counted[ph] ? 0 : null; }
     if (!all.length && !counted.open && !counted.close && (skipped.open || skipped.close)) { kids.push(el("p", { class: "hint", id: "day-allskip", text: "이 날은 센 수가 없습니다(세지 못함)." })); return; }
-    if (!all.length && !counted.open && !counted.close) { kids.push(el("p", { class: "hint", text: endWait ? "하루 끝은 아직 「마침」을 누르지 않아 보이지 않습니다. 하루 시작 기록은 없습니다." : "이 날에 센 기록이 없습니다." })); return; }
+    if (!all.length && !counted.open && !counted.close) { kids.push(el("p", { class: "hint", id: "day-none", text: waitPh.open || waitPh.close ? [waitPh.open ? "하루 시작" : null, waitPh.close ? "하루 끝" : null].filter(Boolean).join(" · ") + "은 세는 중입니다. 「마침」을 누르면 여기에 나옵니다." : "이 날에 센 기록이 없습니다." })); return; }
+    if (waitPh.open) kids.push(el("p", { class: "hint", id: "day-openwait", text: "하루 시작은 세는 중이라 숫자를 보이지 않습니다. 세기 화면에서 「하루 시작 세기 마침」을 누르면 나옵니다." }));
     if (endWait) kids.push(el("p", { class: "hint", id: "day-endwait", text: "하루 끝은 세는 중이라 숫자를 보이지 않습니다. 세기 화면에서 「하루 끝 세기 마침」을 누르면 나옵니다." }));
     var byId = {}; products.forEach(function (p) { byId[p.id] = p; });
     function names(id) { var p = byId[id]; return p ? p.name + " " + (p.short_name || "") : ""; }
