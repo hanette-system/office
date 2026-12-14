@@ -851,10 +851,11 @@ window.HanetteUI.screen("stock", "stock", function (box, ctx) {
   function loadTm() {
     tm = { state: "loading" };
     Promise.all([db.from("tm_product_map").select("tm_product_id, tm_name, product_id").order("tm_name").order("tm_product_id").then(ok),
-      db.from("tm_sync_state").select("count_date, phase, received_at").order("received_at", { ascending: false }).limit(1).then(ok)]).then(function (r) {
+      db.from("tm_sync_state").select("count_date, phase, received_at").order("received_at", { ascending: false }).limit(1).then(ok),
+      db.from("tm_sync_keys").select("id, label, active, created_at, last_used_at").order("id").then(ok).then(null, function () { return null; })]).then(function (r) {
       var last = r[1][0] || null;
-      if (!last) { tm = { state: "ready", maps: r[0], last: null, n: 0 }; tmShow(); return; }
-      return db.from("tm_inv_lines").select("id").eq("count_date", last.count_date).eq("phase", last.phase).then(ok).then(function (ls) { tm = { state: "ready", maps: r[0], last: last, n: ls.length }; tmShow(); });
+      if (!last) { tm = { state: "ready", maps: r[0], last: null, n: 0, keys: r[2] }; tmShow(); return; }
+      return db.from("tm_inv_lines").select("id").eq("count_date", last.count_date).eq("phase", last.phase).then(ok).then(function (ls) { tm = { state: "ready", maps: r[0], last: last, n: ls.length, keys: r[2] }; tmShow(); });
     }).then(null, function (e) { tm = { state: "error", note: fail(e) }; tmShow(); });
   }
   function tmBox() {
@@ -868,7 +869,7 @@ window.HanetteUI.screen("stock", "stock", function (box, ctx) {
       el("span", { text: "tm 제품 " + tm.maps.length + "가지" }),
       none ? el("span", { class: "bad", id: "tm-none", text: "짝 없음 " + none + "가지" }) : null]));
     if (tm.last && !tm.n) kids.push(el("p", { class: "hint", id: "tm-empty", text: "마지막으로 받은 것에 줄이 없습니다(tm 이 빈 목록을 보냈습니다)." }));
-    if (!tm.maps.length) { kids.push(el("p", { class: "hint", text: "tm 에서 제품이 든 재고를 보내면 여기에 그 제품 이름이 나옵니다." })); return el("div", { class: "inner", id: "tm-box" }, kids); }
+    if (!tm.maps.length) { kids.push(el("p", { class: "hint", text: "tm 에서 제품이 든 재고를 보내면 여기에 그 제품 이름이 나옵니다." })); return el("div", { class: "inner", id: "tm-box" }, kids.concat(keyRows())); }
     var tb = el("tbody");
     tm.maps.forEach(function (m, i) {
       var sel = productSelect("tmmap-" + i, m.product_id, (m.tm_name || m.tm_product_id) + "의 하네뜨 제품"); sel.options[0].textContent = "짝 없음";
@@ -883,7 +884,34 @@ window.HanetteUI.screen("stock", "stock", function (box, ctx) {
         el("td", { class: m.product_id == null ? "bad" : "hint", text: m.product_id == null ? "짝 없음" : "" })]));
     });
     kids.push(el("div", { class: "tablewrap" }, [el("table", { class: "inv setup", id: "tm-maps" }, [el("thead", {}, [el("tr", {}, ["tm 제품", "하네뜨 제품", ""].map(function (h) { return el("th", { text: h }); }))]), tb])]));
-    return el("div", { class: "inner", id: "tm-box" }, kids);
+    return el("div", { class: "inner", id: "tm-box" }, kids.concat(keyRows()));
+  }
+  // tm 열쇠(57장): tm 이 하네뜨에 보낼 때 쓰는 열쇠의 목록. 여기에는 해시(64자)만 있고 원문은 tm 쪽에만 있다. 끄면 그 열쇠로 보내는 것이 들어오지 않는다(다시 켜면 들어온다). 지우기는 두지 않았다.
+  function keyRows() {
+    if (!tm.keys) return [];
+    var tb = el("tbody");
+    tm.keys.forEach(function (k) {
+      var on = el("input", { type: "checkbox", id: "tmkey-on-" + k.id, "aria-label": (k.label || "이름 없는 열쇠") + " 켜짐" }); on.checked = !!k.active;
+      on.addEventListener("change", function () {
+        var v = on.checked; on.disabled = true;
+        db.from("tm_sync_keys").update({ active: v }).eq("id", k.id).then(ok).then(function () { k.active = v; toast(v ? "열쇠를 켰습니다. 이 열쇠로 보내는 수가 다시 들어옵니다." : "열쇠를 껐습니다. 이 열쇠로 보내는 수는 들어오지 않습니다(다시 켜면 들어옵니다).", !v); tmShow(); },
+          function (e) { toast("바꾸지 못했습니다: " + fail(e), true); tmShow(); });
+      });
+      tb.appendChild(el("tr", { class: k.active ? "" : "nomap" }, [el("td", { class: "grow lead", text: k.label || "(이름 없음)" }), el("td", { class: "wide" }, [el("label", { class: "check" }, [on, el("span", { text: "켜짐" })])]),
+        el("td", { class: "hint wide", text: "만든 때 " + when(k.created_at) }), el("td", { class: (k.last_used_at ? "" : "hint ") + "wide", id: "tmkey-used-" + k.id, text: k.last_used_at ? "마지막으로 쓴 때 " + when(k.last_used_at) : "아직 쓴 적 없음" })]));
+    });
+    var hash = el("input", { type: "text", id: "tmkey-hash", maxlength: "64", autocapitalize: "off", autocomplete: "off", spellcheck: "false", placeholder: "해시 64자 (tm 쪽에서 받은 것)", "aria-label": "새 열쇠 해시" });
+    var lab = el("input", { type: "text", id: "tmkey-label", maxlength: "60", placeholder: "이름 (예: tm 재고 보내기)", "aria-label": "새 열쇠 이름" });
+    function add() {
+      var h = hash.value.trim().toLowerCase();
+      if (!/^[0-9a-f]{64}$/.test(h)) { toast("해시는 숫자와 a~f 로 된 64자입니다. 열쇠 원문은 여기에 넣지 않습니다.", true); hash.focus(); return; }
+      db.from("tm_sync_keys").insert({ key_hash: h, label: lab.value.trim() }).select("id, label, active, created_at, last_used_at").single().then(ok).then(function (row) { tm.keys.push(row); toast("열쇠를 더했습니다."); tmShow(); },
+        function (e) { toast(/duplicate|unique/i.test(fail(e)) ? "같은 해시가 이미 있습니다." : "더하지 못했습니다: " + fail(e), true); });
+    }
+    return [el("h2", { id: "tmkey-head", text: "tm 열쇠" }),
+      el("p", { class: "hint", text: "tm 이 하네뜨에 수를 보낼 때 쓰는 열쇠입니다. 여기에는 해시만 두고 원문은 tm 쪽에만 있습니다. 열쇠를 바꿀 때는 새 해시를 더하고 → tm 쪽을 바꾸고 → 들어오는 것을 본 뒤 → 옛 열쇠를 끕니다." }),
+      tm.keys.length ? el("div", { class: "tablewrap" }, [el("table", { class: "inv setup", id: "tm-keys" }, [el("thead", {}, [el("tr", {}, ["이름", "", "", ""].map(function (h) { return el("th", { text: h }); }))]), tb])]) : el("p", { class: "hint", id: "tmkey-none", text: "열쇠가 없습니다. tm 에서 보내는 수가 들어오지 않습니다." }),
+      el("div", { class: "row" }, [hash, lab, el("button", { type: "button", id: "tmkey-add", text: "열쇠 더하기", onclick: add })])];
   }
   function setupView() {
     return [tmBox(), el("div", { class: "pair" }, [
