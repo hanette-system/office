@@ -65,11 +65,13 @@ window.HanetteUI.screen("stock", "stock", function (box, ctx) {
   var has16 = false;
   // has13 = 서버에 0013 의 칸(공간의 tm 전용 표시 · 줄의 출처)이 있는가. tm(사르르 재고 앱)에서 받은 줄은 읽기만 한다(54장).
   var has13 = false;
+  // has17 = 서버에 0017(tm 줄을 하네뜨에서만 고치기)이 있는가. 없으면 tm 줄은 읽기만 한다(54장 꼴 그대로).
+  var has17 = false;
   function isTm(l) { return l.source === "tm"; }
   function tmPlace(id) { return places.some(function (p) { return p.id === id && p.tm_only; }); }
   var SHEET = "id, count_date, phase, note, done, done_by";
   function sheetCols(base) { return base + (has16 ? ", skipped" : ""); }
-  function lineCols(base) { return cols(base) + (has16 ? ", checked, discard_qty" : "") + (has13 ? ", source" : ""); }
+  function lineCols(base) { return cols(base) + (has16 ? ", checked, discard_qty" : "") + (has13 ? ", source" : "") + (has17 ? ", tm_qty, tm_edited, tm_changed" : ""); }
   var LINE = "id, sheet_id, place_id, product_id, qty, note, counted_by";
   function skippedOf(s) { return !!(s && s.skipped); }
   function cols(base) { return base + ", date_kind, lot_date" + (dual ? ", made_date, exp_date" : ""); }
@@ -106,10 +108,11 @@ window.HanetteUI.screen("stock", "stock", function (box, ctx) {
         return db.from("products").select("id, name, short_name, box_qty, shelf_days, active").order("id").then(function (r) { return r.error ? db.from("products").select("id, name, shelf_days, active").order("id").then(ok) : r.data; });
       }),
       db.from("inv_lines").select("made_date").limit(1).then(function (r) { return !r.error; }),
-      db.from("inv_lines").select("checked, discard_qty").limit(1).then(ok).then(function () { return db.from("inv_sheets").select("skipped").limit(1).then(ok); }).then(function () { return true; }, function () { return false; })
+      db.from("inv_lines").select("checked, discard_qty").limit(1).then(ok).then(function () { return db.from("inv_sheets").select("skipped").limit(1).then(ok); }).then(function () { return true; }, function () { return false; }),
+      db.from("inv_lines").select("tm_qty, tm_edited, tm_changed").limit(1).then(ok).then(function () { return true; }, function () { return false; })
     ]).then(function (r) {
       if (!mine()) return;
-      dual = r[3]; has16 = r[4]; has13 = r[0].tm;
+      dual = r[3]; has16 = r[4]; has13 = r[0].tm; has17 = has13 && r[5];
       places = r[0].rows; people = r[1]; pname = {}; plname = {}; shelf = {}; box1 = {}; prank = {}; pface = {};
       // 제품 순서(50장): 제품 등록에서 정한 순서(sort_order)가 세기 · 날짜별 보기의 줄 순서다
       products = r[2].slice().sort(function (a, b) { return (a.sort_order || 0) - (b.sort_order || 0) || a.id - b.id; });
@@ -244,13 +247,49 @@ window.HanetteUI.screen("stock", "stock", function (box, ctx) {
       el("span", { class: "hint", text: "지금 수량 " + fmt(left) + "개" + (dq > 0 ? " · 폐기 " + fmt(dq) + "개" : "") + ". 적으면 수량에서 그만큼 빠집니다." })])])]);
   }
   // tm 에서 받은 줄(54장): 글자로만 보인다 — 고치는 칸 · 확인 · 폐기 · 지우기가 없다. tm 전용 공간의 표는 다섯 칸(제품 · 수량 · 생산일 · 소비기한 · 남은 날)이다.
+  // 55장(SQL 0017 뒤): 여섯째 칸에 「수정」(하네뜨에서만 고친다 — tm 의 수는 안 바뀐다) · 고친 줄에는 「tm 12 → 수정 10」과 「수정 취소」 · 고친 뒤 tm 값이 바뀌었으면 「tm 값이 바뀜」.
+  var tmOpen = null;
+  function tmDone(text) {
+    tmOpen = null; day = null; soon = null; stats = null;
+    var d = date, ph = phase;
+    return readSheet(d, ph).then(function (r) { if (d !== date || ph !== phase) return; sheet = r.sheet; lines = r.lines; toast(text); render(); });   // 서버가 그 날 · 장의 tm 줄을 다시 지어 줄 번호가 바뀐다
+  }
   function tmRow(l) {
-    var dd = dday(l);
-    return el("tr", { id: "line-" + l.id, class: "tmline" }, [
-      el("td", { class: "pn" + (pface[l.product_id] ? " pface" : ""), style: pface[l.product_id] || null }, [el("div", { class: "pwrap" }, [el("span", { class: "tmtag", title: "tm(사르르 재고 앱)에서 받은 줄입니다. 여기서는 고칠 수 없습니다.", text: "tm" }), el("span", { class: "tmname", text: label(l.product_id) })])]),
-      el("td", { class: "num", "data-l": "수량" }, [el("strong", { id: "tq-" + l.id, text: fmt(l.qty) }), bx(l.product_id, l.qty)]),
+    var dd = dday(l), off = locked(), open = tmOpen === l.id;
+    return el("tr", { id: "line-" + l.id, class: "tmline" + (l.tm_edited ? " tmedited" : "") }, [
+      el("td", { class: "pn" + (pface[l.product_id] ? " pface" : ""), style: pface[l.product_id] || null }, [el("div", { class: "pwrap" }, [el("span", { class: "tmtag", title: "tm(사르르 재고 앱)에서 받은 줄입니다.", text: "tm" }), el("span", { class: "tmname", text: label(l.product_id) })])]),
+      el("td", { class: "num", "data-l": "수량" }, [el("strong", { id: "tq-" + l.id, text: fmt(l.qty) }), bx(l.product_id, l.qty),
+        l.tm_edited ? el("span", { class: "hint tmwas", id: "tmwas-" + l.id, text: "tm " + fmt(l.tm_qty) + " → 수정 " + fmt(l.qty) }) : null,
+        l.tm_changed ? el("span", { class: "bad tmchg", id: "tmchg-" + l.id, title: "하네뜨에서 고친 뒤에 tm 쪽 값이 바뀌었습니다. 고친 값은 그대로 두었습니다.", text: "tm 값이 바뀜" }) : null]),
       el("td", { "data-l": "생산일", text: l.made || "" }), el("td", { class: !l.made && !l.exp ? "hint" : "", "data-l": "소비기한", text: l.exp || (l.made ? "" : "모름") }),
-      el("td", { class: dd[1], text: dd[0] })]);
+      el("td", { class: dd[1], text: dd[0] }),
+      has17 ? el("td", { class: "tmacts" }, off ? [] : [
+        el("button", { type: "button", id: "tme-" + l.id, "aria-expanded": open ? "true" : "false", title: "하네뜨에서만 고칩니다. tm 의 수는 바뀌지 않습니다.", text: "수정", onclick: function () { tmOpen = open ? null : l.id; render(); var f = document.getElementById("tmq-" + l.id); if (f) { f.focus(); f.select(); } } }),
+        l.tm_edited ? el("button", { type: "button", id: "tmc-" + l.id, title: "고친 값을 버리고 tm 에서 받은 값으로 되돌립니다", text: "수정 취소", onclick: function () {
+          if (busy || !needWho()) return;
+          busy = true;
+          db.rpc("tm_line_clear", { p_line_id: l.id }).then(ok).then(function () { busy = false; return tmDone("수정을 취소했습니다. tm 에서 받은 값으로 되돌렸습니다."); }).then(null, function (e) { busy = false; toast("취소하지 못했습니다: " + fail(e), true); render(); });
+        } }) : null]) : null]);
+  }
+  function tmEditRow(l) {
+    var qty = el("input", { type: "number", id: "tmq-" + l.id, min: "0", step: "any", inputmode: "decimal", "aria-label": "수량" }); qty.value = fmt(l.qty);
+    var made = el("input", { type: "date", id: "tmm-" + l.id, "aria-label": "생산일" }); made.value = l.made || "";
+    var exp = el("input", { type: "date", id: "tmx-" + l.id, "aria-label": "소비기한" }); exp.value = l.exp || "";
+    function close() { tmOpen = null; render(); var b = document.getElementById("tme-" + l.id); if (b) b.focus(); }
+    function save() {
+      if (busy) return;
+      if (qty.value === "" || !(num(qty.value) >= 0)) { toast("수량은 0 이상의 숫자로 넣어 주세요.", true); qty.focus(); return; }
+      if (!needWho(save)) return;
+      busy = true;
+      db.rpc("tm_line_set", { p_line_id: l.id, p_qty: num(qty.value), p_made: made.value || null, p_exp: exp.value || null, p_by: who }).then(ok).then(function () { busy = false; return tmDone("하네뜨에서만 고쳤습니다. tm 의 수는 그대로입니다."); })
+        .then(null, function (e) { busy = false; toast("고치지 못했습니다: " + fail(e), true); render(); });
+    }
+    [qty, made, exp].forEach(function (i) { i.addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); save(); } if (e.key === "Escape") close(); }); });
+    return el("tr", { class: "tmeditline", id: "tmedit-" + l.id }, [el("td", { colspan: "6" }, [el("div", { class: "disrow" }, [
+      el("span", { class: "tmpair" }, [el("label", { for: "tmq-" + l.id, text: label(l.product_id) + " 수량" }), qty]), el("span", { class: "tmpair" }, [el("label", { for: "tmm-" + l.id, text: "생산일" }), made]), el("span", { class: "tmpair" }, [el("label", { for: "tmx-" + l.id, text: "소비기한" }), exp]),
+      el("button", { type: "button", class: "primary", id: "tms-" + l.id, text: "하네뜨만 수정", onclick: save }),
+      el("button", { type: "button", id: "tmn-" + l.id, text: "닫기", onclick: close }),
+      el("span", { class: "hint", text: "여기서 고친 값은 하네뜨에만 남습니다. tm(사르르 재고 앱)의 수는 바뀌지 않고, tm 이 다시 보내도 고친 값이 남습니다. tm 에서 받은 수 " + fmt(l.tm_qty == null ? l.qty : l.tm_qty) + "개." })])])]);
   }
   function lineRow(l) {
     if (isTm(l)) return tmRow(l);
@@ -479,12 +518,12 @@ window.HanetteUI.screen("stock", "stock", function (box, ctx) {
       var mine = lines.filter(function (l) { return l.place_id === p.id; }), sum = 0;
       mine.forEach(function (l) { sum += num(l.qty); });
       if (cmode === "sum") { kids.push(placeSum(p, mine, sum)); return; }
-      var tb = el("tbody"); sorted(mine).forEach(function (l) { tb.appendChild(lineRow(l)); if (has16 && discOpen === l.id && !locked() && !isTm(l)) tb.appendChild(discRow(l, 9)); });
+      var tb = el("tbody"); sorted(mine).forEach(function (l) { tb.appendChild(lineRow(l)); if (has16 && discOpen === l.id && !locked() && !isTm(l)) tb.appendChild(discRow(l, 9)); if (has17 && isTm(l) && tmOpen === l.id && !locked()) tb.appendChild(tmEditRow(l)); });
       if (!locked() && !p.tm_only) tb.appendChild(addRow(p));
       kids.push(el("div", { class: "inner place" + (p.tm_only ? " tmplace" : ""), id: "place-" + p.id }, [
         el("div", { class: "row", style: "justify-content:space-between" }, [el("h2", { text: p.name }), el("span", { class: "hint", text: mine.length + "줄 · " + fmt(sum) + "개" })]),
-        p.tm_only ? el("p", { class: "hint", id: "tm-note-" + p.id, text: "tm(사르르 재고 앱)에서 보낸 수가 자동으로 들어옵니다. 여기서는 넣거나 고치지 않습니다." + (mine.length ? "" : " 이 때에 받은 줄이 없습니다.") }) : null,
-        p.tm_only && !mine.length ? null : el("div", { class: "tablewrap" }, [el("table", { class: "inv" + (p.tm_only ? " tmtable" : "") }, [el("thead", {}, [el("tr", {}, [[has16 ? "확인 · 제품" : "제품", "prod"], ["수량", "qty"], ["생산일", "made"], ["소비기한", "exp"], ["알 수 없음"], [""], ["특이사항", "note"], ["작성자", "by"], [has16 ? "폐기" : ""]].filter(function (h, i) { return !p.tm_only || i < 4 || i === 5; }).map(function (h) { return sortHead(h[0] === "확인 · 제품" && p.tm_only ? "제품" : h[0], h[1]); }))]), tb])])]));
+        p.tm_only ? el("p", { class: "hint", id: "tm-note-" + p.id, text: "tm(사르르 재고 앱)에서 보낸 수가 자동으로 들어옵니다. " + (has17 ? "줄을 더할 수는 없고, 「수정」으로 고친 값은 하네뜨에만 남습니다." : "여기서는 넣거나 고치지 않습니다.") + (mine.length ? "" : " 이 때에 받은 줄이 없습니다.") }) : null,
+        p.tm_only && !mine.length ? null : el("div", { class: "tablewrap" }, [el("table", { class: "inv" + (p.tm_only ? " tmtable nocard" : "") }, [el("thead", {}, [el("tr", {}, [[has16 ? "확인 · 제품" : "제품", "prod"], ["수량", "qty"], ["생산일", "made"], ["소비기한", "exp"], ["알 수 없음"], [""], ["특이사항", "note"], ["작성자", "by"], [has16 ? "폐기" : ""]].filter(function (h, i) { return !p.tm_only || i < 4 || i === 5 || (has17 && i === 8); }).map(function (h) { return sortHead(!p.tm_only ? h[0] : h[0] === "확인 · 제품" ? "제품" : h[0] === "폐기" ? "" : h[0], h[1]); }))]), tb])])]));
     });
     return kids.concat(noteBox());
   }
@@ -807,14 +846,16 @@ window.HanetteUI.screen("stock", "stock", function (box, ctx) {
   // tm 제품 짝짓기(54장): tm 이 보낸 제품 이름마다 하네뜨 제품을 고른다. 짝이 없는 제품의 줄은 받아만 두고 재고에 놓지 않는다. 고르면 서버가 지난 날까지 다시 놓는다.
   var tm = null;
   function when(isoText) { var d = new Date(isoText); return isNaN(d) ? "" : short(iso(d)) + " " + pad(d.getHours()) + ":" + pad(d.getMinutes()); }
+  // 답이 오면 이 상자만 바꿔 끼운다 — 화면 전체를 다시 그리면 그 사이 옆 칸(공간 · 작성자 새 이름)에 넣던 글자가 지워진다
+  function tmShow() { var old = document.getElementById("tm-box"); if (old && tab() === "setup") old.replaceWith(tmBox()); }
   function loadTm() {
     tm = { state: "loading" };
     Promise.all([db.from("tm_product_map").select("tm_product_id, tm_name, product_id").order("tm_name").order("tm_product_id").then(ok),
       db.from("tm_sync_state").select("count_date, phase, received_at").order("received_at", { ascending: false }).limit(1).then(ok)]).then(function (r) {
       var last = r[1][0] || null;
-      if (!last) { tm = { state: "ready", maps: r[0], last: null, n: 0 }; render(); return; }
-      return db.from("tm_inv_lines").select("id").eq("count_date", last.count_date).eq("phase", last.phase).then(ok).then(function (ls) { tm = { state: "ready", maps: r[0], last: last, n: ls.length }; render(); });
-    }).then(null, function (e) { tm = { state: "error", note: fail(e) }; render(); });
+      if (!last) { tm = { state: "ready", maps: r[0], last: null, n: 0 }; tmShow(); return; }
+      return db.from("tm_inv_lines").select("id").eq("count_date", last.count_date).eq("phase", last.phase).then(ok).then(function (ls) { tm = { state: "ready", maps: r[0], last: last, n: ls.length }; tmShow(); });
+    }).then(null, function (e) { tm = { state: "error", note: fail(e) }; tmShow(); });
   }
   function tmBox() {
     if (!has13) return null;
