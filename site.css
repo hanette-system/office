@@ -430,7 +430,13 @@ td.pface, .products table.plist tr.pick td.pface { background: var(--face); }
   .stock .pwrap select { flex: 0 0 auto; width: 100%; }
   .stock .pwrap .chkgap { display: none; }
   .stock table.inv td.k-del { white-space: normal; }
+  .stock table.inv td.grow { min-width: 80px; }   /* 58장: 901~910 폭에서 10px 넘치던 것 */
   .stock table.inv td.k-del .disbtn { display: block; margin-bottom: var(--sp-1); }
+}
+/* 58장: 641~760 폭(휴대폰 카드 꼴 바로 위)에서 세기 표가 틀을 넘치던 것 — 작성자 칸을 숨기고(누가 셌는지는 날짜별 보기에 나온다) 제품 칸을 줄인다. 특이사항 칸은 쓸 수 있는 너비(84px)를 지킨다 — 그래서 700 아래에는 옆으로 미는 것이 조금 남는다 */
+@media (max-width: 760px) and (min-width: 641px) {
+  .stock table.inv:not(.tmtable):not(.psum):not(.setup) td.k-by, .stock table.inv:not(.tmtable):not(.psum):not(.setup) thead th:nth-child(8) { display: none; }
+  .tabwrap.stock table.inv select { max-width: 104px; }
 }
 .stock label.skipline { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); white-space: normal; }
 .stock label.skipline.on { background: var(--danger-soft); border-radius: var(--r-1); padding: var(--sp-2); }
