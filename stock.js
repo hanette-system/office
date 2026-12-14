@@ -41,7 +41,14 @@ window.HanetteUI.screen("stock", "stock", function (box, ctx) {
   }
 
   /* ---------- 상태 ---------- */
-  var places = [], people = [], products = [], pname = {}, plname = {}, shelf = {};
+  var places = [], people = [], products = [], pname = {}, plname = {}, shelf = {}, prank = {}, pface = {};
+  function rank(id) { return prank[id] == null ? 1e9 : prank[id]; }
+  function byRank(a, b) { return rank(a) - rank(b) || a - b; }
+  function label(id) { var p = products.filter(function (x) { return x.id === id; })[0]; return p ? p.short_name || p.name : "?"; }
+  // 제품 칸: 그 제품의 색면 색을 바탕으로 입힌다(색이 없으면 그대로)
+  function pcell(id, text, cls) { return el("td", { class: "pn" + (pface[id] ? " pface" : "") + (cls || ""), style: pface[id] || null, text: text }); }
+  // 만드는 제품 전부 + 줄이 있는 제품(안 만드는 것이라도) — 제품 순서대로
+  function shownIds(has) { return products.filter(function (p) { return p.active !== false || has[p.id]; }).map(function (p) { return p.id; }); }
   var loaded = false, loadErr = "", missing = false;
   var date = today(), phase = new Date().getHours() < 14 ? "open" : "close", who = "";
   var sheet = null, lines = [], sheetState = "", busy = false;          // sheetState: "" | "loading" | "ready" | "error"
@@ -80,13 +87,18 @@ window.HanetteUI.screen("stock", "stock", function (box, ctx) {
       db.from("inv_places").select("id, name, sort, active").order("sort").order("id").then(ok),
       db.from("inv_people").select("id, name, active").order("name").then(ok),
       // 약식 이름 · 박스 단위 칸(short_name · box_qty)은 서버 준비(SQL) 뒤에만 있다. 없으면 정식 이름만 읽는다.
-      db.from("products").select("id, name, short_name, box_qty, shelf_days, active").order("id").then(function (r) { return r.error ? db.from("products").select("id, name, shelf_days, active").order("id").then(ok) : r.data; }),
+      // 순서 · 색 칸(sort_order · color)은 SQL 0016 뒤에만 있다. 없으면 id 순 · 색 없음.
+      db.from("products").select("id, name, short_name, box_qty, shelf_days, active, sort_order, color").order("sort_order").order("id").then(ok).then(null, function () {
+        return db.from("products").select("id, name, short_name, box_qty, shelf_days, active").order("id").then(function (r) { return r.error ? db.from("products").select("id, name, shelf_days, active").order("id").then(ok) : r.data; });
+      }),
       db.from("inv_lines").select("made_date").limit(1).then(function (r) { return !r.error; })
     ]).then(function (r) {
       if (!mine()) return;
       dual = r[3];
-      places = r[0]; people = r[1]; products = r[2]; pname = {}; plname = {}; shelf = {}; box1 = {};
-      products.forEach(function (p) { pname[p.id] = p.name; shelf[p.id] = p.shelf_days; if (p.box_qty > 0) box1[p.id] = +p.box_qty; });
+      places = r[0]; people = r[1]; pname = {}; plname = {}; shelf = {}; box1 = {}; prank = {}; pface = {};
+      // 제품 순서(50장): 제품 등록에서 정한 순서(sort_order)가 세기 · 날짜별 보기의 줄 순서다
+      products = r[2].slice().sort(function (a, b) { return (a.sort_order || 0) - (b.sort_order || 0) || a.id - b.id; });
+      products.forEach(function (p, i) { pname[p.id] = p.name; shelf[p.id] = p.shelf_days; if (p.box_qty > 0) box1[p.id] = +p.box_qty; prank[p.id] = i; pface[p.id] = UI.face(p.color); });
       places.forEach(function (p) { plname[p.id] = p.name; });
       loaded = true;
     });
@@ -186,7 +198,7 @@ window.HanetteUI.screen("stock", "stock", function (box, ctx) {
     }));
     note.addEventListener("change", guard(function () { saveLine(l, { note: note.value.trim() }, tr); }));
     var dd = dday(l), dimUp = dim([made, exp]); unk.addEventListener("change", dimUp);
-    [el("td", {}, [prod]), el("td", { class: "num" }, [qty, boxHint(prod, qty, "lb-" + l.id)]), el("td", {}, [made]), el("td", {}, [exp]), el("td", { class: "unk" }, [unk]),
+    [el("td", { class: "pn" + (pface[l.product_id] ? " pface" : ""), style: pface[l.product_id] || null }, [prod]), el("td", { class: "num" }, [qty, boxHint(prod, qty, "lb-" + l.id)]), el("td", {}, [made]), el("td", {}, [exp]), el("td", { class: "unk" }, [unk]),
       el("td", { class: dd[1], id: "dd-" + l.id, text: dd[0] }),
       el("td", { class: "grow" }, [note]), el("td", { class: "hint", id: "by-" + l.id, text: l.counted_by }),
       el("td", {}, [off ? null : el("button", { type: "button", class: "quiet", text: "×", title: "이 줄 지우기", "aria-label": "이 줄 지우기", onclick: function () {
@@ -277,12 +289,13 @@ window.HanetteUI.screen("stock", "stock", function (box, ctx) {
     kids.push(el("span", { class: "hint", text: "한 번 고르면 이 기기에서 계속 이어집니다. 넣던 내용은 지워지지 않습니다." }));
     return el("div", { class: "row whos pick", id: "who-row" }, kids);
   }
-  // 세기 표의 줄 순서: 칸 이름을 누르면 그 칸으로, 한 번 더 누르면 거꾸로, 또 누르면 넣은 순서로 돌아간다. 빈 값은 늘 아래.
+  // 세기 표의 줄 순서: 기본은 제품 순서(제품 등록에서 정한 순서 · 같은 제품은 넣은 순서). 칸 이름을 누르면 그 칸으로, 한 번 더 누르면 거꾸로, 또 누르면 기본으로 돌아간다. 빈 값은 늘 아래.
   var csort = { key: "", dir: 1 };
   var SORTV = { prod: function (l) { var p = products.filter(function (x) { return x.id === l.product_id; })[0]; return p ? p.short_name || p.name : ""; }, qty: function (l) { return num(l.qty); },
     made: function (l) { return l.made || ""; }, exp: function (l) { return l.exp || ""; }, note: function (l) { return l.note || ""; }, by: function (l) { return l.counted_by || ""; } };
   function sorted(ls) {
-    var f = SORTV[csort.key]; if (!f) return ls;
+    var f = SORTV[csort.key];
+    if (!f) return ls.map(function (l, i) { return [rank(l.product_id), i, l]; }).sort(function (a, b) { return a[0] - b[0] || a[1] - b[1]; }).map(function (x) { return x[2]; });
     return ls.map(function (l, i) { return [f(l), i, l]; }).sort(function (a, b) {
       var ea = a[0] === "", eb = b[0] === ""; if (ea !== eb) return ea ? 1 : -1;
       var d = typeof a[0] === "number" ? a[0] - b[0] : String(a[0]).localeCompare(String(b[0]), "ko");
@@ -303,17 +316,31 @@ window.HanetteUI.screen("stock", "stock", function (box, ctx) {
       var g = by[l.product_id]; if (!g) { g = by[l.product_id] = { id: l.product_id, qty: 0, n: 0, first: null }; order.push(g); }
       g.qty += num(l.qty); g.n++; var ex = expiryOf(l); if (ex && (!g.first || ex < g.first)) g.first = ex;
     });
-    function nm(g) { var x = products.filter(function (q) { return q.id === g.id; })[0]; return x ? x.short_name || x.name : "?"; }
-    order.sort(function (a, b) { return nm(a).localeCompare(nm(b), "ko"); });
+    function nm(g) { return label(g.id); }
+    order.sort(function (a, b) { return byRank(a.id, b.id); });
     var tb = el("tbody", {}, order.map(function (g) {
       var left = g.first ? daysBetween(today(), g.first) : null;
-      return el("tr", {}, [el("td", { text: nm(g) }), qcell(g.id, g.qty), el("td", { class: "num", text: g.n + "줄" }),
+      return el("tr", {}, [pcell(g.id, nm(g)), qcell(g.id, g.qty), el("td", { class: "num", text: g.n + "줄" }),
         el("td", { class: left != null && left <= 3 ? "bad" : "", text: g.first ? g.first + " (" + (left < 0 ? "지남" : left === 0 ? "오늘" : "D-" + left) + ")" : "" })]);
     }));
     return el("div", { class: "inner place", id: "place-" + p.id }, [
       el("div", { class: "row", style: "justify-content:space-between" }, [el("h2", { text: p.name }), el("span", { class: "hint", text: order.length + "가지 · " + fmt(sum) + "개" })]),
       order.length ? el("div", { class: "tablewrap" }, [el("table", { class: "inv psum", id: "psum-" + p.id }, [el("thead", {}, [el("tr", {}, ["제품", "합계", "줄 수", "가장 빠른 소비기한"].map(function (h) { return el("th", { text: h }); }))]), tb])])
         : el("p", { class: "hint", text: "센 것이 없습니다." })]);
+  }
+  // 모든 공간을 합친 제품 표(50장): 만드는 제품이 모두 제품 순서대로 서고, 센 것이 없는 제품은 0 이다
+  function allSum() {
+    var by = {}, has = {}, total = 0;
+    lines.forEach(function (l) { has[l.product_id] = 1; var g = by[l.product_id] = by[l.product_id] || { qty: 0, n: 0 }; g.qty += num(l.qty); g.n++; total += num(l.qty); });
+    var ids = shownIds(has);
+    var tb = el("tbody", {}, ids.map(function (id) {
+      var g = by[id] || { qty: 0, n: 0 };
+      return el("tr", { class: g.n ? "" : "zero", "data-pid": id }, [pcell(id, label(id)), qcell(id, g.qty), el("td", { class: "num", text: g.n + "줄" })]);
+    }));
+    return el("div", { class: "inner place", id: "place-all" }, [
+      el("div", { class: "row", style: "justify-content:space-between" }, [el("h2", { text: "전체 (모든 공간)" }), el("span", { class: "hint", text: ids.length + "가지 · " + fmt(total) + "개" })]),
+      el("p", { class: "hint", text: "만드는 제품이 모두 제품 순서대로 나옵니다. 센 것이 없는 제품은 0 입니다." }),
+      el("div", { class: "tablewrap" }, [el("table", { class: "inv psum", id: "psum-all" }, [el("thead", {}, [el("tr", {}, ["제품", "합계", "줄 수"].map(function (h) { return el("th", { text: h }); }))]), tb])])]);
   }
   function countView() {
     var d = el("input", { type: "date", id: "count-date", "aria-label": "날짜" }); d.value = date;
@@ -339,6 +366,7 @@ window.HanetteUI.screen("stock", "stock", function (box, ctx) {
       return el("button", { type: "button", id: "cmode-" + m[0], class: cmode === m[0] ? "on" : "", "aria-pressed": cmode === m[0] ? "true" : "false", text: m[1], onclick: function () { cmode = m[0]; render(); } });
     }))]));
     else cmode = "lines";
+    if (cmode === "sum") kids.push(allSum());
     act.forEach(function (p) {
       var mine = lines.filter(function (l) { return l.place_id === p.id; }), sum = 0;
       mine.forEach(function (l) { sum += num(l.qty); });
@@ -384,7 +412,7 @@ window.HanetteUI.screen("stock", "stock", function (box, ctx) {
     d.addEventListener("change", function () { if (d.value) { dayDate = d.value; day = null; render(); } });
     if (daySort !== "date") daySort = "product";
     var sort = el("select", { id: "day-sort", "aria-label": "줄 순서" });
-    [["product", "제품 이름 순"], ["date", "소비기한 빠른 순"]].forEach(function (o) { var op = el("option", { value: o[0], text: o[1] }); if (daySort === o[0]) op.selected = true; sort.appendChild(op); });
+    [["product", "제품 순서"], ["date", "소비기한 빠른 순"]].forEach(function (o) { var op = el("option", { value: o[0], text: o[1] }); if (daySort === o[0]) op.selected = true; sort.appendChild(op); });
     sort.addEventListener("change", function () { daySort = sort.value; render(); });
     var q = el("input", { type: "search", id: "day-q", placeholder: "제품 이름 찾기 (예: 우유)", "aria-label": "제품 이름 찾기", autocomplete: "off" }); q.value = dayQ;
     var kids = [el("div", { class: "row tabbar" }, [el("label", { for: "day-date", text: "날짜" }), d,
@@ -435,10 +463,14 @@ window.HanetteUI.screen("stock", "stock", function (box, ctx) {
       });
     });
     var all = order.map(function (k) { return rows[k]; });
-    if (!all.length) { kids.push(el("p", { class: "hint", text: endWait ? "하루 끝은 아직 「마침」을 누르지 않아 보이지 않습니다. 하루 시작 기록은 없습니다." : "이 날에 센 기록이 없습니다." })); return; }
+    // 그 때를 셌는가(50장): 센 때는 줄이 없는 제품이 0 이고, 안 센 때는 「-」다. 하루 끝은 「마침」 뒤에만 센 것으로 본다.
+    var counted = { open: !!day.open.sheet, close: endOk };
+    function zero(ph) { return counted[ph] ? 0 : null; }
+    if (!all.length && !counted.open && !counted.close) { kids.push(el("p", { class: "hint", text: endWait ? "하루 끝은 아직 「마침」을 누르지 않아 보이지 않습니다. 하루 시작 기록은 없습니다." : "이 날에 센 기록이 없습니다." })); return; }
     if (endWait) kids.push(el("p", { class: "hint", id: "day-endwait", text: "하루 끝은 세는 중이라 숫자를 보이지 않습니다. 세기 화면에서 「하루 끝 세기 마침」을 누르면 나옵니다." }));
     var byId = {}; products.forEach(function (p) { byId[p.id] = p; });
     function names(id) { var p = byId[id]; return p ? p.name + " " + (p.short_name || "") : ""; }
+    function names0(k) { return products.some(function (p) { return p.active !== false && names(p.id).replace(/\s+/g, "").toLowerCase().indexOf(k) >= 0; }); }
     var key = dayQ.replace(/\s+/g, "").toLowerCase();
     var list = !key ? all : all.filter(function (r) { return names(r.product_id).replace(/\s+/g, "").toLowerCase().indexOf(key) >= 0; });
     function cmp(a, b) { return a < b ? -1 : a > b ? 1 : 0; }
@@ -447,42 +479,44 @@ window.HanetteUI.screen("stock", "stock", function (box, ctx) {
       var kinds = {}; list.forEach(function (r) { kinds[r.product_id] = 1; });
       kids.push(el("div", { class: "stats", id: "day-found" }, [el("span", { text: "「" + dayQ.trim() + "」 찾은 제품 " + Object.keys(kinds).length + "가지" }),
         el("span", { text: "시작 " + (total(list, "open") == null ? "-" : fmt(total(list, "open")) + "개") }), el("span", { text: "끝 " + (total(list, "close") == null ? "-" : fmt(total(list, "close")) + "개") })]));
-      if (!list.length) { kids.push(el("p", { class: "hint", text: "이 날 기록에 그런 이름의 제품이 없습니다." })); return; }
+      if (!list.length && !names0(key)) { kids.push(el("p", { class: "hint", text: "그런 이름의 제품이 없습니다." })); return; }
     }
     var act = places.filter(function (p) { return list.some(function (r) { return r.place_id === p.id; }); });
+    // 표에 설 제품: 만드는 제품 전부(찾기 칸에 글이 있으면 그 이름만) + 이 날 줄이 있는 제품 — 제품 순서대로
+    var hasRow = {}; list.forEach(function (r) { hasRow[r.product_id] = 1; });
+    var showIds = shownIds(hasRow).filter(function (id) { return !key || hasRow[id] || names(id).replace(/\s+/g, "").toLowerCase().indexOf(key) >= 0; });
+    function ptotal(rs, ph) { var t = total(rs, ph); return t == null ? zero(ph) : t; }
     function diffCell(o, c) { var df = o != null && c != null ? c - o : null; return el("td", { class: "num" + (df ? " diff" : ""), text: df == null ? "" : signed(df) }); }
     if (dayLay === "wide") {
       // 가로로 나란히: 줄 = 제품, 칸 = 공간(시작 · 끝). 날짜가 다른 줄은 제품으로 합친다.
-      var ids = []; list.forEach(function (r) { if (ids.indexOf(r.product_id) < 0) ids.push(r.product_id); });
-      ids.sort(function (a, b) { return cmp(pname[a] || "", pname[b] || ""); });
+      var ids = showIds;
       var h1 = el("tr", {}, [el("th", { rowspan: "2", text: "제품" })].concat(act.map(function (p) { return el("th", { colspan: "2", class: "grp", text: p.name }); })).concat([el("th", { colspan: "3", class: "grp sum", text: "합계" })]));
       var h2 = el("tr", {}, []); act.forEach(function () { h2.appendChild(el("th", { class: "grpstart", text: "시작" })); h2.appendChild(el("th", { text: "끝" })); });
       ["시작", "끝", "차이"].forEach(function (t, i) { h2.appendChild(el("th", { class: i ? "" : "grpstart", text: t })); });
       var wb = el("tbody", {}, ids.map(function (id) {
         var mine = list.filter(function (r) { return r.product_id === id; });
-        var tr = el("tr", {}, [el("td", { class: "pn", text: pname[id] || "?" })]);
+        var tr = el("tr", { class: mine.length ? "" : "zero", "data-pid": id }, [pcell(id, pname[id] || "?")]);
         act.forEach(function (p) {
           var here = mine.filter(function (r) { return r.place_id === p.id; });
-          var o = qcell(id, here.length ? total(here, "open") : null), c = qcell(id, here.length ? total(here, "close") : null);
-          if (!here.length) { o.firstChild.textContent = ""; c.firstChild.textContent = ""; }
+          var o = qcell(id, ptotal(here, "open")), c = qcell(id, ptotal(here, "close"));
           o.className += " grpstart"; tr.appendChild(o); tr.appendChild(c);
         });
-        var so = qcell(id, total(mine, "open")); so.className += " grpstart";
-        tr.appendChild(so); tr.appendChild(qcell(id, total(mine, "close"))); tr.appendChild(diffCell(total(mine, "open"), total(mine, "close")));
+        var so = qcell(id, ptotal(mine, "open")); so.className += " grpstart";
+        tr.appendChild(so); tr.appendChild(qcell(id, ptotal(mine, "close"))); tr.appendChild(diffCell(ptotal(mine, "open"), ptotal(mine, "close")));
         return tr;
       }));
       kids.push(el("div", { class: "tablewrap" }, [el("table", { class: "holds inv-day", id: "day-wide" }, [el("thead", {}, [h1, h2]), wb])]));
-      kids.push(el("p", { class: "hint", text: "같은 제품이 같은 줄에 오도록 공간을 가로로 놓았습니다. 날짜가 다른 줄은 제품별로 합쳤습니다. 날짜 · 특이사항은 「공간별 표」에서 봅니다." }));
+      kids.push(el("p", { class: "hint", text: "만드는 제품이 모두 제품 순서대로 나옵니다. 센 때에 줄이 없는 제품은 0, 세지 않은 때는 「-」 입니다. 날짜가 다른 줄은 제품별로 합쳤습니다. 날짜 · 특이사항은 「공간별 표」에서 봅니다." }));
       return;
     }
     list.sort(function (a, b) {
       var ea = expiryOf(a) || "9999", eb = expiryOf(b) || "9999";
-      return daySort === "date" ? cmp(ea, eb) || cmp(pname[a.product_id] || "", pname[b.product_id] || "") : cmp(pname[a.product_id] || "", pname[b.product_id] || "") || cmp(ea, eb);
+      return daySort === "date" ? cmp(ea, eb) || byRank(a.product_id, b.product_id) : byRank(a.product_id, b.product_id) || cmp(ea, eb);
     });
     act.forEach(function (p) {
       var mine = list.filter(function (r) { return r.place_id === p.id; });
       var tb = el("tbody", {}, mine.map(function (r) {
-        return el("tr", {}, [el("td", { class: "pn", text: pname[r.product_id] || "?" }), qcell(r.product_id, r.open), qcell(r.product_id, r.close), diffCell(r.open, r.close),
+        return el("tr", {}, [pcell(r.product_id, pname[r.product_id] || "?"), qcell(r.product_id, r.open), qcell(r.product_id, r.close), diffCell(r.open, r.close),
           el("td", { text: dateText(r) }), el("td", { class: dday(r)[1], text: dday(r)[0] }), noteCell(r.notes), el("td", { class: "hint", text: Object.keys(r.by).join(", ") })]);
       }));
       var to = total(mine, "open"), tc = total(mine, "close");
@@ -495,9 +529,11 @@ window.HanetteUI.screen("stock", "stock", function (box, ctx) {
     });
     var sum = {}, so = [];
     list.forEach(function (r) { if (!sum[r.product_id]) { sum[r.product_id] = { open: null, close: null }; so.push(r.product_id); } ["open", "close"].forEach(function (ph) { if (r[ph] != null) sum[r.product_id][ph] = (sum[r.product_id][ph] || 0) + r[ph]; }); });
-    so.sort(function (a, b) { return cmp(pname[a] || "", pname[b] || ""); });
     var sb = el("tbody");
-    so.forEach(function (id) { var x = sum[id]; sb.appendChild(el("tr", {}, [el("td", { text: pname[id] || "?" }), qcell(id, x.open), qcell(id, x.close), diffCell(x.open, x.close)])); });
+    showIds.forEach(function (id) {
+      var x = sum[id], o = x && x.open != null ? x.open : zero("open"), c = x && x.close != null ? x.close : zero("close");
+      sb.appendChild(el("tr", { class: x ? "" : "zero", "data-pid": id }, [pcell(id, pname[id] || "?"), qcell(id, o), qcell(id, c), diffCell(o, c)]));
+    });
     kids.push(el("div", { class: "inner", id: "daysum-box" }, [el("h2", { text: "제품별 합계" }), el("p", { class: "hint", text: "차이 = 끝 − 시작. 음수면 그날 줄어든 수(출고·사용), 양수면 늘어난 수(생산·입고)입니다." }),
       el("div", { class: "tablewrap" }, [el("table", { class: "holds bycols", id: "day-sum" }, [
         el("colgroup", {}, ["c-pn", "c-n", "c-n", "c-n"].map(function (c) { return el("col", { class: c }); })),   // 공간별 표와 같은 칸 너비

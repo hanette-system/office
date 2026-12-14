@@ -85,7 +85,13 @@ window.HanetteUI = (function () {
   // 셸이 그 화면을 처음 열 때 mount(box, ctx) 를 한 번 부른다. ctx = { db, name, isOwner, userId, can(권한 이름), open(권한 이름) = 직원에게 열려 있나, ruleChanged(권한 이름, 열림) }
   // mount 는 { busy(), show() } 를 돌려준다. busy() = 적던 것이 있나(셸이 창을 닫을 때 묻고, 화면은 show 에서 다시 읽을지 정한다).
   // show() = 다른 화면에 다녀와 다시 붙을 때 셸이 부른다(처음 올릴 때는 부르지 않는다). 적던 것이 없으면 자료를 다시 읽는다.
+  // 제품 색면 색(SQL 0016 · products.color): 글자가 읽히는 옅은 색 열둘. 제품 등록이 고르고, 재고 표가 제품 칸의 바탕으로 쓴다.
+  var PRODUCT_COLORS = [["#fbdcdc", "분홍"], ["#ffdcc4", "주황"], ["#fdebc8", "살구"], ["#fff3bf", "노랑"], ["#e4f3cf", "연두"], ["#d3efdf", "민트"],
+    ["#d2ecf4", "하늘"], ["#d9e4fb", "파랑"], ["#e5dcf9", "보라"], ["#f5d9ee", "자주"], ["#eae1d3", "베이지"], ["#e1e5ea", "회색"]];
+  // 색 값은 서버가 '#rrggbb' 만 받는다. 화면도 그 꼴일 때만 바탕으로 쓴다(그 밖의 글자는 style 에 넣지 않는다).
+  // 색은 css 변수(--face)로만 넘긴다: 바탕을 입히는 일은 css 의 .pface · .pcolor 가 한다(휴대폰 카드 표가 칸 바탕을 지우는 규칙보다 뒤에 서야 해서다).
+  function face(color) { return /^#[0-9a-f]{6}$/.test(color || "") ? "--face:" + color : null; }
   var screens = {};
   function screen(key, cls, mount) { screens[key] = { cls: cls, mount: mount }; }
-  return { screen: screen, screens: screens, section: section, field: field, tabs: tabs, confirmButton: confirmButton, latest: latest, note: note, el: el, ok: ok, okAll: okAll, why: why, notReadyPanel: notReadyPanel, fail: fail, notReady: notReady, rls: rls, won: won, token: token, toast: toast };
+  return { PRODUCT_COLORS: PRODUCT_COLORS, face: face, screen: screen, screens: screens, section: section, field: field, tabs: tabs, confirmButton: confirmButton, latest: latest, note: note, el: el, ok: ok, okAll: okAll, why: why, notReadyPanel: notReadyPanel, fail: fail, notReady: notReady, rls: rls, won: won, token: token, toast: toast };
 })();

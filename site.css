@@ -308,6 +308,16 @@ table.inv td.num input { width: 96px; font-weight: var(--fw-bold); }
 .products table.plist tr.pick { cursor: pointer; }
 .products table.plist tr.pick:hover td, .products table.plist tr.pick:focus-visible td { background: var(--accent-soft); }
 .products table.plist tr.off td { color: var(--muted); }
+/* 제품 순서 · 색(50장 · SQL 0016). 순서 칸은 너비가 늘 같다. 색면은 제품 칸의 바탕이고 글자색은 그대로다. */
+.products table.plist td.pmove { white-space: nowrap; width: 1%; }
+.products table.plist td.pmove button.mv { min-width: var(--tap); min-height: var(--tap); padding: 0; }
+td.pface, .products table.plist tr.pick td.pface { background: var(--face); }
+.products table.plist tr.pick:hover td.pface, .products table.plist tr.pick:focus-visible td.pface { box-shadow: inset 0 0 0 2px var(--accent); }
+.pcolors { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
+.pcolor { background: var(--face, var(--panel)); width: var(--tap); height: var(--tap); min-height: 0; padding: 0; border: 1px solid var(--line); border-radius: var(--r-1); font-size: var(--fs-small); }
+.pcolor.none { width: auto; padding: 0 var(--sp-2); }
+.pcolor.on { outline: 2px solid var(--accent); outline-offset: 1px; }
+.stock tr.zero td { color: var(--muted); }
 .products table.ings td { padding: 3px var(--sp-1); border: 0; }
 .products table.ings td.grow { width: 40%; min-width: 160px; }
 .products table.ings input { width: 100%; }
@@ -671,6 +681,7 @@ label.check.own { background: var(--own-soft); border-radius: var(--r-1); paddin
   table.cardtable > tbody > tr > td.lead { font-weight: var(--fw-bold); }
   table.cardtable > tbody > tr > td { background: transparent !important; }
   table.cardtable > tbody > tr > td.acts button { display: inline-flex; margin: 0 !important; }
+  table.cardtable > tbody > tr > td.pface { background: var(--face) !important; padding-block: var(--sp-1) !important; padding-inline: var(--sp-1) !important; border-radius: var(--r-1); }
   .buy table.buylist.cardtable > tbody > tr.isdone { opacity: .7; }
   table.cardtable > tbody > tr > td:empty { display: none; }
   table.cardtable > tbody > tr > td[data-l]:not([data-l=""])::before { content: attr(data-l); font-size: var(--fs-small); color: var(--muted); font-weight: var(--fw-medium); }
@@ -701,6 +712,7 @@ label.check.own { background: var(--own-soft); border-radius: var(--r-1); paddin
   /* 읽는 넓은 표(옆으로 미는 표): 첫 칸(이름)을 왼쪽에 붙여 둔다 — 밀어도 어느 줄인지 안 잃는다 */
   .tablewrap > table:not(.cardtable) th:first-child, .tablewrap > table:not(.cardtable) td:first-child,
   .scroll > table:not(.cardtable) th:first-child, .scroll > table:not(.cardtable) td:first-child { position: sticky; left: 0; z-index: 1; background: var(--panel); box-shadow: 1px 0 0 var(--line); }
+  .tablewrap > table:not(.cardtable) td.pface:first-child, .scroll > table:not(.cardtable) td.pface:first-child { background: var(--face); }   /* 붙어 있는 첫 칸도 제품 색면은 그대로(색이 불투명해 뒤가 안 비친다) */
   /* 테스크 줄(휴대폰): 이름 / 설명 / 누가 · 언제 종류 / 요일 · 시간대(또는 조건) / 할당 / 놓인 곳 · 저장 · 지우기 — 칸 둘로 줄을 줄인다 */
   .tasklist .task { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-2); }
   .tasklist .task > * { grid-column: 1 / -1 !important; }
