@@ -44,6 +44,9 @@ window.HanetteUI.screen("orders", "orders", function (box, ctx) {
     }
     return {
       save: function (shipDate, rows) { return db.rpc("save_orders", { p_ship_date: shipDate, p_orders: rows }).then(ok); },
+      // 주문자별 지난 주문 수(0020). 서버에 함수가 없으면 ok 가 「아직 준비되지 않았습니다」로 던진다.
+      buyerCounts: function (channel, buyers, skipNos) { return db.rpc("buyer_grade_counts", { p_channel: channel, p_buyers: buyers, p_skip_nos: skipNos }).then(ok); },
+      loadCounts: function (channel, asOf, rows) { return db.rpc("buyer_counts_load", { p_channel: channel, p_as_of: asOf, p_rows: rows }).then(ok); },
       saveTracking: function (rows) { return db.rpc("save_tracking", { p_rows: rows }).then(ok); },
       pending: function () {
         return db.from("orders").select("channel, channel_order_no, recipient_name, phone").is("tracking_no", null).order("id").limit(2000).then(ok)
