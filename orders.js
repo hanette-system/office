@@ -193,13 +193,16 @@ window.HanetteOrders = function (app, DATA, API) {
     });
     return p;
   }
-  var MENT = "[냉장보관해주세요♥_하네뜨스토어♥]";
-  // 택배 품목명. 네이버는 기존 시트(주문최종 I열)의 꼴 그대로: 등급 + 제품*수량개 / … + 사은품(없으면 /) + 고정 문구 + 박스(kg 뺌)
+  // 택배 품목명에 붙는 고정 문구(어디서 주문했는지 + 냉장 보관). 기존 취합 시트의 주문최종 I1 칸 값 그대로.
+  var MENTS = { naver: "[냉장보관해주세요♥_하네뜨스토어♥]", idus: "///수령후냉장보관_하네뜨idus♥" };
+  // 택배 품목명. 네이버 · 아이디어스는 기존 시트(주문최종 I열)의 꼴: 등급 + 제품*수량개 / … + 사은품(없으면 /) + 고정 문구 + 박스(kg 뺌).
+  // 등급 · 사은품을 모르면(칸이 없는 표 · 아이디어스는 지난 주문 기록이 아직 없음) 그 둘만 빼고 문구와 박스는 싣는다(회원님 12-15).
   function itemText(order, c) {
-    if (order.channel !== "naver" || !order.grade || order.gift == null)
-      return order.lines.map(function (l) { return (l.label || "?") + " " + l.qty; }).join(" / ");
+    var ment = MENTS[order.channel];
+    if (!ment) return order.lines.map(function (l) { return (l.label || "?") + " " + l.qty; }).join(" / ");
     c = c || order.c || calc(order);
-    return order.gradeText + " " + order.lines.map(function (l) { return (l.label || "?") + "*" + l.qty + "개"; }).join(" / ") + " " + (order.gift || "/") + " " + MENT + (c.box ? c.box[0].replace("kg", "") : "");
+    var known = order.grade && order.gift != null;
+    return (known ? order.gradeText + " " : "") + order.lines.map(function (l) { return (l.label || "?") + "*" + l.qty + "개"; }).join(" / ") + " " + (known ? (order.gift || "/") + " " : "") + ment + (c.box ? c.box[0].replace("kg", "") : "");
   }
 
   /* ---------- 엑셀 파일(.xlsx) 만들기: 바깥 라이브러리 없이. 모든 칸을 글자로 넣는다(전화번호 앞의 0 이 지워지지 않고, 수식으로 읽히지 않는다) ---------- */
