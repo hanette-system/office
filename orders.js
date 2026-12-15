@@ -172,7 +172,8 @@ window.HanetteOrders = function (app, DATA, API) {
     function get(r, names) { for (var i = 0; i < names.length; i++) if (names[i] in col) { var v = norm(r[col[names[i]]]); if (v) return v; } return ""; }
     var F = FIELD[ch];
     // 네이버 등급 · 사은품을 정하는 칸. 이름이 조금 달라도(「최종 상품별 총 주문금액」처럼) 찾는다. 정확한 이름이 먼저다.
-    function findCol(exact, re) { if (exact in col) return exact; var ks = Object.keys(col).filter(function (k) { return re.test(k); }); return ks.length ? ks[0] : null; }
+    // 정확한 이름이 없고 비슷한 이름이 꼭 하나일 때만 그 칸을 쓴다. 둘 이상이면 고르지 않는다(엉뚱한 칸으로 등급을 매기지 않게 · 감사 12-15) — 알림이 후보를 보여 준다.
+    function findCol(exact, re) { if (exact in col) return exact; var ks = Object.keys(col).filter(function (k) { return re.test(k); }); return ks.length === 1 ? ks[0] : null; }
     var cCount = ch === "naver" ? findCol("1년 주문건수", /주문\s*건수/) : null, cAmt = ch === "naver" ? findCol("상품별 총 주문금액", /총\s*주문\s*금액/) : null;
     // 아이디어스 옵션 칸의 「발송일정확인 : …」 안내 글은 제품이 아니다(기존 시트 1차변환 N열이 지우던 것). 「|」로 나뉜 조각 가운데 그것만 뺀다.
     function cleanOpt(v) { return ch !== "idus" ? v : norm(v.split("|").filter(function (x) { return !/^\s*발송일정확인/.test(x); }).join(" ")); }
@@ -877,12 +878,20 @@ window.HanetteOrders = function (app, DATA, API) {
       if (naverUnknown) {
         // 어느 칸이 없는지와, 올린 파일에 실제로 있는 칸 이름을 보여 준다(칸 이름뿐 · 고객 정보 아님) — 이름이 달라서 못 찾은 것인지 가릴 수 있게.
         var nvT = tables.filter(function (t) { return t.channel === "naver"; }), miss = [], heads = {};
-        nvT.forEach(function (t) {
-          var ks = Object.keys(t.col); ks.forEach(function (k) { heads[k] = 1; });
-          if (!("1년 주문건수" in t.col) && !ks.some(function (k) { return /주문\s*건수/.test(k); }) && miss.indexOf("1년 주문건수") < 0) miss.push("1년 주문건수");
-          if (!("상품별 총 주문금액" in t.col) && !ks.some(function (k) { return /총\s*주문\s*금액/.test(k); }) && miss.indexOf("상품별 총 주문금액") < 0) miss.push("상품별 총 주문금액");
+        var amb = [];
+        [["1년 주문건수", /주문\s*건수/], ["상품별 총 주문금액", /총\s*주문\s*금액/]].forEach(function (w) {
+          nvT.forEach(function (t) {
+            var ks = Object.keys(t.col); ks.forEach(function (k) { heads[k] = 1; });
+            if (w[0] in t.col) return;
+            var c = ks.filter(function (k) { return w[1].test(k); });
+            if (!c.length) { if (miss.indexOf(w[0]) < 0) miss.push(w[0]); }
+            else if (c.length > 1) { var a = "「" + w[0] + "」 후보 " + c.length + "개(" + c.join(" · ") + ")"; if (amb.indexOf(a) < 0) amb.push(a); }
+          });
         });
-        kids.splice(warnAt, 0, el("p", { class: "warn", id: "naver-nograde", text: "네이버 주문 " + naverUnknown + "건은 등급(단골하뜨님 등)·사은품을 정하지 못했습니다. 올린 파일에 " + (miss.length ? "「" + miss.join("」 · 「") + "」 칸이 없습니다." : "등급을 정하는 칸이 비어 있습니다.") + " 네이버 발주/발송관리의 엑셀 받기 항목에 그 칸이 들어 있는지 확인해 주세요." }),
+        kids.splice(warnAt, 0, el("p", { class: "warn", id: "naver-nograde", text: "네이버 주문 " + naverUnknown + "건은 등급(단골하뜨님 등)·사은품을 정하지 못했습니다." +
+            (miss.length ? " 올린 파일에 「" + miss.join("」 · 「") + "」 칸이 없습니다." : "") +
+            (amb.length ? " 이름이 비슷한 칸이 여럿이라 고르지 않았습니다: " + amb.join(" / ") + "." : "") +
+            (!miss.length && !amb.length ? " 등급을 정하는 칸이 비어 있습니다." : "") + " 네이버 발주/발송관리의 엑셀 받기 항목에 그 칸이 들어 있는지 확인해 주세요." }),
           el("details", { id: "naver-heads" }, [el("summary", { text: "올린 네이버 파일의 칸 이름 " + Object.keys(heads).length + "개 보기" }), el("p", { class: "hint", text: Object.keys(heads).join(" · ") })]));
       }
     }
