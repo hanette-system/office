@@ -591,7 +591,8 @@ window.HanetteUI.screen("manual", "tabwrap manualwrap", function (box, ctx) {
         el("div", { class: "row", style: "justify-content:space-between" }, [el("h2", { text: g.name + " 생산 순서" }), el("span", { class: "row" }, [gName, gDel])]),
         el("p", { class: "hint", text: "여기 순서는 만드는 차례입니다. 배치판의 시간 순서와 달라도 됩니다. 「같이 진행」은 앞 단계와 나란히 하는 일, 「걸리는 시간」은 그 단계가 끝나 다음 단계로 넘어가기까지의 경과 시간입니다. 앞 단계들의 시간이 24시간을 넘으면 다음 단계에 「시작 +1일」처럼 날짜 차이가 자동으로 붙습니다." }),
         list, addForm
-      ])
+      ]),
+      videoPanel(g)
     ]);
   }
 
@@ -765,8 +766,45 @@ window.HanetteUI.screen("manual", "tabwrap manualwrap", function (box, ctx) {
     } catch (e) {
       next = { ready: UI.notReady(e) ? false : null, issues: [], notes: [], links: [], sheets: null, err: UI.notReady(e) ? "" : UI.why(e) };
     }
+    // 제품 영상 주소(56장 · SQL 0018): 표가 없으면(서버 준비 전) 그 상자만 안 나온다. 위의 셋과 따로 읽는다(한쪽이 없어도 다른 쪽은 나온다).
+    var pv;
+    try { pv = { ready: true, links: UI.ok(await db.from("manual_product_links").select("*").order("id")) || [] }; } catch (e3) { pv = { ready: false, links: [] }; }
     if (!mine()) return;
-    extra = next; drawTabs();
+    extra = next; prodVideos = pv; drawTabs();
+  }
+  var prodVideos = { ready: false, links: [] };
+  function psidOf(g) { var v = ids.products ? ids.products[g.id] : null; return v == null ? null : v; }
+  async function serverProduct(g) {
+    for (var i = 0; i < 100 && (dirty || syncing); i++) await new Promise(function (res) { setTimeout(res, 100); });
+    var v = psidOf(g); if (v == null) throw new Error("이 제품이 아직 서버에 저장되지 않았습니다. 잠시 뒤 다시 해 주세요.");
+    return v;
+  }
+  // 제품의 생산 영상(56장): 영상 파일은 다른 곳에 올리고 주소만 잇는다. 누르면 새 창에서 열린다.
+  function videoPanel(g) {
+    if (!prodVideos.ready) return null;
+    var sid = psidOf(g), mine = sid == null ? [] : prodVideos.links.filter(function (x) { return x.product_id === sid; });
+    var tags = mine.map(function (l) {
+      var vt = "▶ " + (l.label || hostOf(l.url));
+      return el("span", { class: "tag mat", id: "pv-" + l.id }, [
+        /^https:\/\//.test(l.url || "") ? el("a", { href: l.url, target: "_blank", rel: "noopener noreferrer", title: l.url + " (새 창에서 열립니다)", text: vt }) : el("span", { text: vt }),
+        !mineOrOwner(l) ? null : el("button", { type: "button", class: "tagx", title: "이 영상 떼기", "aria-label": (l.label || "영상") + " 떼기", text: "×", onclick: function () {
+          act(async function () { UI.ok(await db.from("manual_product_links").delete().eq("id", l.id)); });
+        } })]);
+    });
+    var urlIn = el("input", { type: "text", inputmode: "url", autocapitalize: "off", id: "pv-url", maxlength: "500", placeholder: "영상 주소 (https://…)", "aria-label": g.name + " 영상 주소" });
+    var labIn = el("input", { type: "text", id: "pv-label", maxlength: "100", placeholder: "이름 (안 적어도 됨)", "aria-label": g.name + " 영상 이름" });
+    function add() {
+      var u = urlIn.value.trim();
+      if (!/^https:\/\/\S{4,500}$/.test(u)) { UI.toast("영상 주소는 https:// 로 시작해야 합니다.", true); urlIn.focus(); return; }
+      var lab = labIn.value.trim();
+      act(async function () { var v = await serverProduct(g); UI.ok(await db.from("manual_product_links").insert({ product_id: v, url: u, label: lab }).select("id")); }, "영상을 이었습니다.");
+    }
+    [urlIn, labIn].forEach(function (i) { i.addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); add(); } }); });
+    return el("section", { class: "panel", id: "pvid" }, [
+      el("h2", { text: g.name + " 생산 영상" }),
+      el("p", { class: "hint", text: "영상은 다른 곳(유튜브 등)에 올리고, 그 주소를 여기에 붙입니다. 이름을 누르면 새 창에서 열립니다. 영상 파일은 하네뜨에 저장되지 않습니다." }),
+      el("div", { class: "row", id: "pv-list" }, tags.length ? tags : [el("span", { class: "hint", id: "pv-none", text: "이어 둔 영상이 없습니다." })]),
+      el("div", { class: "exform matform" }, [urlIn, labIn, el("button", { type: "button", id: "pv-add", text: "잇기", onclick: add })])]);
   }
   function sidOf(t) { var v = ids.tasks ? ids.tasks[t.id] : null; return v == null ? null : v; }
   function taskBySid(sid) { for (var i = 0; i < state.tasks.length; i++) if (sidOf(state.tasks[i]) === sid) return state.tasks[i]; return null; }
