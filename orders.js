@@ -642,12 +642,15 @@ window.HanetteOrders = function (app, DATA, API) {
   function isCJ(o) { return o.c.box[4] === "CJ"; }
   // 네이버만(회원님 12-10): 배송메세지1 = 「파손주의」 하나로. 고객이 적은 메세지는 주소 뒤에 붙인다. 서버에 저장하는 주소·메모는 그대로 둔다.
   function cjAddrMemo(ch, addr, memo) { memo = String(memo == null ? "" : memo).trim(); return ch === "naver" ? [addr + (memo ? " " + memo : ""), "파손주의"] : [addr, memo]; }
-  function cjRows(list) { return [CJ_HEAD].concat(list.filter(isCJ).map(function (o) { var am = cjAddrMemo(o.channel, o.addr, o.memo); return [o.name, o.zip, am[0], o.phone, o.c.box[3], "", itemText(o), 1, "", "", am[1], PREFIX[o.channel] + "-" + o.orderNo].map(plain); })); }
-  function postRows(list) { return [POST_HEAD].concat(list.filter(function (o) { return !isCJ(o); }).map(function (o) { return [o.name, o.zip, o.addr, o.phone, o.c.box[0], o.c.box[2], itemText(o), PREFIX[o.channel] + "-" + o.orderNo].map(plain); })); }
+  // 네이버만(회원님 12-15): 접수 파일에 고객주문번호를 싣지 않는다. 네이버 주문뿐인 파일이면 그 칸을 통째로 뺀다. 송장은 받는 분 이름으로 맞춘다.
+  function custNo(ch, no) { return ch === "naver" ? "" : (PREFIX[ch] || "") + "-" + no; }
+  function dropCust(rows) { var k = rows[0].length - 1; return rows.slice(1).some(function (r) { return r[k] !== ""; }) ? rows : rows.map(function (r) { return r.slice(0, k); }); }
+  function cjRows(list) { return [CJ_HEAD].concat(list.filter(isCJ).map(function (o) { var am = cjAddrMemo(o.channel, o.addr, o.memo); return [o.name, o.zip, am[0], o.phone, o.c.box[3], "", itemText(o), 1, "", "", am[1], custNo(o.channel, o.orderNo)].map(plain); })); }
+  function postRows(list) { return [POST_HEAD].concat(list.filter(function (o) { return !isCJ(o); }).map(function (o) { return [o.name, o.zip, o.addr, o.phone, o.c.box[0], o.c.box[2], itemText(o), custNo(o.channel, o.orderNo)].map(plain); })); }
   function give(ch, list) {
     var cj = cjRows(list), post = postRows(list);
-    if (cj.length > 1) download(fileName("CJ접수", ch), cj);
-    if (post.length > 1) download(fileName("우체국접수", ch), post);
+    if (cj.length > 1) download(fileName("CJ접수", ch), dropCust(cj));
+    if (post.length > 1) download(fileName("우체국접수", ch), dropCust(post));
     list.forEach(function (o) { taken[key(o)] = 1; });
     notes = []; say((ch === "all" ? "전체" : CH[ch]) + " " + list.length + "건을 택배 접수 파일로 받았습니다." + (post.length > 1 ? " 우체국으로 가는 " + (post.length - 1) + "건은 따로 받았습니다." : ""));
   }
@@ -715,7 +718,7 @@ window.HanetteOrders = function (app, DATA, API) {
       say(shipDate + " 묶음에 새로 " + r["new"] + "건을 저장했습니다." + (repN ? " 저장되어 있던 " + repN + "건은 지금 내용으로 바꿨습니다." : "") + (both.length ? " " + both.length + "건은 새 번호로 따로 저장했습니다(둘 다 남김)." : "") +
         (same + kept + r.dup ? " 이미 저장되어 있던 " + (same + kept + r.dup) + "건은 그대로 두었습니다." : "") + (holdN ? " 확인이 필요한 " + holdN + "건은 저장하지 않았습니다." : ""));
       if (same + r.dup && !diff.length) info("이미 저장된 주문이 있습니다", "보낸 " + total + "건 가운데 " + (same + r.dup) + "건은 서버에 같은 내용으로 이미 있어서 그대로 두었습니다. 새로 저장한 것은 " + r["new"] + "건입니다. 같은 주문이 두 번 저장되지는 않습니다.");
-      if (both.length) say("새 번호로 저장한 주문이 있습니다. 택배 접수 파일을 이미 받았다면 「받기」로 다시 받아 주세요(고객주문번호가 바뀌었습니다).");
+      if (both.some(function (x) { return x.o.channel !== "naver"; })) say("새 번호로 저장한 주문이 있습니다. 택배 접수 파일을 이미 받았다면 「받기」로 다시 받아 주세요(고객주문번호가 바뀌었습니다).");
       render();
     }, function (e) { busy = false; notes = []; say("저장하다가 멈췄습니다: " + fail(e) + (repN ? " 그 전에 " + repN + "건은 지금 내용으로 바꿨습니다." : "") + " 「저장」을 다시 누르면 남은 것부터 이어서 합니다.", true); render(); });
   }
@@ -793,7 +796,7 @@ window.HanetteOrders = function (app, DATA, API) {
         el("button", { type: "button", class: "quiet", text: "빼기", "aria-label": o.name + " 주문 빼기", onclick: function () { singles.splice(singles.indexOf(o), 1); render(); } })]);
     })));
     if (good.length) {
-      var cj = cjRows(good), post = postRows(good), cjList = good.filter(isCJ), postList = good.filter(function (o) { return !isCJ(o); }), edN = good.filter(function (o) { return o.edited; }).length;
+      var cj = dropCust(cjRows(good)), post = dropCust(postRows(good)), cjList = good.filter(isCJ), postList = good.filter(function (o) { return !isCJ(o); }), edN = good.filter(function (o) { return o.edited; }).length;
       kids.push(el("p", { class: "hint", id: "pre-edit-hint", text: "줄을 누르면 그 주문을 고칠 수 있습니다. 고친 내용은 받는 파일과 저장에 그대로 들어갑니다." + (edN ? " 지금 고친 주문 " + edN + "건(색으로 표시)." : "") }));
       if (cj.length > 1) kids.push(sheet(cj, null, function (i) { openPre(cjList[i]); }, function (i) { return cjList[i].edited; }));
       if (post.length > 1) kids.push(el("h2", { text: "우체국으로 가는 " + (post.length - 1) + "건 (" + fileName("우체국접수", sel) + ")" }), sheet(post, null, function (i) { openPre(postList[i]); }, function (i) { return postList[i].edited; }));
@@ -980,10 +983,10 @@ window.HanetteOrders = function (app, DATA, API) {
             el("button", { type: "button", text: "CJ 엑셀 받기", title: "아직 송장번호가 없는 CJ 주문을 접수 엑셀로 받기", onclick: function () {
               var list = found.filter(function (r) { return r.ship_date === d && r.carrier === "cj" && !r.tracking_no; }).reverse();
               findBad = !list.length;
-              if (list.length) download("CJ접수-" + d + ".xlsx", [CJ_HEAD].concat(list.map(function (r) {
+              if (list.length) download("CJ접수-" + d + ".xlsx", dropCust([CJ_HEAD].concat(list.map(function (r) {
                 var bx = DATA.boxes.filter(function (b) { return b[0] === r.box; })[0];
-                var am = cjAddrMemo(r.channel, r.address, r.memo); return [r.name, r.zip, am[0], r.phone, bx ? bx[3] : "", "", r.label, 1, "", "", am[1], (PREFIX[r.channel] || "") + "-" + r.order_no].map(plain);
-              })));
+                var am = cjAddrMemo(r.channel, r.address, r.memo); return [r.name, r.zip, am[0], r.phone, bx ? bx[3] : "", "", r.label, 1, "", "", am[1], custNo(r.channel, r.order_no)].map(plain);
+              }))));
               findNote = list.length ? d + " 발송일의 CJ 주문 가운데 아직 송장번호가 없는 " + list.length + "건을 받았습니다." : d + " 발송일에는 송장번호가 없는 CJ 주문이 없습니다.";
               render();
             } })])]));
