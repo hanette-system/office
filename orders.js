@@ -21,7 +21,15 @@ window.HanetteOrders = function (app, DATA, API) {
   }
   index();
   var REGION = /(특별시|광역시|특별자치|경기|강원|충북|충남|충청|전북|전남|전라|경북|경남|경상|제주|서울|부산|대구|인천|광주|대전|울산|세종)/;
-  var CH = { naver: "네이버", idus: "아이디어스", phone: "건별주문" }, PREFIX = { naver: "N", idus: "I", phone: "P" };
+  var CH = { naver: "네이버", idus: "아이디어스", coupang: "쿠팡", phone: "건별주문" }, PREFIX = { naver: "N", idus: "I", coupang: "C", phone: "P" };
+  // 서버에 저장할 수 있는 곳. 쿠팡은 서버 표가 아직 받지 않는다(SQL 이 적용되면 여기에 더한다) — 그때까지 읽기 · 받기 · 송장 채우기만.
+  var SAVE_CH = { naver: 1, idus: 1, phone: 1 };
+  // 곳마다 주문 파일의 칸 이름
+  var FIELD = {
+    naver: { name: ["수취인명"], phone: ["수취인연락처1"], memo: ["배송메세지"], product: ["상품명"], option: ["옵션정보"], qty: ["수량"], buyer: ["구매자명"] },
+    idus: { name: ["받는분"], phone: ["전화번호"], addr: ["주소"], memo: ["요청사항"], product: ["작품명"], option: ["옵션"], qty: ["수량"], buyer: ["주문자"] },
+    coupang: { name: ["수취인이름"], phone: ["수취인전화번호"], addr: ["수취인 주소"], memo: ["배송메세지"], product: ["등록상품명"], option: ["등록옵션명"], qty: ["구매수(수량)"], buyer: ["구매자"] }
+  };
   function esc(s) { return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); }
   function norm(s) { return String(s == null ? "" : s).replace(/\s+/g, " ").trim(); }
 
@@ -115,11 +123,16 @@ window.HanetteOrders = function (app, DATA, API) {
       if (h.indexOf("운송장") >= 0 && h.indexOf("주문번호") >= 0 && h.indexOf("받는분") >= 0) { ch = "idusform"; break; }
       if (h.indexOf("상품주문번호") >= 0 && h.indexOf("수취인명") >= 0) { ch = "naver"; break; }
       if (h.indexOf("작품명") >= 0 && h.indexOf("받는분") >= 0) { ch = "idus"; break; }
+      if (h.indexOf("묶음배송번호") >= 0 && h.indexOf("수취인이름") >= 0) { ch = "coupang"; break; }
     }
     if (!ch) return null;
     var col = {}; h.forEach(function (name, idx) { if (name && !(name in col)) col[name] = idx; });
     return { channel: ch, col: col, head: rows[i], rows: rows.slice(i + 1) };
   }
+  // 쿠팡은 서버 변환표가 아직 없다. 화면에서 이어 준 쿠팡 상품 이름은 이 기기에 기억해 둔다(상품 이름뿐 · 고객 정보 아님).
+  var ALIAS_KEY = "hanette.orders.alias.coupang";
+  function loadAlias() { var out = {}; try { var m = JSON.parse(localStorage.getItem(ALIAS_KEY) || "{}"); Object.keys(m).forEach(function (k) { if (k.indexOf("coupang|") === 0 && typeof m[k] === "string") out[k] = m[k]; }); } catch (e) {} return out; }
+  function keepAlias() { try { var m = {}; Object.keys(extraAlias).forEach(function (k) { if (k.indexOf("coupang|") === 0) m[k] = extraAlias[k]; }); localStorage.setItem(ALIAS_KEY, JSON.stringify(m)); } catch (e) {} }
   function findItem(channel, texts) {
     for (var i = 0; i < texts.length; i++) {
       var t = norm(texts[i]); if (!t) continue;
@@ -144,24 +157,32 @@ window.HanetteOrders = function (app, DATA, API) {
   function readTable(tb) {
     var col = tb.col, ch = tb.channel, byNo = {}, order = [], skipped = 0;
     function get(r, names) { for (var i = 0; i < names.length; i++) if (names[i] in col) { var v = norm(r[col[names[i]]]); if (v) return v; } return ""; }
+    var F = FIELD[ch];
+    // 아이디어스 옵션 칸의 「발송일정확인 : …」 안내 글은 제품이 아니다(기존 시트 1차변환 N열이 지우던 것). 「|」로 나뉜 조각 가운데 그것만 뺀다.
+    function cleanOpt(v) { return ch !== "idus" ? v : norm(v.split("|").filter(function (x) { return !/^\s*발송일정확인/.test(x); }).join(" ")); }
     tb.rows.forEach(function (r) {
       var no = get(r, ["주문번호"]); if (!no) { skipped++; return; }
       var o = byNo[no];
       if (!o) {
+        var memo = get(r, F.memo);
         o = byNo[no] = { channel: ch, orderNo: no, lines: [], left: [],
-          name: get(r, ch === "naver" ? ["수취인명"] : ["받는분"]),
+          name: get(r, F.name),
           zip: get(r, ["우편번호", "(우편번호)"]),
-          addr: ch === "naver" ? (get(r, ["배송지", "기본+상세 배송지"]) || norm(get(r, ["기본배송지"]) + " " + get(r, ["상세배송지"]))) : get(r, ["주소"]),
-          phone: get(r, ch === "naver" ? ["수취인연락처1"] : ["전화번호"]),
-          memo: get(r, ch === "naver" ? ["배송메세지"] : ["요청사항"]) };
-        if (ch === "naver") { o.buyer = get(r, ["구매자명"]); o.count = "1년 주문건수" in col ? num(get(r, ["1년 주문건수"])) : null; o.amount = "상품별 총 주문금액" in col ? 0 : null; }
+          addr: ch === "naver" ? (get(r, ["배송지", "기본+상세 배송지"]) || norm(get(r, ["기본배송지"]) + " " + get(r, ["상세배송지"]))) : get(r, F.addr),
+          phone: get(r, F.phone),
+          memo: memo === "-" ? "" : memo,              // 아이디어스는 빈 요청사항을 「-」로 준다
+          buyer: get(r, F.buyer) };
+        if (ch === "naver") { o.count = "1년 주문건수" in col ? num(get(r, ["1년 주문건수"])) : null; o.amount = "상품별 총 주문금액" in col ? 0 : null; }
+        else if (ch === "idus") o.amount = "결제금액" in col ? 0 : null;      // 기존 시트: 주문 금액 = (결제금액 + 배송비)의 주문별 합
         order.push(o);
       }
-      var product = get(r, ch === "naver" ? ["상품명"] : ["작품명"]), option = get(r, ch === "naver" ? ["옵션정보"] : ["옵션"]);
-      var qty = parseInt(get(r, ["수량"]), 10); if (!(qty > 0)) qty = 1;
-      if (o.amount != null) o.amount += num(get(r, ["상품별 총 주문금액"]));
-      // 옵션에 이름이 있으면 옵션이 먼저다(과일 요거트처럼 옵션이 실제 제품인 경우)
-      o.lines.push({ label: findItem(ch, [option, product]), src: option || product, qty: qty });
+      var product = get(r, F.product), option = cleanOpt(get(r, F.option));
+      var qty = parseInt(get(r, F.qty), 10); if (!(qty > 0)) qty = 1;
+      if (o.amount != null) o.amount += ch === "naver" ? num(get(r, ["상품별 총 주문금액"])) : num(get(r, ["결제금액"])) + num(get(r, ["배송비"]));
+      // 옵션에 이름이 있으면 옵션이 먼저다(과일 요거트처럼 옵션이 실제 제품인 경우).
+      // 쿠팡은 옵션이 「1개 1000ml」처럼 제품마다 겹치므로 상품명 + 옵션을 한 이름으로 본다.
+      if (ch === "coupang") o.lines.push({ label: findItem(ch, [norm(product + " " + option), product]), src: norm(product + " " + option), qty: qty });
+      else o.lines.push({ label: findItem(ch, [option, product]), src: option || product, qty: qty });
     });
     order.forEach(function (o) { o.lines = mergeLines(o.lines); if (ch === "naver") naverGift(o); });
     return { orders: order, skipped: skipped };
@@ -194,7 +215,7 @@ window.HanetteOrders = function (app, DATA, API) {
     return p;
   }
   // 택배 품목명에 붙는 고정 문구(어디서 주문했는지 + 냉장 보관). 기존 취합 시트의 주문최종 I1 칸 값 그대로.
-  var MENTS = { naver: "[냉장보관해주세요♥_하네뜨스토어♥]", idus: "///수령후냉장보관_하네뜨idus♥" };
+  var MENTS = { naver: "[냉장보관해주세요♥_하네뜨스토어♥]", idus: "///수령후냉장보관_하네뜨idus♥", coupang: "[냉장보관해주세요♥_하네뜨쿠팡♥]" };   // 쿠팡 문구는 시트에 없어 네이버 꼴을 따라 지음(회원님 「스토어와 같은 방식」)
   // 택배 품목명. 네이버 · 아이디어스는 기존 시트(주문최종 I열)의 꼴: 등급 + 제품*수량개 / … + 사은품(없으면 /) + 고정 문구 + 박스(kg 뺌).
   // 등급 · 사은품을 모르면(칸이 없는 표 · 아이디어스는 지난 주문 기록이 아직 없음) 그 둘만 빼고 문구와 박스는 싣는다(회원님 12-15).
   function itemText(order, c) {
@@ -419,7 +440,7 @@ window.HanetteOrders = function (app, DATA, API) {
 
   /* ---------- 화면 ---------- */
   function today(shift) { return new Date(Date.now() + shift * 86400000 - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10); }
-  var cur = parse(""), curRaw = "", tables = [], singles = [], extraAlias = {}, seq = 0;
+  var cur = parse(""), curRaw = "", tables = [], singles = [], extraAlias = loadAlias(), seq = 0;
   var trackings = [], idusForms = [], shipDate = today(0);
   // 왼쪽 줄: 주문이 들어오는 곳. 쿠팡·반복주문은 자리만 있다.
   var ROWS = [["all", "전체"], ["naver", "네이버"], ["idus", "아이디어스"], ["coupang", "쿠팡"], ["repeat", "반복주문"], ["phone", "건별주문"]];
@@ -428,7 +449,7 @@ window.HanetteOrders = function (app, DATA, API) {
   var CARRIER = { cj: "CJ대한통운", post: "우체국택배" };
   // 카톡·전화 주문의 우리 번호: 담은 때(연월일-시분초) + 차례. 날이 달라도, 창을 새로 열어도 겹치지 않는다.
   function stamp() { var d = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString(); return d.slice(2, 10).replace(/-/g, "") + "-" + d.slice(11, 19).replace(/:/g, ""); }
-  var fileBusy = false, savedDate = "", busy = false;
+  var fileBusy = false, savedDate = "", busy = false, saveSkip = 0;
   function digits(v) { return String(v || "").replace(/\D/g, ""); }
 
   /* ---------- 후처리: 송장번호를 주문에 맞춘다 ---------- */
@@ -449,7 +470,7 @@ window.HanetteOrders = function (app, DATA, API) {
     var byKey = trackings.filter(function (t) { return t.key && t.key === key; });
     if (byKey.length === 1) return { t: byKey[0], how: "번호" };
     if (byKey.length > 1) return { t: null, how: "같은 주문번호에 송장 여러 개" };
-    var cand = trackings.filter(function (t) { return !/^[NIP]-/.test(t.key) && t.name && t.name === name && (t.phone.length < 10 || digits(phone).length < 10 || t.phone === digits(phone)); });   // 전화가 가려져 있거나(별표) 없으면 이름만 본다
+    var cand = trackings.filter(function (t) { return !/^[NIPC]-/.test(t.key) && t.name && t.name === name && (t.phone.length < 10 || digits(phone).length < 10 || t.phone === digits(phone)); });   // 전화가 가려져 있거나(별표) 없으면 이름만 본다
     if (!cand.length) return { t: null, how: "송장 없음" };
     if (cand.length > 1 || nameCount > 1) return { t: null, how: "이름이 겹쳐 정하지 못함" };
     return { t: cand[0], how: "이름" };
@@ -458,8 +479,8 @@ window.HanetteOrders = function (app, DATA, API) {
     var head = tb.head.slice(), col = {}, names = {}, st = { byKey: 0, byName: 0, none: 0, clash: 0, orders: 0, named: [] }, seen = {};
     Object.keys(tb.col).forEach(function (k) { col[k] = tb.col[k]; });
     // 채울 칸이 표에 없으면 끝에 더한다
-    (kind === "naver" ? ["배송방법", "택배사", "송장번호", "발송일"] : ["운송장"]).forEach(function (k) { if (!(k in col)) { col[k] = head.length; head.push(k); } });
-    var cNo = col["주문번호"], cName = col[kind === "naver" ? "수취인명" : "받는분"], cPhone = col[kind === "naver" ? "수취인연락처1" : "받는분전화번호"];
+    (kind === "naver" ? ["배송방법", "택배사", "송장번호", "발송일"] : kind === "coupang" ? ["택배사", "운송장번호"] : ["운송장"]).forEach(function (k) { if (!(k in col)) { col[k] = head.length; head.push(k); } });
+    var cNo = col["주문번호"], cName = col[kind === "naver" ? "수취인명" : kind === "coupang" ? "수취인이름" : "받는분"], cPhone = col[kind === "naver" ? "수취인연락처1" : kind === "coupang" ? "수취인전화번호" : "받는분전화번호"];
     tb.rows.forEach(function (r) { var k = norm(r[cNo]); if (k && !seen[k]) { seen[k] = 1; var n = norm(r[cName]); names[n] = (names[n] || 0) + 1; } });
     seen = {};
     var out = tb.rows.map(function (r) {
@@ -473,6 +494,10 @@ window.HanetteOrders = function (app, DATA, API) {
         r[col["택배사"]] = CARRIER[f.t.carrier];
         r[col["송장번호"]] = f.t.no;
         r[col["발송일"]] = shipDate;
+      } else if (kind === "coupang") {
+        // 쿠팡 파일은 택배사 칸에 판매자 기본 택배사가 이미 적혀 온다(「CJ 대한통운」). 그 택배사로 나가면 그대로 두고, 다를 때만 고쳐 적는다.
+        if (f.t.carrier === "post") r[col["택배사"]] = "우체국"; else if (!/CJ/i.test(r[col["택배사"]])) r[col["택배사"]] = "CJ 대한통운";
+        r[col["운송장번호"]] = f.t.no;
       } else {
         var cd = Object.keys(col).filter(function (k) { return k.indexOf("발송일") === 0; })[0], cm = Object.keys(col).filter(function (k) { return k.indexOf("배송방법") === 0; })[0], cc = Object.keys(col).filter(function (k) { return k.indexOf("택배사") === 0; })[0];
         if (cd) r[col[cd]] = shipDate;
@@ -682,9 +707,10 @@ window.HanetteOrders = function (app, DATA, API) {
   }
   function saveFail(e) { busy = false; notes = []; say("저장하지 못했습니다: " + fail(e), true); render(); }
   function doSave(ch, good, holdN) {
-    var list = pool(ch, good);
+    var all = pool(ch, good), list = all.filter(function (o) { return SAVE_CH[o.channel]; }), skipN = all.length - list.length;
     if (!list.length) return;
     if (!dateOk()) { notes = []; say("발송일을 골라 주세요.", true); render(); return; }
+    saveSkip = skipN;
     busy = true; notes = []; say("저장된 주문과 견주는 중입니다."); render();
     API.many(list.map(function (o) { return { channel: o.channel, orderNo: o.orderNo }; })).then(function (have) {
       var by = {}, fresh = [], same = 0, diff = [];
@@ -719,7 +745,7 @@ window.HanetteOrders = function (app, DATA, API) {
       newNo.forEach(function (x) { if (singles.indexOf(x[0]) >= 0) x[0].orderNo = x[1]; else renames[rawKey(x[0])] = x[1]; });
       busy = false; savedDate = shipDate; day = null; found = null; notes = [];
       say(shipDate + " 묶음에 새로 " + r["new"] + "건을 저장했습니다." + (repN ? " 저장되어 있던 " + repN + "건은 지금 내용으로 바꿨습니다." : "") + (both.length ? " " + both.length + "건은 새 번호로 따로 저장했습니다(둘 다 남김)." : "") +
-        (same + kept + r.dup ? " 이미 저장되어 있던 " + (same + kept + r.dup) + "건은 그대로 두었습니다." : "") + (holdN ? " 확인이 필요한 " + holdN + "건은 저장하지 않았습니다." : ""));
+        (same + kept + r.dup ? " 이미 저장되어 있던 " + (same + kept + r.dup) + "건은 그대로 두었습니다." : "") + (holdN ? " 확인이 필요한 " + holdN + "건은 저장하지 않았습니다." : "") + (saveSkip ? " 쿠팡 " + saveSkip + "건은 아직 서버에 저장하지 못해 빼 두었습니다(받기 · 송장 채우기는 됩니다)." : ""));
       if (same + r.dup && !diff.length) info("이미 저장된 주문이 있습니다", "보낸 " + total + "건 가운데 " + (same + r.dup) + "건은 서버에 같은 내용으로 이미 있어서 그대로 두었습니다. 새로 저장한 것은 " + r["new"] + "건입니다. 같은 주문이 두 번 저장되지는 않습니다.");
       if (both.some(function (x) { return x.o.channel !== "naver"; })) say("새 번호로 저장한 주문이 있습니다. 택배 접수 파일을 이미 받았다면 「받기」로 다시 받아 주세요(고객주문번호가 바뀌었습니다).");
       render();
@@ -729,13 +755,14 @@ window.HanetteOrders = function (app, DATA, API) {
     var g = gather(), good = g.good, hold = g.hold;
     function count(ch) { var a = pool(ch, good).length, h = pool(ch, hold).length; return a + h ? (a + h) + "건" + (h ? " · 확인 " + h : "") : ""; }
     function getBtn(ch) { return el("button", { type: "button", id: "get-" + ch, disabled: !pool(ch, good).length, text: "받기", title: "택배 접수 엑셀 받기", onclick: function () { askDownload(ch, good); } }); }
-    function saveBtn(ch) { return API ? el("button", { type: "button", id: "save-" + ch, disabled: busy || !pool(ch, good).length, text: "저장", title: "서버에 저장", onclick: function () { doSave(ch, good, pool(ch, hold).length); } }) : null; }
+    function savable(ch) { return pool(ch, good).filter(function (o) { return SAVE_CH[o.channel]; }); }
+    function saveBtn(ch) { return API ? el("button", { type: "button", id: "save-" + ch, disabled: busy || !savable(ch).length, text: "저장", title: ch === "coupang" ? "쿠팡 주문은 아직 서버에 저장하지 못합니다(준비 중)" : "서버에 저장", onclick: function () { doSave(ch, good, pool(ch, hold).length); } }) : null; }
     var side = el("div", { class: "side" }, [
       el("div", { class: "chans" }, [
         chanRow("all", "전체", count("all"), [upButton("up-all", "여러 파일 올리기", "all", true), getBtn("all"), saveBtn("all")]),
         chanRow("naver", "네이버", count("naver"), [upButton("up-naver", "올리기", "naver"), getBtn("naver"), saveBtn("naver")]),
         chanRow("idus", "아이디어스", count("idus"), [upButton("up-idus", "올리기", "idus"), getBtn("idus"), saveBtn("idus")]),
-        chanRow("coupang", "쿠팡", "", [el("span", { class: "hint", text: "준비 중" })], true),
+        chanRow("coupang", "쿠팡", count("coupang"), [upButton("up-coupang", "올리기", "coupang"), getBtn("coupang"), saveBtn("coupang")]),
         chanRow("repeat", "반복주문", "", [el("span", { class: "hint", text: "미정" })], true),
         chanRow("phone", "건별주문", count("phone"), [el("button", { type: "button", id: "in-phone", text: "입력하기", onclick: function () { modal = { kind: "phone" }; render(); } }), getBtn("phone"), saveBtn("phone")])
       ]),
@@ -745,7 +772,7 @@ window.HanetteOrders = function (app, DATA, API) {
       el("p", { class: "hint", text: "파일은 이 줄들 위로 끌어다 놓아도 됩니다. 「받기」는 택배사에 올릴 엑셀을 받고, 「저장」은 서버에 남깁니다." }),
       el("div", { class: "row" }, [
         el("button", { type: "button", id: "open-paste", text: "파일 대신 붙여넣기", onclick: function () { modal = { kind: "paste", text: "" }; render(); } }),
-        g.orders.length ? el("button", { type: "button", text: "모두 비우기", onclick: function () { tables = []; singles = []; extraAlias = {}; trackings = []; idusForms = []; taken = {}; notes = []; say("모두 비웠습니다."); render(); } }) : null
+        g.orders.length ? el("button", { type: "button", text: "모두 비우기", onclick: function () { tables = []; singles = []; extraAlias = loadAlias(); trackings = []; idusForms = []; taken = {}; notes = []; say("모두 비웠습니다."); render(); } }) : null
       ])
     ]);
     // 탭마다 맨 윗줄은 「발송일」 줄이다(자리가 탭마다 같아야 한다). 그 아래 일하는 칸, 맨 아래 안내.
@@ -756,7 +783,6 @@ window.HanetteOrders = function (app, DATA, API) {
   }
   function prePreview(g) {
     var name = ROWS.filter(function (r) { return r[0] === sel; })[0][1];
-    if (sel === "coupang") return [el("h2", { text: "쿠팡" }), el("p", { class: "hint", text: "쿠팡 주문 파일은 아직 읽지 못합니다. 자리만 만들어 두었습니다." })];
     if (sel === "repeat") return [el("h2", { text: "반복주문" }), el("p", { class: "hint", text: "반복주문은 아직 정해지지 않았습니다. 자리만 만들어 두었습니다." })];
     var good = pool(sel, g.good), hold = pool(sel, g.hold), kids = [];
     kids.push(el("div", { class: "row", style: "justify-content:space-between" }, [el("h2", { text: name + " · 받을 파일 미리보기" }), el("span", { class: "hint", text: fileName("CJ접수", sel) })]));
@@ -777,7 +803,7 @@ window.HanetteOrders = function (app, DATA, API) {
         var ch = k.split("|")[0], src = k.slice(ch.length + 1);
         mapList.appendChild(el("div", { class: "maprow" }, [
           el("span", { text: CH[ch] + " " + g.unknown[k] + "줄" }), el("span", { text: src }),
-          itemSelect("", src + " 의 제품", function (v) { if (v) { extraAlias[k] = v; notes = []; say("이름 하나를 이어 주었습니다. 같은 이름은 모두 다시 계산했습니다."); render(); } }, true)
+          itemSelect("", src + " 의 제품", function (v) { if (v) { extraAlias[k] = v; keepAlias(); notes = []; say("이름 하나를 이어 주었습니다. 같은 이름은 모두 다시 계산했습니다."); render(); } }, true)
         ]));
       });
       kids.push(el("div", { class: "inner" }, [
@@ -874,15 +900,21 @@ window.HanetteOrders = function (app, DATA, API) {
       fn = fillTable(merged, "naver");
     }
     if (nt && idusForms.length) fi = fillTable(idusForms[0], "idus");
+    var cpTables = tables.filter(function (t) { return t.channel === "coupang"; }), fc = null;
+    if (nt && cpTables.length) {
+      var cm = { head: cpTables[0].head, col: cpTables[0].col, rows: [] };
+      cpTables.forEach(function (t) { if (t.head.join("\t") === cm.head.join("\t")) cm.rows = cm.rows.concat(t.rows); });
+      fc = fillTable(cm, "coupang");
+    }
     if (nt) ph = phoneList();
     function cnt(x) { return x ? "송장 " + (x.st.byKey + x.st.byName) + "/" + x.st.orders : ""; }
-    function outBtn(id, x, base, ch) { return el("button", { type: "button", id: id, disabled: !x || x.rows.length < 2, text: "내려받기", onclick: function () { download(fileName(base, "all"), x.rows, "발송처리"); notes = []; say(CH[ch] + " " + (x.rows.length - 1) + "줄을 받았습니다."); render(); } }); }
+    function outBtn(id, x, base, ch) { return el("button", { type: "button", id: id, disabled: !x || x.rows.length < 2, text: "내려받기", onclick: function () { download(fileName(base, "all"), x.rows, ch === "coupang" ? "Delivery" : "발송처리"); notes = []; say(CH[ch] + " " + (x.rows.length - 1) + "줄을 받았습니다."); render(); } }); }
     var side = el("div", { class: "side" }, [
       el("div", { class: "chans" }, [
         chanRow("all", "전체", nt ? "송장 " + nt + "개" : "", [upButton("up-post", "송장입력된 파일 올리기", "post", true), API ? el("button", { type: "button", id: "save-track", disabled: busy || !nt, text: "서버에 저장하기", title: "송장번호를 서버에 남기기", onclick: saveTrackings }) : null]),
         chanRow("naver", "네이버", cnt(fn), [outBtn("out-naver", fn, "네이버발송", "naver")]),
         chanRow("idus", "아이디어스", cnt(fi), [outBtn("out-idus", fi, "아이디어스발송", "idus")]),
-        chanRow("coupang", "쿠팡", "", [el("span", { class: "hint", text: "준비 중" })], true),
+        chanRow("coupang", "쿠팡", cnt(fc), [outBtn("out-coupang", fc, "쿠팡발송", "coupang")]),
         chanRow("repeat", "반복주문", "", [el("span", { class: "hint", text: "미정" })], true),
         chanRow("phone", "건별주문", cnt(ph), [outBtn("out-phone", ph, "건별주문송장", "phone")])
       ]),
@@ -893,7 +925,7 @@ window.HanetteOrders = function (app, DATA, API) {
     ]);
     var kids = [], name = ROWS.filter(function (r) { return r[0] === sel; })[0][1];
     function need(text) { kids.push(el("p", { class: "hint", text: text })); }
-    if (sel === "coupang" || sel === "repeat") { kids.push(el("h2", { text: name }), el("p", { class: "hint", text: "아직 준비되지 않았습니다. 자리만 만들어 두었습니다." })); }
+    if (sel === "repeat") { kids.push(el("h2", { text: name }), el("p", { class: "hint", text: "아직 준비되지 않았습니다. 자리만 만들어 두었습니다." })); }
     else if (sel === "all") {
       kids.push(el("h2", { text: "전체 · 송장번호 맞춤 현황" }));
       if (!nt) need("CJ 에서 받은, 송장번호가 들어 있는 결과 파일을 왼쪽 전체 줄의 「송장입력된 파일 올리기」로 올려 주세요.");
@@ -909,11 +941,12 @@ window.HanetteOrders = function (app, DATA, API) {
         if (API) kids.push(el("p", { class: "hint", text: "왼쪽 전체 줄의 「서버에 저장하기」를 누르면, 서버에 저장해 둔 주문 가운데 아직 송장번호가 없는 것에 같은 방법으로 송장번호를 남깁니다." }));
       }
     } else {
-      var x = sel === "naver" ? fn : sel === "idus" ? fi : ph;
-      kids.push(el("div", { class: "row", style: "justify-content:space-between" }, [el("h2", { text: name + " · 받을 파일 미리보기" }), el("span", { class: "hint", text: fileName(sel === "naver" ? "네이버발송" : sel === "idus" ? "아이디어스발송" : "건별주문송장", "all") })]));
+      var x = sel === "naver" ? fn : sel === "idus" ? fi : sel === "coupang" ? fc : ph;
+      kids.push(el("div", { class: "row", style: "justify-content:space-between" }, [el("h2", { text: name + " · 받을 파일 미리보기" }), el("span", { class: "hint", text: fileName(sel === "naver" ? "네이버발송" : sel === "idus" ? "아이디어스발송" : sel === "coupang" ? "쿠팡발송" : "건별주문송장", "all") })]));
       if (!nt) need("먼저 CJ 결과 파일을 왼쪽 전체 줄의 「송장입력된 파일 올리기」로 올려 주세요.");
       else if (!x && sel === "naver") need("네이버 주문 파일이 올라와 있지 않습니다. 전처리 때 올린 그 파일을 왼쪽 전체 줄의 「송장입력된 파일 올리기」로 함께 올려 주세요. 송장번호를 채운 파일을 여기서 받을 수 있습니다.");
       else if (!x && sel === "idus") need("아이디어스 발송 양식(id, 주문번호, 운송장 칸이 있는 파일)을 왼쪽 전체 줄의 「송장입력된 파일 올리기」로 함께 올려 주세요.");
+      else if (!x && sel === "coupang") need("쿠팡 주문 파일이 올라와 있지 않습니다. 전처리 때 올린 그 파일(DeliveryList)을 왼쪽 전체 줄의 「송장입력된 파일 올리기」로 함께 올려 주세요. 운송장번호를 채운 파일을 여기서 받을 수 있습니다.");
       else if (!x) need(dayBusy ? "서버에서 " + shipDate + " 건별주문을 불러오는 중입니다." : "건별주문을 불러오지 못했습니다.");
       else {
         kids.push(statLine(x.st));
