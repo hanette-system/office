@@ -158,6 +158,9 @@ window.HanetteOrders = function (app, DATA, API) {
     var col = tb.col, ch = tb.channel, byNo = {}, order = [], skipped = 0;
     function get(r, names) { for (var i = 0; i < names.length; i++) if (names[i] in col) { var v = norm(r[col[names[i]]]); if (v) return v; } return ""; }
     var F = FIELD[ch];
+    // 네이버 등급 · 사은품을 정하는 칸. 이름이 조금 달라도(「최종 상품별 총 주문금액」처럼) 찾는다. 정확한 이름이 먼저다.
+    function findCol(exact, re) { if (exact in col) return exact; var ks = Object.keys(col).filter(function (k) { return re.test(k); }); return ks.length ? ks[0] : null; }
+    var cCount = ch === "naver" ? findCol("1년 주문건수", /주문\s*건수/) : null, cAmt = ch === "naver" ? findCol("상품별 총 주문금액", /총\s*주문\s*금액/) : null;
     // 아이디어스 옵션 칸의 「발송일정확인 : …」 안내 글은 제품이 아니다(기존 시트 1차변환 N열이 지우던 것). 「|」로 나뉜 조각 가운데 그것만 뺀다.
     function cleanOpt(v) { return ch !== "idus" ? v : norm(v.split("|").filter(function (x) { return !/^\s*발송일정확인/.test(x); }).join(" ")); }
     tb.rows.forEach(function (r) {
@@ -172,13 +175,13 @@ window.HanetteOrders = function (app, DATA, API) {
           phone: get(r, F.phone),
           memo: memo === "-" ? "" : memo,              // 아이디어스는 빈 요청사항을 「-」로 준다
           buyer: get(r, F.buyer) };
-        if (ch === "naver") { o.count = "1년 주문건수" in col ? num(get(r, ["1년 주문건수"])) : null; o.amount = "상품별 총 주문금액" in col ? 0 : null; }
+        if (ch === "naver") { o.count = cCount ? num(get(r, [cCount])) : null; o.amount = cAmt ? 0 : null; }
         else if (ch === "idus") o.amount = "결제금액" in col ? 0 : null;      // 기존 시트: 주문 금액 = (결제금액 + 배송비)의 주문별 합
         order.push(o);
       }
       var product = get(r, F.product), option = cleanOpt(get(r, F.option));
       var qty = parseInt(get(r, F.qty), 10); if (!(qty > 0)) qty = 1;
-      if (o.amount != null) o.amount += ch === "naver" ? num(get(r, ["상품별 총 주문금액"])) : num(get(r, ["결제금액"])) + num(get(r, ["배송비"]));
+      if (o.amount != null) o.amount += ch === "naver" ? num(get(r, [cAmt])) : num(get(r, ["결제금액"])) + num(get(r, ["배송비"]));
       // 옵션에 이름이 있으면 옵션이 먼저다(과일 요거트처럼 옵션이 실제 제품인 경우).
       // 쿠팡은 옵션이 「1개 1000ml」처럼 제품마다 겹치므로 상품명 + 옵션을 한 이름으로 본다.
       if (ch === "coupang") o.lines.push({ label: findItem(ch, [norm(product + " " + option), product]), src: norm(product + " " + option), qty: qty });
@@ -827,6 +830,7 @@ window.HanetteOrders = function (app, DATA, API) {
     if (good.length) {
       var cj = dropCust(cjRows(good)), post = dropCust(postRows(good)), cjList = good.filter(isCJ), postList = good.filter(function (o) { return !isCJ(o); }), edN = good.filter(function (o) { return o.edited; }).length;
       kids.push(el("p", { class: "hint", id: "pre-edit-hint", text: "줄을 누르면 그 주문을 고칠 수 있습니다. 고친 내용은 받는 파일과 저장에 그대로 들어갑니다." + (edN ? " 지금 고친 주문 " + edN + "건(색으로 표시)." : "") }));
+      var warnAt = kids.length;   // 등급을 못 정했다는 알림은 표 위에 둔다(표가 길면 아래 글을 못 본다 · 회원님 12-15 사진)
       if (cj.length > 1) kids.push(sheet(cj, null, function (i) { openPre(cjList[i]); }, function (i) { return cjList[i].edited; }));
       if (post.length > 1) kids.push(el("h2", { text: "우체국으로 가는 " + (post.length - 1) + "건 (" + fileName("우체국접수", sel) + ")" }), sheet(post, null, function (i) { openPre(postList[i]); }, function (i) { return postList[i].edited; }));
       var counts = {}, boxCount = {}, giftCount = {}, naverUnknown = 0;
@@ -837,7 +841,17 @@ window.HanetteOrders = function (app, DATA, API) {
       });
       kids.push(el("p", { class: "hint", text: "낱개 수량 합계(묶음은 풀어서 셈, 확인 필요 주문은 빠짐): " + pairs(counts) }),
         el("p", { class: "hint", text: "박스 수: " + pairs(boxCount) + " · 사은품(네이버): " + pairs(giftCount) }));
-      if (naverUnknown) kids.push(el("p", { class: "warn", text: "네이버 주문 " + naverUnknown + "건은 파일에 「1년 주문건수」나 「상품별 총 주문금액」 칸이 없어 등급·사은품을 정하지 못했습니다. 네이버에서 내려받은 파일을 그대로 올려 주세요." }));
+      if (naverUnknown) {
+        // 어느 칸이 없는지와, 올린 파일에 실제로 있는 칸 이름을 보여 준다(칸 이름뿐 · 고객 정보 아님) — 이름이 달라서 못 찾은 것인지 가릴 수 있게.
+        var nvT = tables.filter(function (t) { return t.channel === "naver"; }), miss = [], heads = {};
+        nvT.forEach(function (t) {
+          var ks = Object.keys(t.col); ks.forEach(function (k) { heads[k] = 1; });
+          if (!("1년 주문건수" in t.col) && !ks.some(function (k) { return /주문\s*건수/.test(k); }) && miss.indexOf("1년 주문건수") < 0) miss.push("1년 주문건수");
+          if (!("상품별 총 주문금액" in t.col) && !ks.some(function (k) { return /총\s*주문\s*금액/.test(k); }) && miss.indexOf("상품별 총 주문금액") < 0) miss.push("상품별 총 주문금액");
+        });
+        kids.splice(warnAt, 0, el("p", { class: "warn", id: "naver-nograde", text: "네이버 주문 " + naverUnknown + "건은 등급(단골하뜨님 등)·사은품을 정하지 못했습니다. 올린 파일에 " + (miss.length ? "「" + miss.join("」 · 「") + "」 칸이 없습니다." : "등급을 정하는 칸이 비어 있습니다.") + " 네이버 발주/발송관리의 엑셀 받기 항목에 그 칸이 들어 있는지 확인해 주세요." }),
+          el("details", { id: "naver-heads" }, [el("summary", { text: "올린 네이버 파일의 칸 이름 " + Object.keys(heads).length + "개 보기" }), el("p", { class: "hint", text: Object.keys(heads).join(" · ") })]));
+      }
     }
     return kids;
   }
