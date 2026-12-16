@@ -5,6 +5,7 @@
 /* ── 1. 토큰: 색 · 글자 · 간격 · 모서리는 여기 한 곳에서만 정한다(docs/SHELL-DESIGN.md 3장). 아래 규칙에는 숫자 색을 쓰지 않는다. ── */
 :root {
   color-scheme: light;
+  --bx-room: 20px;          /* 재고 세기 줄 아래의 박스 단위 자리 */
   /* 층: 바탕 → 판 → 섹션 머리띠 → 표 · 입력 */
   --bg: #f3f5f4;            /* 0 창 바닥 · 맨 위 줄 */
   --panel: #ffffff;         /* 1 판 · 섹션 몸 */
@@ -469,8 +470,11 @@ td.pface, .products table.plist tr.pick td.pface { background: var(--face); }
 .stock table.inv-day td.pn, .stock table#day-sum td:first-child, .stock table.psum td:first-child { font-weight: var(--fw-bold); }
 /* 박스 단위(1박스 반): 숫자 옆에 작게 */
 .stock .bx { margin-left: 8px; font-size: var(--fs-note); font-weight: var(--fw-bold); color: var(--muted); white-space: nowrap; }
-.stock .bx.under { display: block; margin: 2px 0 0; text-align: right; min-height: 0; }
-.stock .bx.under:empty { display: none; }
+/* 세기 표: 줄마다 아래에 박스 단위 한 줄 자리를 늘 비워 둔다(회원님 12-16). 박스 단위 글은 그 자리에 놓이고, 없는 줄 · 다른 칸에서는 그냥 여백이다
+   — 글이 있고 없고에 따라 수량 칸만 위로 올라가거나 줄 높이가 달라지지 않는다. */
+.stock table.inv td[class*="k-"] { padding-bottom: var(--bx-room); }
+.stock table.inv td.k-qty { position: relative; }
+.stock .bx.under { position: absolute; right: var(--sp-1); bottom: 1px; margin: 0; line-height: var(--bx-room); }
 .buy table.buylist td.link { white-space: nowrap; }
 .buy table.buylist td.link a { display: inline-block; padding: var(--sp-2) 0; font-weight: var(--fw-bold); max-width: 14em; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; }
 /* 구매 요청 · 고치기 칸: 이름표와 칸을 한 덩어리로, 덩어리 사이는 넉넉히 */
@@ -1091,4 +1095,8 @@ label.check.needck input { width: 22px; height: 22px; min-height: 0; margin: 0; 
   .issue .inotes li { grid-template-columns: minmax(0, 1fr) var(--tap); }
   .issue .inotes li .nmeta { grid-column: 1 / -1; }
   .exform.matform > select, .exform.matform > input { flex-basis: 100%; }
+}
+@media (max-width: 640px) {
+  /* 카드 꼴에서는 수량 칸 아래에만 박스 단위 자리를 둔다(다른 칸은 카드의 제 간격) */
+  .stock table.inv.cardtable .bx.under { position: static; min-height: var(--bx-room); text-align: right; }
 }
