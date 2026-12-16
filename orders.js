@@ -1121,12 +1121,22 @@ window.HanetteOrders = function (app, DATA, API) {
       var ct = el("textarea", { id: "counts-raw", rows: "10", "aria-label": "이름과 주문 수", placeholder: "시트 「고객등급」 탭에서 이름 칸과 주문 수 칸을 함께 복사해 붙여 넣으세요 (한 줄에 이름, 탭, 수)" });
       ct.value = m.text; ct.addEventListener("input", function () { m.text = ct.value; });
       var cd = el("input", { type: "date", id: "counts-asof", "aria-label": "이 수가 어느 날까지의 주문을 센 것인지" }); cd.value = m.asOf; cd.addEventListener("change", function () { m.asOf = cd.value; });
+      // 파일로 넣기(회원님 12-16): 시트의 「고객등급」 탭을 CSV 로 내려받은 파일을 고르면 이 브라우저가 읽어 위 칸에 채운다(복사 · 붙여넣기 대신). 파일은 이 창 밖으로 나가지 않는다.
+      var cf = el("input", { type: "file", id: "counts-file", accept: ".csv,.tsv,.txt,.xlsx", "aria-label": "고객등급 파일 고르기" });
+      cf.addEventListener("change", function () {
+        var f = cf.files && cf.files[0]; if (!f) return;
+        m.busy = true; m.note = "파일을 읽는 중입니다."; m.bad = false; render();
+        fileToText(f, null).then(function (t) {
+          var n = t.split(/\r?\n/).filter(function (ln) { return norm(ln); }).length;
+          m.busy = false; m.text = t; m.note = "파일에서 " + n + "줄을 읽어 위 칸에 채웠습니다. 날짜를 고르고 「서버에 넣기」를 눌러 주세요."; m.bad = false; render();
+        }, function (e) { m.busy = false; m.note = e && e.needPassword ? "잠긴 파일은 여기서 읽지 못합니다. 잠그지 않은 파일로 올려 주세요." : "파일을 읽지 못했습니다: " + fail(e); m.bad = true; render(); });
+      });
       function loadGo() {
         var rows = [], skip = 0;
         ct.value.split(/\r?\n/).forEach(function (ln) {
           if (!norm(ln)) return;
           var c = ln.split("\t"), name = norm(c[0]), n = norm(c[c.length - 1]).replace(/,/g, "");
-          if (c.length < 2 || !name || !/^[0-9]{1,6}$/.test(n) || !(parseInt(n, 10) > 0) || name.length > 80) { skip++; return; }
+          if (c.length < 2 || !name || /^(총계|총합계|합계|Grand Total)$/i.test(name) || !/^[0-9]{1,6}$/.test(n) || !(parseInt(n, 10) > 0) || name.length > 80) { skip++; return; }
           rows.push([name, parseInt(n, 10)]);
         });
         if (!/^\d{4}-\d{2}-\d{2}$/.test(m.asOf)) { m.note = "날짜를 골라 주세요."; m.bad = true; render(); return; }
@@ -1140,6 +1150,7 @@ window.HanetteOrders = function (app, DATA, API) {
       }
       kids = [el("h2", { id: "modal-title", text: "아이디어스 지난 주문 수 넣기" }),
         el("p", { class: "hint", text: "기존 취합 시트(아이디어스)의 「고객등급」 탭에서 이름 칸과 주문 수 칸을 함께 복사해 붙여 넣습니다. 같은 이름을 다시 넣으면 새 수로 덮어씁니다. 관리자만 넣을 수 있습니다." }),
+        el("div", { class: "row tabbar" }, [el("label", { for: "counts-file", text: "파일로 넣기 (그 탭을 CSV 로 내려받은 파일)" }), cf]),
         ct,
         el("div", { class: "row tabbar" }, [el("label", { for: "counts-asof", text: "이 수는 이 날까지의 주문" }), cd]),
         el("p", { class: "hint", text: "이 날 뒤로 이 사이트에 저장되는 아이디어스 주문은 서버가 스스로 더해 셉니다." }),
