@@ -807,7 +807,8 @@ window.HanetteOrders = function (app, DATA, API) {
   //   배송메세지1 = 「파손주의」 하나 · 고객이 적은 메세지는 주소 뒤에 붙인다. 서버에 저장하는 주소 · 메모는 그대로 둔다.
   function cjAddrMemo(ch, addr, memo) { memo = String(memo == null ? "" : memo).trim(); return [addr + (memo ? " " + memo : ""), "파손주의"]; }
   // 네이버만(회원님 12-15): 접수 파일에 고객주문번호를 싣지 않는다. 네이버 주문뿐인 파일이면 그 칸을 통째로 뺀다. 송장은 받는 분 이름으로 맞춘다.
-  function custNo(ch, no) { return ch === "naver" ? "" : (PREFIX[ch] || "") + "-" + no; }
+  // 81장(회원님 12-17 「네이버도 넣자」): 12-15 에 네이버만 빼던 것을 되돌린다 — 모든 곳이 고객주문번호를 싣는다(송장을 번호로 맞춘다).
+  function custNo(ch, no) { return (PREFIX[ch] || "") + "-" + no; }
   function dropCust(rows) { var k = rows[0].length - 1; return rows.slice(1).some(function (r) { return r[k] !== ""; }) ? rows : rows.map(function (r) { return r.slice(0, k); }); }
   function cjRows(list) { return [CJ_HEAD].concat(list.filter(isCJ).map(function (o) { var am = cjAddrMemo(o.channel, o.addr, o.memo); return [o.name, o.zip, am[0], o.phone, o.c.box[3], "", itemText(o), 1, "", "", am[1], custNo(o.channel, o.orderNo)].map(plain); })); }
   function postRows(list) { return [POST_HEAD].concat(list.filter(function (o) { return !isCJ(o); }).map(function (o) { return [o.name, o.zip, o.addr, o.phone, o.c.box[0], o.c.box[2], itemText(o), custNo(o.channel, o.orderNo)].map(plain); })); }
@@ -1366,7 +1367,7 @@ window.HanetteOrders = function (app, DATA, API) {
       if (!po.lines.length) pmiss.push("품목");
       kids = [el("h2", { id: "modal-title", text: "주문 고치기 (저장 전)" }),
         el("p", { class: "hint", text: CH[po.channel] + " · " + PREFIX[po.channel] + "-" + po.orderNo + " · 여기서 고친 내용이 미리보기, 받는 파일, 저장에 들어갑니다. 올린 파일은 바뀌지 않습니다." }),
-        po.channel === "naver" ? el("p", { class: "hint", text: "네이버 주문은 택배 접수 파일에서 배송 메모가 주소 뒤에 붙고, 배송메세지1 칸은 「파손주의」로 나갑니다." }) : null,
+        el("p", { class: "hint", text: "택배 접수 파일에서는 배송 메모가 주소 뒤에 붙고, 배송메세지1 칸은 「파손주의」로 나갑니다(모든 곳 · 80장)." }),
         field("name", "받는 분", true, true, po), field("phone", "전화", true, true, po), field("zip", "우편번호", false, true, po), field("addr", "주소", true, true, po), field("memo", "배송 메모", false, true, po),
         el("h2", { text: "품목" }), linesEditor(po),
         el("div", { class: "row" }, [el("button", { type: "button", text: "품목 추가", onclick: function () { po.lines.push({ label: DATA.items[0].label, qty: 1 }); render(); } })]),
