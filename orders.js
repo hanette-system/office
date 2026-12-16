@@ -568,17 +568,31 @@ window.HanetteOrders = function (app, DATA, API) {
   //   등급은 「다음 주문 때」 것: 주문 수 + 1 로 IDUS_GRADES 를 고른다(주문 취합이 새 주문에 매기는 것과 같다).
   var gq = "", gRes = null, gBusy = false, gStat = null, gOpen = false, GMAX = 100;   // gOpen: 「명단 넣기」 접힘 상태(다시 그려도 그대로)
   function gradeOf(n) { n = n + 1; return IDUS_GRADES[n < 2 ? 0 : n < 10 ? 1 : 2][1]; }
-  function gradeFind(q) {
-    gq = norm(q || ""); gBusy = true; render();
-    API.gradeFind(gq).then(function (r) {
-      var seen = {}, names = [];
-      r[0].map(function (x) { return x.buyer; }).concat(r[1].map(function (x) { return norm(x.buyer_name || ""); })).forEach(function (b) { if (b && !seen[b]) { seen[b] = 1; names.push(b); } });
-      if (!names.length) return [];
-      return API.buyerCounts("idus", names.slice(0, 2000), []);
+  function gradeFind(q, page) {
+    gq = norm(q || ""); page = page || 0; gBusy = true; render();
+    var got;
+    API.gradeFind(gq, page, GMAX).then(function (r) {
+      got = r;
+      var names = r[0].rows.map(function (x) { return x.buyer; }).concat(r[1]);
+      return names.length ? API.buyerCounts("idus", names, []) : [];
     }).then(function (rows) {
       rows = rows.slice().sort(function (a, b) { return b.n - a.n || (a.buyer < b.buyer ? -1 : a.buyer > b.buyer ? 1 : 0); });
-      gBusy = false; gRes = { q: gq, rows: rows }; render();
-    }, function (e) { gBusy = false; gRes = { q: gq, rows: [], err: fail(e) }; render(); });
+      gBusy = false; gRes = { q: gq, page: page, count: got[0].count, extra: got[1].length, rows: rows }; render();
+    }, function (e) { gBusy = false; gRes = { q: gq, page: page, count: 0, extra: 0, rows: [], err: fail(e) }; render(); });
+  }
+  // 쪽 단추: 처음 · 지금 쪽 앞뒤 둘 · 끝. 사이는 「…」. 자리는 늘 같은 줄(쪽이 하나면 단추만 꺼짐).
+  function gradePager(r) {
+    var last = Math.max(0, Math.ceil(r.count / GMAX) - 1), cur = r.page, kids = [], prev = -1;
+    function go(p) { return function () { if (!gBusy) gradeFind(r.q, p); }; }
+    kids.push(el("button", { type: "button", id: "grade-pg-prev", disabled: gBusy || cur <= 0, text: "◀ 이전", onclick: go(cur - 1) }));
+    for (var p = 0; p <= last; p++) {
+      if (p !== 0 && p !== last && Math.abs(p - cur) > 2) continue;
+      if (prev >= 0 && p - prev > 1) kids.push(el("span", { class: "gap", "aria-hidden": "true", text: "…" }));
+      kids.push(el("button", { type: "button", id: "grade-pg-" + (p + 1), class: p === cur ? "primary" : null, "aria-current": p === cur ? "page" : null, disabled: gBusy, text: String(p + 1), onclick: go(p) }));
+      prev = p;
+    }
+    kids.push(el("button", { type: "button", id: "grade-pg-next", disabled: gBusy || cur >= last, text: "다음 ▶", onclick: go(cur + 1) }));
+    return el("nav", { class: "row pager", id: "grade-pager", "aria-label": "고객등급 쪽" }, kids);
   }
   function gradeLook() {
     if (!gStat && !gBusy) {
@@ -592,18 +606,19 @@ window.HanetteOrders = function (app, DATA, API) {
     var kids = [el("h2", { text: "아이디어스 고객등급" }), head,
       el("form", { class: "row tabbar", id: "grade-form", onsubmit: function (e) { e.preventDefault(); if (!gBusy) gradeFind(qi.value); } }, [qi,
         el("button", { type: "submit", class: "primary", id: "grade-go", disabled: gBusy, text: "찾기" }),
-        el("button", { type: "button", id: "grade-all", disabled: gBusy, text: "주문 많은 순", onclick: function () { gradeFind(""); } })])];
+        el("button", { type: "button", id: "grade-all", disabled: gBusy, text: "주문 많은 순", onclick: function () { qi.value = ""; gradeFind(""); } })])];
     var box = el("div", { class: "tablewrap", id: "grade-out" });
     if (gBusy) box.appendChild(el("p", { class: "hint", role: "status", text: "찾는 중입니다." }));
     else if (gRes && gRes.err) box.appendChild(el("p", { class: "warn", role: "status", text: "찾지 못했습니다: " + gRes.err }));
     else if (gRes) {
-      var rows = gRes.rows, shown = rows.slice(0, GMAX);
-      box.appendChild(el("p", { class: "hint", id: "grade-sum", role: "status", text: !gRes.q ? "주문 많은 순으로 앞 " + shown.length + "명입니다. 다른 분은 이름으로 찾아 주세요."
-        : "「" + gRes.q + "」 " + (rows.length >= GMAX ? GMAX + "명까지 보입니다. 더 있을 수 있으니 이름을 더 넣어 좁혀 주세요." : rows.length + "명" + (rows.length ? "" : " — 맞는 이름이 없습니다.")) }));
-      if (shown.length) box.appendChild(el("table", { class: "sheet", id: "grade-table" }, [
+      var rows = gRes.rows, shown = rows, from = gRes.page * GMAX, upto = Math.min(from + GMAX, gRes.count);
+      box.appendChild(el("p", { class: "hint", id: "grade-sum", role: "status", text: (gRes.q ? "「" + gRes.q + "」 " : "주문 많은 순 · ") +
+        (gRes.count ? (from + 1) + "–" + upto + "번째 / " + gRes.count.toLocaleString() + "명" : gRes.extra ? "" : "맞는 이름이 없습니다.") +
+        (gRes.extra ? " · 명단 밖(기준일 뒤 처음 주문) " + gRes.extra + "명은 1쪽에 함께 보입니다." : "") }));      if (shown.length) box.appendChild(el("table", { class: "sheet", id: "grade-table" }, [
         el("colgroup", {}, [el("col", { class: "c-name" }), el("col", { class: "c-n" }), el("col", { class: "c-g" })]),
         el("thead", {}, [el("tr", {}, [el("th", { text: "주문자" }), el("th", { class: "num", text: "주문 수" }), el("th", { text: "다음 주문 등급" })])]),
         el("tbody", {}, shown.map(function (x) { return el("tr", {}, [el("td", { text: x.buyer }), el("td", { class: "num", text: String(x.n) }), el("td", { text: gradeOf(x.n) })]); }))]));
+      if (gRes.count > GMAX) box.appendChild(gradePager(gRes));
     }
     kids.push(box);
     kids.push(el("details", { id: "grade-load", open: gOpen, ontoggle: function (e) { gOpen = e.currentTarget.open; } }, [el("summary", { text: "명단 넣기 (관리자 · 한 번만)" }), gradeView()]));

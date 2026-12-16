@@ -1122,4 +1122,8 @@ label.check.needck input { width: 22px; height: 22px; min-height: 0; margin: 0; 
 #grade-table td:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #grade-q { flex: 1 1 12rem; max-width: 20rem; }
 #grade-load { margin-top: var(--sp-4); }
+/* 78장: 쪽 넘기기 — 표 아래 한 줄, 단추 너비 고정 */
+#grade-pager { margin-top: var(--sp-2); flex-wrap: wrap; align-items: center; }
+#grade-pager button { min-width: 2.6rem; }
+#grade-pager .gap { padding: 0 var(--sp-1); }
 #grade-load > summary { cursor: pointer; padding: var(--sp-1) 0; }

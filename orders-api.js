@@ -60,12 +60,20 @@ window.HanetteUI.screen("orders", "orders", function (box, ctx) {
       loadCounts: function (channel, asOf, rows) { return db.rpc("buyer_counts_load", { p_channel: channel, p_as_of: asOf, p_rows: rows }).then(ok); },
       // 76장: 아이디어스 고객등급 보기 · 찾기. 옮긴 명단(buyer_counts)에서 이름으로 찾고, 옮긴 뒤 처음 온 주문자는 저장된 주문에서 찾는다.
       // 합계 · 등급은 buyer_grade_counts(옮긴 수 + 기준일 뒤 저장된 주문 수)로 셈한다. 읽기만 한다.
-      gradeFind: function (q) {
-        var pat = "%" + q.replace(/[\\%_]/g, "\\$&") + "%";
-        var a = db.from("buyer_counts").select("buyer, n, as_of").eq("channel", "idus");
+      // 78장: 쪽 넘기기. 쪽마다 100명(명단의 많은 순). 찾을 때 1쪽에는 명단 밖 새 주문자(기준일 뒤 처음 주문)도 더한다.
+      gradeFind: function (q, page, size) {
+        var pat = "%" + q.replace(/[\\%_]/g, "\\$&") + "%", from = page * size;
+        var a = db.from("buyer_counts").select("buyer, n, as_of", { count: "exact" }).eq("channel", "idus");
         if (q) a = a.ilike("buyer", pat);
-        a = a.order("n", { ascending: false }).order("buyer").limit(100).then(ok);
-        var b = q ? db.from("orders").select("buyer_name").eq("channel", "idus").ilike("buyer_name", pat).limit(300).then(ok) : Promise.resolve([]);
+        a = a.order("n", { ascending: false }).order("buyer").range(from, from + size - 1).then(function (r) { ok(r); return { rows: r.data || [], count: r.count || 0 }; });
+        var b = q && !page ? db.from("orders").select("buyer_name").eq("channel", "idus").ilike("buyer_name", pat).limit(300).then(ok).then(function (os) {
+          var seen = {}, names = [];
+          os.forEach(function (o) { var v = String(o.buyer_name || "").trim(); if (v && !seen[v]) { seen[v] = 1; names.push(v); } });
+          if (!names.length) return [];
+          return db.from("buyer_counts").select("buyer").eq("channel", "idus").in("buyer", names).then(ok).then(function (have) {
+            var h = {}; have.forEach(function (x) { h[x.buyer] = 1; }); return names.filter(function (v) { return !h[v]; });
+          });
+        }) : Promise.resolve([]);
         return Promise.all([a, b]);
       },
       gradeStats: function () {
