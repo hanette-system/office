@@ -28,9 +28,11 @@ window.HanetteUI.screen("board", "board", function (box, ctx) {
       err = ""; missing = false;
     }, function (e) { if (!mine()) return; if (UI.notReady(e)) missing = true; else err = fail(e); });
   }
-  function run(q, done) {
+  // 77장(감사 12-16 · 71장 거짓 성공): 고치기는 바뀐 줄을 돌려받아 본다. 정책이 막으면 오류 없이 0 줄이 오므로, 0 줄이면 바뀌지 않았다고 알린다.
+  var NOROW = "이 계정으로는 남의 글을 바꿀 수 없습니다. 글을 쓴 사람이나 관리자가 바꿔 주세요.";
+  function run(q, done, mustHit) {
     busy = true; render();
-    q.then(ok).then(function () { return load(); }).then(function () { busy = false; done(); render(); },
+    (mustHit ? q.select("id") : q).then(ok).then(function (d) { if (mustHit && !(d && d.length)) throw new Error(NOROW); return load(); }).then(function () { busy = false; done(); render(); },
       function (e) { busy = false; say("하지 못했습니다: " + (UI.rls(e) ? "이 계정으로는 할 수 없습니다." : fail(e)), true); render(); });
   }
   // 제목 칸은 없다. 메모의 첫 줄(60자까지)을 목록에 보이는 제목으로 쓴다.
@@ -43,16 +45,16 @@ window.HanetteUI.screen("board", "board", function (box, ctx) {
   function setStage(p, st) {
     pickId = null;
     if ((p.stage || "") === st[0]) { render(); return; }
-    run(db.from("board_posts").update({ stage: st[0] }).eq("id", p.id), function () { say("「" + p.title + "」 을(를) " + st[2] + "(으)로 표시했습니다."); });
+    run(db.from("board_posts").update({ stage: st[0] }).eq("id", p.id), function () { say("「" + p.title + "」 을(를) " + st[2] + "(으)로 표시했습니다."); }, true);
   }
   function setDone(p, v) {
     pickId = null;
-    run(db.from("board_posts").update(has22 && v ? { done: v, done_at: new Date().toISOString(), stage: "" } : { done: v, done_at: v ? new Date().toISOString() : null }).eq("id", p.id), function () { say("「" + p.title + "」 을(를) " + (v ? "해결 완료로 표시했습니다." : "다시 미해결로 돌렸습니다.")); });
+    run(db.from("board_posts").update(has22 && v ? { done: v, done_at: new Date().toISOString(), stage: "" } : { done: v, done_at: v ? new Date().toISOString() : null }).eq("id", p.id), function () { say("「" + p.title + "」 을(를) " + (v ? "해결 완료로 표시했습니다." : "다시 미해결로 돌렸습니다.")); }, true);
   }
   function saveEdit(p) {
     var b = edit.body.trim(), t = titleOf(b);
     if (!b) { say("메모를 적어 주세요.", true); render(); return; }
-    run(db.from("board_posts").update({ title: t, body: b }).eq("id", p.id), function () { editId = null; say("글을 고쳤습니다."); });
+    run(db.from("board_posts").update({ title: t, body: b }).eq("id", p.id), function () { editId = null; say("글을 고쳤습니다."); }, true);
   }
   function addComment(p) {
     var b = (cdraft[p.id] || "").trim();
