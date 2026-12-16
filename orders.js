@@ -560,7 +560,35 @@ window.HanetteOrders = function (app, DATA, API) {
   }
   function say(text, bad) { notes.push({ text: text, bad: !!bad }); }
   function info(title, text) { modal = { kind: "info", title: title, text: text }; }
-  function tab() { var h = window.HanetteRoute.tab("orders"); return h === "post" || ((h === "find" || h === "prep") && API) ? h : "pre"; }
+  function tab() { var h = window.HanetteRoute.tab("orders"); return h === "post" || ((h === "find" || h === "prep" || h === "grade") && API) ? h : "pre"; }
+  // 임시 탭(회원님 12-16 · 한 번 쓰고 뗄 것): 아이디어스 「고객등급」 파일을 넣는 곳을 주문 올리는 곳과 따로 둔다. 파일을 고르면 「지난 주문 수 넣기」 창이 그 내용으로 열린다 — 서버로는 그 창의 「서버에 넣기」를 눌러야 간다.
+  var gradeNote = "", gradeBad = false;
+  function gradeView() {
+    var gf = el("input", { type: "file", id: "grade-file", accept: ".csv,.tsv,.txt", "aria-label": "고객등급 CSV 파일 고르기" });
+    gf.addEventListener("change", function () {
+      var f = gf.files && gf.files[0]; if (!f) return;
+      gradeNote = "파일을 읽는 중입니다."; gradeBad = false; render();
+      f.slice(0, 4).arrayBuffer().then(function (h) {
+        var b = new Uint8Array(h);
+        if ((b[0] === 0x50 && b[1] === 0x4b) || (b[0] === 0xd0 && b[1] === 0xcf)) throw new Error("엑셀 파일은 여기서 받지 않습니다. 시트에서 「고객등급」 탭을 연 채로 파일 → 다운로드 → CSV 로 받은 파일을 골라 주세요.");
+        return fileToText(f, null);
+      }).then(function (t) {
+        var n = t.split(/\r?\n/).filter(function (ln) { return norm(ln); }).length;
+        gradeNote = "「" + f.name + "」에서 " + n + "줄을 읽었습니다."; gradeBad = false;
+        modal = { kind: "counts", text: t, asOf: today(0), bad: false, note: "파일에서 " + n + "줄을 읽어 아래 칸에 채웠습니다(머리줄 포함). 날짜를 고르고 「서버에 넣기」를 눌러 주세요." };
+        render();
+      }, function (e) { gradeNote = /^엑셀 파일은/.test(fail(e)) ? fail(e) : "파일을 읽지 못했습니다: " + fail(e); gradeBad = true; render(); });
+    });
+    return el("div", { id: "grade-box" }, [
+      el("h2", { text: "아이디어스 고객등급 넣기 (임시)" }),
+      el("p", { class: "hint", text: "옛 취합 시트(아이디어스)의 「고객등급」 탭을 한 번 서버로 옮기는 곳입니다. 주문 파일은 여기가 아니라 「전처리」 탭에 올립니다. 옮긴 뒤로는 서버가 스스로 세므로 다시 넣을 일이 없습니다 — 그때 이 탭은 없앱니다." }),
+      el("ol", { class: "steps" }, [
+        el("li", { text: "시트에서 「고객등급」 탭을 연 채로 파일 → 다운로드 → 쉼표로 구분된 값(.csv) 으로 받습니다." }),
+        el("li", { text: "아래에서 그 파일을 고릅니다. 창이 열리면 날짜(시트의 마지막 주문 날)를 고르고 「서버에 넣기」를 누릅니다. 관리자만 넣을 수 있습니다." })]),
+      el("div", { class: "row tabbar" }, [el("label", { for: "grade-file", text: "고객등급 CSV 파일" }), gf,
+        el("button", { type: "button", id: "grade-paste", text: "붙여넣기로 넣기", onclick: function () { modal = { kind: "counts", text: "", asOf: today(0), note: "", bad: false }; render(); } })]),
+      gradeNote ? el("p", { class: gradeBad ? "warn" : "notice", id: "grade-note", role: "status", text: gradeNote }) : null]);
+  }
   // 발송 준비표: 이 화면의 셋째 탭. 그리는 일은 prep.js 가 하고, 여기서는 탭 안에 붙였다 떼기만 한다(한 번 만든 것을 그대로 쓴다).
   var prepBox = null, prepCtl = null, prepWant = null, prepFresh = false;
   function prepView() {
@@ -1321,9 +1349,9 @@ window.HanetteOrders = function (app, DATA, API) {
     app.textContent = "";
     pick = el("input", { type: "file", id: "file", multiple: true, hidden: true, accept: ".xlsx,.xls,.csv,.txt", "aria-label": "올릴 파일" });
     pick.addEventListener("change", function () { pickFiles(pick.files, pickExpect); });
-    var body = t === "post" ? postView() : t === "find" ? findView() : t === "prep" ? prepView() : preView();
+    var body = t === "post" ? postView() : t === "find" ? findView() : t === "prep" ? prepView() : t === "grade" ? gradeView() : preView();
     app.appendChild(el("div", { class: "tabwrap" }, [
-      UI.tabs("orders", "주문 취합 화면", [["pre", "전처리"], ["post", "후처리"], API ? ["prep", "발송 준비표"] : null, API ? ["find", "저장된 주문"] : null], t),
+      UI.tabs("orders", "주문 취합 화면", [["pre", "전처리"], ["post", "후처리"], API ? ["prep", "발송 준비표"] : null, API ? ["find", "저장된 주문"] : null, API ? ["grade", "고객등급 넣기(임시)", "tab-grade", true] : null], t),
       el("section", { class: "panel tabbody", ondragover: function (e) { if (t === "pre" || t === "post") e.preventDefault(); }, ondrop: function (e) { if (t !== "pre" && t !== "post") return; e.preventDefault(); if (e.dataTransfer) pickFiles(e.dataTransfer.files, t === "post" ? "post" : "all"); } }, [body, pick])
     ]));
     if (modal) app.appendChild(modalView());

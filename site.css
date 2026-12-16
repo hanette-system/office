@@ -1112,3 +1112,5 @@ label.check.needck input { width: 22px; height: 22px; min-height: 0; margin: 0; 
   /* 카드 꼴에서는 수량 칸 아래에만 박스 단위 자리를 둔다(다른 칸은 카드의 제 간격) */
   .stock table.inv.cardtable .bx.under { position: static; min-height: var(--bx-room); text-align: right; }
 }
+/* 주문 취합의 임시 탭(고객등급 넣기 · 74장): 순서 글 */
+#grade-box ol.steps { margin: 0 0 var(--sp-3); padding-left: 1.6em; display: flex; flex-direction: column; gap: var(--sp-1); }
