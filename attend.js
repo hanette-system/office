@@ -42,21 +42,22 @@ window.HanetteUI.screen("attend", "attend", function (box, ctx) {
   function punch(p, kind) {
     run(db.rpc("attend_punch", { p_person: p.person_id, p_kind: kind }), function (at) {
       var t = at ? kst(at).t : "";
-      say(p.name + " 님 " + (kind === "in" ? "출근" : "퇴근") + "을 " + (t ? t + " 에 " : "") + "남겼습니다.");
-      cheer = { name: p.name, kind: kind, t: t };
+      // 83장(회원님 「모달은 떴다가 거의 바로 없어지는 것 · 이름과 출근 체크가 잘 되었다는 더블체크 및 환영」): 알림 줄은 두지 않고 창만, 1.8초 뒤 저절로 닫힌다.
+      say("");
+      var mine = cheer = { name: p.name, kind: kind, t: t };
+      setTimeout(function () { if (cheer === mine) { cheer = null; render(); } }, 1800);
     });
   }
   function cheerView() {
     if (!cheer) return null;
     function close() { cheer = null; render(); }
     var ok = el("button", { type: "button", id: "attend-ok", class: "primary", text: "확인", onclick: close });
-    var back = el("div", { class: "modal-back", id: "attend-cheer", onclick: function (e) { if (e.target === e.currentTarget) close(); }, onkeydown: function (e) { if (e.key === "Escape") close(); } }, [
+    var back = el("div", { class: "modal-back cheer-back", id: "attend-cheer", onclick: function (e) { if (e.target === e.currentTarget) close(); }, onkeydown: function (e) { if (e.key === "Escape") close(); } }, [
       el("div", { class: "modal cheer", role: "dialog", "aria-modal": "true", "aria-labelledby": "cheer-title" }, [
         el("h2", { id: "cheer-title", text: "\u2018" + cheer.name + " 님\u2019 " + (cheer.kind === "in" ? "출근" : "퇴근") + "이 확인되었습니다." }),
         el("p", { class: "cheer-msg", text: cheer.kind === "in" ? "오늘도 파이팅!" : "오늘도 수고 많으셨습니다!" }),
         cheer.t ? el("p", { class: "hint", text: (cheer.kind === "in" ? "출근 " : "퇴근 ") + cheer.t }) : null,
         el("div", { class: "row" }, [ok])])]);
-    setTimeout(function () { ok.focus(); }, 0);
     return back;
   }
 

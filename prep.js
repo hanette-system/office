@@ -175,7 +175,7 @@ window.HanettePrep = function (app, API) {
       el("div", { class: "row" }, [
         el("button", { type: "button", id: "prep-copy", class: "primary", disabled: !data, text: "캡처(그림 복사)", onclick: function () { capture("copy"); } }),
         el("button", { type: "button", id: "prep-file", disabled: !data, text: "그림 파일로 받기", onclick: function () { capture("file"); } })]),
-      note ? el("p", { class: bad ? "warn" : "hint", role: "status", text: note }) : null
+      UI.note("prep-note", note, bad)
     ])];
     if (!data) { if (busy) kids.push(el("section", { class: "panel" }, [el("p", { class: "hint", role: "status", text: "불러오는 중입니다." })])); kids.forEach(function (k) { app.appendChild(k); }); return; }
     var m = model();

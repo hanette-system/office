@@ -249,6 +249,18 @@ table.cmp td { vertical-align: top; }
 .modal p { margin: 0; }
 .toast { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%); max-width: min(560px, calc(100% - 32px)); background: var(--ink); color: var(--bg); padding: 11px 18px; border-radius: var(--r-2); font-size: var(--fs-body); box-shadow: 0 8px 28px var(--shadow-strong); z-index: 30; }
 .toast.bad { background: var(--danger); color: var(--on-accent); }
+/* 83장: 화면 안 알림 줄(UI.note · 주문 취합 알림 묶음)도 흐름에서 빼서 토스트로 — 뜨고 사라질 때 아래 줄이 움직이지 않는다.
+   수명은 animation-duration(4초 · 나쁜 소식 8초)이 정하고, 다시 그려도 animation-delay 가 이어서 센다(ui.js toastAttrs). */
+.toast-note { position: fixed !important; left: 50%; bottom: 28px; transform: translateX(-50%); z-index: 70; margin: 0 !important;
+  max-width: min(560px, calc(100% - 32px)); width: max-content; background: var(--ink) !important; color: var(--bg) !important; border: 0 !important;
+  border-radius: var(--r-2); font-size: var(--fs-body); box-shadow: 0 6px 24px var(--shadow-strong);
+  white-space: pre-line; animation-name: toast-life; animation-timing-function: linear; animation-fill-mode: forwards; pointer-events: none; }
+.toast-note.warn, .toast-note.bad { background: var(--danger) !important; color: var(--on-accent) !important; }
+.toast-note.toast-note { padding: 11px 18px; }
+.toast-note p { margin: 0; color: inherit !important; background: none !important; border: 0 !important; padding: 0; }
+.toast-note.gone { display: none; }
+@keyframes toast-life { 0% { opacity: 0; } 4% { opacity: 1; } 90% { opacity: 1; } 100% { opacity: 0; visibility: hidden; } }
+@media print { .toast-note { display: none !important; } }
 .prepbox { display: flex; flex-direction: column; gap: 14px; }
 .prepbox > .panel { border: 0; border-radius: 0; padding: 0; background: transparent; }
 .prepbox > .panel + .panel { border-top: 1px solid var(--line); padding-top: 14px; }
@@ -1112,6 +1124,9 @@ label.check.needck input { width: 22px; height: 22px; min-height: 0; margin: 0; 
 .modal.cheer { align-items: center; text-align: center; gap: var(--sp-2); }
 .modal.cheer .cheer-msg { font-size: var(--fs-strong); font-weight: var(--fw-bold); }
 .modal.cheer .row { justify-content: center; }
+.modal-back.cheer-back { align-items: center; }
+.modal.cheer { animation: cheer-in .18s ease-out; }
+@keyframes cheer-in { from { opacity: 0; transform: scale(.96); } to { opacity: 1; transform: none; } }
 /* 직원 출퇴근(SQL 0021): 칸 너비를 미리 잡아 둔다 — 글자(출근 전 → 출근 09:02 → 퇴근 …)가 바뀌어도 줄이 흔들리지 않는다 */
 .attend table.list { width: 100%; border-collapse: collapse; table-layout: fixed; }
 .attend table.attend-today { min-width: 560px; max-width: 860px; }

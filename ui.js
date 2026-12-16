@@ -38,8 +38,24 @@ window.HanetteUI = (function () {
     document.body.appendChild(el("div", { id: "toast", class: "toast" + (isBad ? " bad" : ""), role: "status", text: text }));
     clearTimeout(toastTimer); toastTimer = setTimeout(function () { var t = document.getElementById("toast"); if (t) t.remove(); }, isBad ? 8000 : ms || 4000);
   }
-  // 화면 안 알림 한 줄(저장했습니다 · 하지 못했습니다). 글이 없으면 아무것도 두지 않는다.
-  function note(id, text, isBad) { return text ? el("p", { class: isBad ? "warn" : "notice", role: "status", id: id, text: text }) : null; }
+  // 알림 한 줄(저장했습니다 · 하지 못했습니다). 글이 없으면 아무것도 두지 않는다.
+  // 83장(회원님 12-17 「안 보이다가 뜨는 안내는 모두 토스트 방식으로. 레이아웃이 움직여 흔들린다」): 화면 흐름에 끼우지 않고
+  //   화면 아래 가운데에 떠서(position: fixed) 좋은 소식 4초 · 나쁜 소식 8초 뒤 사라진다. 화면을 다시 그려도 같은 글이면
+  //   처음 뜬 때부터 이어서 센다(animation-delay 를 음수로) — 다시 그릴 때마다 새로 뜨지 않는다. 요소는 DOM 에 남는다(id 그대로).
+  var noteSeen = {};
+  function toastAttrs(key, text, isBad) {
+    if (!text) { delete noteSeen[key]; return null; }
+    var now = Date.now(), s = noteSeen[key];
+    if (!s || s.text !== text) s = noteSeen[key] = { text: text, t0: now };
+    var base = parseInt(token("toast-life"), 10) || 4000;   // css 변수 --toast-life 로 바꿀 수 있다(시험이 길게 둔다)
+    var life = isBad ? base * 2 : base, age = now - s.t0;
+    return { cls: " toast-note" + (age >= life ? " gone" : ""), style: "animation-duration:" + life + "ms;animation-delay:-" + Math.min(age, life) + "ms" };
+  }
+  function note(id, text, isBad) {
+    if (!text) { if (id) delete noteSeen[id]; return null; }   // 글이 비면 다음 같은 글도 새로 뜬다
+    var t = toastAttrs(id || text, text, isBad);
+    return el("p", { class: (isBad ? "warn" : "notice") + t.cls, role: "status", id: id, text: text, style: t.style });
+  }
   // 구역 한 벌(새 화면 · 새 판은 이것으로만 짓는다): 머리띠(이름 + 오른쪽 조각) + 몸. 띠는 class 로 정해진다(css 의 .section-head).
   // 옛 화면의 판(.panel · .inner)은 이름으로 시작하면 css 가 띠로 만들어 준다 — 그 꼴은 새로 늘리지 않는다.
   function section(title, side, kids, id) {
@@ -93,5 +109,5 @@ window.HanetteUI = (function () {
   function face(color) { return /^#[0-9a-f]{6}$/.test(color || "") ? "--face:" + color : null; }
   var screens = {};
   function screen(key, cls, mount) { screens[key] = { cls: cls, mount: mount }; }
-  return { PRODUCT_COLORS: PRODUCT_COLORS, face: face, screen: screen, screens: screens, section: section, field: field, tabs: tabs, confirmButton: confirmButton, latest: latest, note: note, el: el, ok: ok, okAll: okAll, why: why, notReadyPanel: notReadyPanel, fail: fail, notReady: notReady, rls: rls, won: won, token: token, toast: toast };
+  return { PRODUCT_COLORS: PRODUCT_COLORS, face: face, screen: screen, screens: screens, section: section, field: field, tabs: tabs, confirmButton: confirmButton, latest: latest, note: note, toastAttrs: toastAttrs, el: el, ok: ok, okAll: okAll, why: why, notReadyPanel: notReadyPanel, fail: fail, notReady: notReady, rls: rls, won: won, token: token, toast: toast };
 })();

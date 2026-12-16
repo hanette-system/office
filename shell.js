@@ -197,7 +197,7 @@
       kids.push(el("div", { class: "memo-box", id: "memo-box", role: "dialog", "aria-label": "개선사항 메모" }, [
         el("div", { class: "row between" }, [el("strong", { text: "개선사항 메모" }), el("button", { type: "button", class: "quiet memo-x", id: "memo-close", text: "×", title: "닫기", "aria-label": "닫기", onclick: closeMemo })]),
         ta,
-        memo.note ? el("p", { class: memo.bad ? "warn" : "hint", id: "memo-note", role: "status", text: memo.note }) : null,
+        UI.note("memo-note", memo.note, memo.bad),
         memo.ask ? el("div", { class: "row", id: "memo-ask", role: "alert" }, [el("span", { class: "warn", text: "적던 내용이 있습니다." }),
           UI.confirmButton("지우고 닫기", "정말 지우고 닫기", dropMemo, { id: "memo-drop" }),
           el("button", { type: "button", id: "memo-keep", text: "계속 적기", onclick: function () { memo.ask = false; drawMemo(); var t = document.getElementById("memo-text"); if (t) t.focus(); } })]) : null,

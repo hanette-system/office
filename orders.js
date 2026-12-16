@@ -651,7 +651,7 @@ window.HanetteOrders = function (app, DATA, API) {
         el("li", { text: "아래에서 그 파일을 고릅니다. 창이 열리면 날짜(시트의 마지막 주문 날)를 고르고 「서버에 넣기」를 누릅니다. 관리자만 넣을 수 있습니다." })]),
       el("div", { class: "row tabbar" }, [el("label", { for: "grade-file", text: "고객등급 CSV 파일" }), gf,
         el("button", { type: "button", id: "grade-paste", text: "붙여넣기로 넣기", onclick: function () { modal = { kind: "counts", text: "", asOf: today(0), note: "", bad: false }; render(); } })]),
-      gradeNote ? el("p", { class: gradeBad ? "warn" : "notice", id: "grade-note", role: "status", text: gradeNote }) : null]);
+      UI.note("grade-note", gradeNote, gradeBad)]);
   }
   // 발송 준비표: 이 화면의 셋째 탭. 그리는 일은 prep.js 가 하고, 여기서는 탭 안에 붙였다 떼기만 한다(한 번 만든 것을 그대로 쓴다).
   var prepBox = null, prepCtl = null, prepWant = null, prepFresh = false;
@@ -785,7 +785,9 @@ window.HanetteOrders = function (app, DATA, API) {
     return el("div", {}, [el("div", { class: "sheetwrap" }, [t]), rows.length - 1 > max ? el("p", { class: "hint", text: "미리보기는 " + max + "줄까지만 보여 줍니다. 받는 파일에는 " + (rows.length - 1) + "줄이 모두 들어갑니다." }) : null]);
   }
   function notesView() {
-    return notes.length ? el("div", { class: "notes", role: "status" }, notes.map(function (n) { return el("p", { class: n.bad ? "warn" : "hint", text: n.text }); })) : null;
+    if (!notes.length) { UI.toastAttrs("orders-notes", ""); return null; }
+    var bad = notes.some(function (n) { return n.bad; }), t = UI.toastAttrs("orders-notes", notes.map(function (n) { return n.text; }).join("\n"), bad);   // 83장: 토스트
+    return el("div", { class: "notes" + t.cls + (bad ? " bad" : ""), role: "status", style: t.style }, notes.map(function (n) { return el("p", { class: n.bad ? "warn" : "hint", text: n.text }); }));
   }
   function pairs(obj) { return Object.keys(obj).map(function (k) { return k + " " + obj[k]; }).join(" · ") || "-"; }
 
@@ -1222,7 +1224,7 @@ window.HanetteOrders = function (app, DATA, API) {
     return el("div", { class: "find" }, [
       el("div", { class: "row tabbar" }, [el("label", { for: "find-from", text: "발송일" }), dateBox("find-from", "기간 시작", function () { return findFrom; }, function (v) { findFrom = v; }), el("span", { text: "~" }), dateBox("find-to", "기간 끝", function () { return findTo; }, function (v) { findTo = v; }),
         q, el("button", { type: "button", id: "find-reload", disabled: findBusy, text: "새로 고침", onclick: function () { found = null; findNote = ""; render(); } })]),
-      findNote ? el("p", { class: findBad ? "warn" : "hint", id: "find-note", role: "status", text: findNote }) : null,
+      UI.note("find-note", findNote, findBad),
       el("p", { class: "hint", text: "서버에 저장해 둔 주문입니다. 어제 주문이 잘 들어갔는지, 송장번호가 무엇인지 여기서 찾고, 틀린 곳은 「고치기」로 바로잡습니다. 「CJ 엑셀 받기」는 고친 내용으로 접수 파일을 다시 받습니다." }),
       days, out
     ]);
