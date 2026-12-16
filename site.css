@@ -1114,3 +1114,12 @@ label.check.needck input { width: 22px; height: 22px; min-height: 0; margin: 0; 
 }
 /* 주문 취합의 임시 탭(고객등급 넣기 · 74장): 순서 글 */
 #grade-box ol.steps { margin: 0 0 var(--sp-3); padding-left: 1.6em; display: flex; flex-direction: column; gap: var(--sp-1); }
+/* 76장: 아이디어스 고객등급 보기 — 칸 너비를 미리 잡아 찾을 때마다 표 꼴이 바뀌지 않게 */
+#grade-table { table-layout: fixed; width: 40rem; max-width: 100%; }
+#grade-table th.num, #grade-table td.num { font-size: inherit; font-weight: inherit; text-align: right; white-space: nowrap; }
+#grade-table col.c-n { width: 7rem; }
+#grade-table col.c-g { width: 10rem; }
+#grade-table td:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#grade-q { flex: 1 1 12rem; max-width: 20rem; }
+#grade-load { margin-top: var(--sp-4); }
+#grade-load > summary { cursor: pointer; padding: var(--sp-1) 0; }

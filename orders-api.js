@@ -58,6 +58,21 @@ window.HanetteUI.screen("orders", "orders", function (box, ctx) {
       // 주문자별 지난 주문 수(0020). 서버에 함수가 없으면 ok 가 「아직 준비되지 않았습니다」로 던진다.
       buyerCounts: function (channel, buyers, skipNos) { return db.rpc("buyer_grade_counts", { p_channel: channel, p_buyers: buyers, p_skip_nos: skipNos }).then(ok); },
       loadCounts: function (channel, asOf, rows) { return db.rpc("buyer_counts_load", { p_channel: channel, p_as_of: asOf, p_rows: rows }).then(ok); },
+      // 76장: 아이디어스 고객등급 보기 · 찾기. 옮긴 명단(buyer_counts)에서 이름으로 찾고, 옮긴 뒤 처음 온 주문자는 저장된 주문에서 찾는다.
+      // 합계 · 등급은 buyer_grade_counts(옮긴 수 + 기준일 뒤 저장된 주문 수)로 셈한다. 읽기만 한다.
+      gradeFind: function (q) {
+        var pat = "%" + q.replace(/[\\%_]/g, "\\$&") + "%";
+        var a = db.from("buyer_counts").select("buyer, n, as_of").eq("channel", "idus");
+        if (q) a = a.ilike("buyer", pat);
+        a = a.order("n", { ascending: false }).order("buyer").limit(100).then(ok);
+        var b = q ? db.from("orders").select("buyer_name").eq("channel", "idus").ilike("buyer_name", pat).limit(300).then(ok) : Promise.resolve([]);
+        return Promise.all([a, b]);
+      },
+      gradeStats: function () {
+        function cnt() { return db.from("buyer_counts").select("buyer", { count: "exact", head: true }).eq("channel", "idus").then(function (r) { ok(r); return r.count || 0; }); }   // ok() 가 오류면 던진다
+        return Promise.all([cnt(),
+          db.from("buyer_counts").select("as_of").eq("channel", "idus").order("as_of", { ascending: false }).limit(1).then(ok)]);
+      },
       saveTracking: function (rows) { return db.rpc("save_tracking", { p_rows: rows }).then(ok); },
       pending: function () {
         return db.from("orders").select("channel, channel_order_no, recipient_name, phone").is("tracking_no", null).order("id").limit(2000).then(ok)

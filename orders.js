@@ -563,6 +563,52 @@ window.HanetteOrders = function (app, DATA, API) {
   function tab() { var h = window.HanetteRoute.tab("orders"); return h === "post" || ((h === "find" || h === "prep" || h === "grade") && API) ? h : "pre"; }
   // 임시 탭(회원님 12-16 · 한 번 쓰고 뗄 것): 아이디어스 「고객등급」 파일을 넣는 곳을 주문 올리는 곳과 따로 둔다. 파일을 고르면 「지난 주문 수 넣기」 창이 그 내용으로 열린다 — 서버로는 그 창의 「서버에 넣기」를 눌러야 간다.
   var gradeNote = "", gradeBad = false;
+  // 76장(회원님 12-16 「아이디어스 고객 등급 확인하기라는 탭을 만들어서 눈으로 볼 수 있고, 검색도 할 수 있게」): 보기 · 찾기. 읽기만 한다.
+  //   주문 수 = 옮긴 명단의 수 + 기준일 뒤 이 사이트에 저장된 아이디어스 주문 수(buyer_grade_counts · 주문 취합의 등급과 같은 셈).
+  //   등급은 「다음 주문 때」 것: 주문 수 + 1 로 IDUS_GRADES 를 고른다(주문 취합이 새 주문에 매기는 것과 같다).
+  var gq = "", gRes = null, gBusy = false, gStat = null, gOpen = false, GMAX = 100;   // gOpen: 「명단 넣기」 접힘 상태(다시 그려도 그대로)
+  function gradeOf(n) { n = n + 1; return IDUS_GRADES[n < 2 ? 0 : n < 10 ? 1 : 2][1]; }
+  function gradeFind(q) {
+    gq = norm(q || ""); gBusy = true; render();
+    API.gradeFind(gq).then(function (r) {
+      var seen = {}, names = [];
+      r[0].map(function (x) { return x.buyer; }).concat(r[1].map(function (x) { return norm(x.buyer_name || ""); })).forEach(function (b) { if (b && !seen[b]) { seen[b] = 1; names.push(b); } });
+      if (!names.length) return [];
+      return API.buyerCounts("idus", names.slice(0, 2000), []);
+    }).then(function (rows) {
+      rows = rows.slice().sort(function (a, b) { return b.n - a.n || (a.buyer < b.buyer ? -1 : a.buyer > b.buyer ? 1 : 0); });
+      gBusy = false; gRes = { q: gq, rows: rows }; render();
+    }, function (e) { gBusy = false; gRes = { q: gq, rows: [], err: fail(e) }; render(); });
+  }
+  function gradeLook() {
+    if (!gStat && !gBusy) {
+      gStat = { wait: true };
+      API.gradeStats().then(function (r) { gStat = { n: r[0], asOf: r[1][0] ? r[1][0].as_of : "" }; render(); }, function (e) { gStat = { err: fail(e) }; render(); });
+      gradeFind("");
+    }
+    var qi = el("input", { type: "search", id: "grade-q", value: gq, placeholder: "이름 일부", "aria-label": "주문자 이름으로 찾기", autocomplete: "off" });
+    var head = gStat && gStat.err ? el("p", { class: "warn", id: "grade-stat", text: "명단을 읽지 못했습니다: " + gStat.err })
+      : el("p", { class: "hint", id: "grade-stat", text: !gStat || gStat.wait ? "명단을 읽는 중입니다." : gStat.n ? "옮긴 명단 " + gStat.n.toLocaleString() + "명 · 기준일 " + gStat.asOf + ". 주문 수는 이 명단의 수에, 기준일 뒤로 이 사이트에 저장된 아이디어스 주문을 더한 것입니다." : "옮긴 명단이 아직 없습니다. 아래 「명단 넣기」로 넣어 주세요." });
+    var kids = [el("h2", { text: "아이디어스 고객등급" }), head,
+      el("form", { class: "row tabbar", id: "grade-form", onsubmit: function (e) { e.preventDefault(); if (!gBusy) gradeFind(qi.value); } }, [qi,
+        el("button", { type: "submit", class: "primary", id: "grade-go", disabled: gBusy, text: "찾기" }),
+        el("button", { type: "button", id: "grade-all", disabled: gBusy, text: "주문 많은 순", onclick: function () { gradeFind(""); } })])];
+    var box = el("div", { class: "tablewrap", id: "grade-out" });
+    if (gBusy) box.appendChild(el("p", { class: "hint", role: "status", text: "찾는 중입니다." }));
+    else if (gRes && gRes.err) box.appendChild(el("p", { class: "warn", role: "status", text: "찾지 못했습니다: " + gRes.err }));
+    else if (gRes) {
+      var rows = gRes.rows, shown = rows.slice(0, GMAX);
+      box.appendChild(el("p", { class: "hint", id: "grade-sum", role: "status", text: !gRes.q ? "주문 많은 순으로 앞 " + shown.length + "명입니다. 다른 분은 이름으로 찾아 주세요."
+        : "「" + gRes.q + "」 " + (rows.length >= GMAX ? GMAX + "명까지 보입니다. 더 있을 수 있으니 이름을 더 넣어 좁혀 주세요." : rows.length + "명" + (rows.length ? "" : " — 맞는 이름이 없습니다.")) }));
+      if (shown.length) box.appendChild(el("table", { class: "sheet", id: "grade-table" }, [
+        el("colgroup", {}, [el("col", { class: "c-name" }), el("col", { class: "c-n" }), el("col", { class: "c-g" })]),
+        el("thead", {}, [el("tr", {}, [el("th", { text: "주문자" }), el("th", { class: "num", text: "주문 수" }), el("th", { text: "다음 주문 등급" })])]),
+        el("tbody", {}, shown.map(function (x) { return el("tr", {}, [el("td", { text: x.buyer }), el("td", { class: "num", text: String(x.n) }), el("td", { text: gradeOf(x.n) })]); }))]));
+    }
+    kids.push(box);
+    kids.push(el("details", { id: "grade-load", open: gOpen, ontoggle: function (e) { gOpen = e.currentTarget.open; } }, [el("summary", { text: "명단 넣기 (관리자 · 한 번만)" }), gradeView()]));
+    return el("div", { id: "grade-look" }, kids);
+  }
   function gradeView() {
     var gf = el("input", { type: "file", id: "grade-file", accept: ".csv,.tsv,.txt", "aria-label": "고객등급 CSV 파일 고르기" });
     gf.addEventListener("change", function () {
@@ -580,8 +626,7 @@ window.HanetteOrders = function (app, DATA, API) {
       }, function (e) { gradeNote = /^엑셀 파일은/.test(fail(e)) ? fail(e) : "파일을 읽지 못했습니다: " + fail(e); gradeBad = true; render(); });
     });
     return el("div", { id: "grade-box" }, [
-      el("h2", { text: "아이디어스 고객등급 넣기 (임시)" }),
-      el("p", { class: "hint", text: "옛 취합 시트(아이디어스)의 「고객등급」 탭을 한 번 서버로 옮기는 곳입니다. 주문 파일은 여기가 아니라 「전처리」 탭에 올립니다. 옮긴 뒤로는 서버가 스스로 세므로 다시 넣을 일이 없습니다 — 그때 이 탭은 없앱니다." }),
+      el("p", { class: "hint", text: "옛 취합 시트(아이디어스)의 「고객등급」 탭을 서버로 옮기는 곳입니다. 주문 파일은 여기가 아니라 「전처리」 탭에 올립니다. 옮긴 뒤로는 받기 때 저장되는 주문을 서버가 더해 세므로 다시 넣을 일이 없습니다. 다시 넣으면 같은 이름은 새 수로 덮습니다." }),
       el("ol", { class: "steps" }, [
         el("li", { text: "시트에서 「고객등급」 탭을 연 채로 파일 → 다운로드 → 쉼표로 구분된 값(.csv) 으로 받습니다." }),
         el("li", { text: "아래에서 그 파일을 고릅니다. 창이 열리면 날짜(시트의 마지막 주문 날)를 고르고 「서버에 넣기」를 누릅니다. 관리자만 넣을 수 있습니다." })]),
@@ -1217,7 +1262,7 @@ window.HanetteOrders = function (app, DATA, API) {
         if (!rows.length) { m.note = "읽을 줄이 없습니다. 한 줄에 이름과 수가 탭으로 나뉘어 있어야 합니다."; m.bad = true; render(); return; }
         var done = 0, i = 0; m.busy = true; m.note = "넣는 중입니다 (" + rows.length + "줄)."; m.bad = false; render();
         (function next() {
-          if (i >= rows.length) { m.busy = false; m.text = ""; m.note = rows.length + "줄을 보냈고 서버가 " + done + "명을 넣었습니다(같은 이름은 더해서 한 명으로)." + (skip ? " 이름이나 수가 아닌 " + skip + "줄은 건너뛰었습니다." : ""); idusAsked = ""; askIdus(); render(); return; }
+          if (i >= rows.length) { m.busy = false; m.text = ""; gStat = null; gRes = null; m.note = rows.length + "줄을 보냈고 서버가 " + done + "명을 넣었습니다(같은 이름은 더해서 한 명으로)." + (skip ? " 이름이나 수가 아닌 " + skip + "줄은 건너뛰었습니다." : ""); idusAsked = ""; askIdus(); render(); return; }
           var part = rows.slice(i, i + 3000); i += 3000;
           API.loadCounts("idus", m.asOf, part).then(function (n) { done += n || 0; next(); }, function (e) { m.busy = false; m.note = "넣다가 멈췄습니다: " + fail(e) + (done ? " 그 전에 " + done + "명은 들어갔습니다. 같은 글을 다시 넣어도 됩니다(덮어씁니다)." : ""); m.bad = true; render(); });
         })();
@@ -1380,9 +1425,9 @@ window.HanetteOrders = function (app, DATA, API) {
     app.textContent = "";
     pick = el("input", { type: "file", id: "file", multiple: true, hidden: true, accept: ".xlsx,.xls,.csv,.txt", "aria-label": "올릴 파일" });
     pick.addEventListener("change", function () { pickFiles(pick.files, pickExpect); });
-    var body = t === "post" ? postView() : t === "find" ? findView() : t === "prep" ? prepView() : t === "grade" ? gradeView() : preView();
+    var body = t === "post" ? postView() : t === "find" ? findView() : t === "prep" ? prepView() : t === "grade" ? gradeLook() : preView();
     app.appendChild(el("div", { class: "tabwrap" }, [
-      UI.tabs("orders", "주문 취합 화면", [["pre", "전처리"], ["post", "후처리"], API ? ["prep", "발송 준비표"] : null, API ? ["find", "저장된 주문"] : null, API ? ["grade", "고객등급 넣기(임시)", "tab-grade", true] : null], t),
+      UI.tabs("orders", "주문 취합 화면", [["pre", "전처리"], ["post", "후처리"], API ? ["prep", "발송 준비표"] : null, API ? ["find", "저장된 주문"] : null, API ? ["grade", "아이디어스 고객등급", "tab-grade"] : null], t),
       el("section", { class: "panel tabbody", ondragover: function (e) { if (t === "pre" || t === "post") e.preventDefault(); }, ondrop: function (e) { if (t !== "pre" && t !== "post") return; e.preventDefault(); if (e.dataTransfer) pickFiles(e.dataTransfer.files, t === "post" ? "post" : "all"); } }, [body, pick])
     ]));
     if (modal) app.appendChild(modalView());
