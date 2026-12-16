@@ -1108,6 +1108,25 @@ label.check.needck input { width: 22px; height: 22px; min-height: 0; margin: 0; 
   .issue .inotes li .nmeta { grid-column: 1 / -1; }
   .exform.matform > select, .exform.matform > input { flex-basis: 100%; }
 }
+/* 직원 출퇴근(SQL 0021): 칸 너비를 미리 잡아 둔다 — 글자(출근 전 → 출근 09:02 → 퇴근 …)가 바뀌어도 줄이 흔들리지 않는다 */
+.attend table.list { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.attend table.attend-today { min-width: 560px; max-width: 860px; }
+.attend table.attend-today th:nth-child(1) { width: 24%; }
+.attend table.attend-today th:nth-child(3) { width: 220px; }
+.attend table.attend-log { min-width: 860px; }
+.attend table.attend-log th:nth-child(1) { width: 150px; }
+.attend table.attend-log th:nth-child(2) { width: 14%; }
+.attend table.attend-log th:nth-child(3) { width: 90px; }
+.attend table.attend-log th:nth-child(4) { width: 170px; }
+.attend table.attend-log th:nth-child(5) { width: 130px; }
+.attend table.attend-sum { min-width: 520px; max-width: 860px; }
+.attend td.who { font-weight: var(--fw-bold); font-size: var(--fs-strong); }
+.attend td.num { font-variant-numeric: tabular-nums; font-size: inherit; font-weight: inherit; white-space: nowrap; }
+.attend tr.on td.state { color: var(--accent-strong); font-weight: var(--fw-bold); }
+.attend .warn-ink { color: var(--warn); font-weight: var(--fw-bold); }
+.attend td.act { text-align: right; }
+.attend table.attend-today td.act button { width: 100%; }
+.attend table.attend-log td.act .hint { margin-right: var(--sp-2); }
 @media (max-width: 640px) {
   /* 카드 꼴에서는 수량 칸 아래에만 박스 단위 자리를 둔다(다른 칸은 카드의 제 간격) */
   .stock table.inv.cardtable .bx.under { position: static; min-height: var(--bx-room); text-align: right; }
