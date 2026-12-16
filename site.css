@@ -342,6 +342,18 @@ td.pface, .products table.plist tr.pick td.pface { background: var(--face); }
 .board .bhead input[type="checkbox"] { width: 22px; height: 22px; }
 .board .state { color: var(--danger); font-weight: var(--fw-bold); }
 .board .state.done { color: var(--accent); }
+/* 단계(SQL 0022): 체크 칸 + 상태 글(누르면 고르개) + 고르개. 고르개는 줄 위에 뜬다(줄 높이 · 옆 칸 자리가 바뀌지 않는다) */
+.board .stwrap { position: relative; display: inline-flex; gap: 6px; align-items: center; white-space: nowrap; }
+.board .stwrap .state { display: inline-flex; gap: var(--sp-1); align-items: center; min-width: 6.5em; }
+.board button.state { border: 0; background: transparent; padding: var(--sp-1) 0; min-height: var(--tap); cursor: pointer; text-align: left; }
+.board button.state:hover span:last-child { text-decoration: underline; }
+.board .sticon { display: inline-block; width: 1.2em; text-align: center; font-weight: var(--fw-bold); }
+.board .stage-doing { color: var(--accent-strong); }
+.board .stage-hold { color: var(--warn); }
+.board .stpick { position: absolute; left: 0; top: 100%; z-index: 5; display: inline-flex; background: var(--panel); border: 1px solid var(--line-strong); border-radius: var(--r-seg); overflow: hidden; box-shadow: 0 6px 18px var(--shadow); }
+.board .stpick button { border: 0; border-radius: 0; display: inline-flex; gap: var(--sp-1); align-items: center; padding: var(--sp-2) var(--sp-3); min-height: var(--tap); background: var(--panel); font-weight: var(--fw-bold); }
+.board .stpick button.on { background: var(--accent-soft); }
+.board .bhead input[type="checkbox"] { touch-action: manipulation; -webkit-touch-callout: none; }
 .board button.btitle { flex: 1 1 240px; text-align: left; border: 0; background: transparent; padding: var(--sp-1) 0; font-weight: var(--fw-bold); font-size: var(--fs-strong); overflow-wrap: anywhere; }
 .board button.btitle:hover { text-decoration: underline; }
 .board .btext { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
