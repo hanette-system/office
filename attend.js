@@ -36,10 +36,28 @@ window.HanetteUI.screen("attend", "attend", function (box, ctx) {
     q.then(ok).then(function (v) { return load().then(function () { return v; }); }).then(function (v) { busy = false; done(v); render(); },
       function (e) { busy = false; say("하지 못했습니다: " + UI.why(e), true); load().then(render); });
   }
+  // 82장(회원님 12-17 「출근 맞으면 한 번 더는 어색해. '~ 님' 출근이 확인되었습니다. 오늘도 파이팅! 라고 모달같은게 뜨게」):
+  //   한 번 누르면 찍고, 찍힌 뒤 확인 창을 띄운다. 잘못 누른 이름은 창에 이름이 크게 나오니 바로 보이고, 관리자가 「기록」에서 고친다.
+  var cheer = null;   // { name, kind, t } — 찍힌 뒤 띄우는 창
   function punch(p, kind) {
     run(db.rpc("attend_punch", { p_person: p.person_id, p_kind: kind }), function (at) {
-      say(p.name + " 님 " + (kind === "in" ? "출근" : "퇴근") + "을 " + (at ? kst(at).t + " 에 " : "") + "남겼습니다.");
+      var t = at ? kst(at).t : "";
+      say(p.name + " 님 " + (kind === "in" ? "출근" : "퇴근") + "을 " + (t ? t + " 에 " : "") + "남겼습니다.");
+      cheer = { name: p.name, kind: kind, t: t };
     });
+  }
+  function cheerView() {
+    if (!cheer) return null;
+    function close() { cheer = null; render(); }
+    var ok = el("button", { type: "button", id: "attend-ok", class: "primary", text: "확인", onclick: close });
+    var back = el("div", { class: "modal-back", id: "attend-cheer", onclick: function (e) { if (e.target === e.currentTarget) close(); }, onkeydown: function (e) { if (e.key === "Escape") close(); } }, [
+      el("div", { class: "modal cheer", role: "dialog", "aria-modal": "true", "aria-labelledby": "cheer-title" }, [
+        el("h2", { id: "cheer-title", text: "\u2018" + cheer.name + " 님\u2019 " + (cheer.kind === "in" ? "출근" : "퇴근") + "이 확인되었습니다." }),
+        el("p", { class: "cheer-msg", text: cheer.kind === "in" ? "오늘도 파이팅!" : "오늘도 수고 많으셨습니다!" }),
+        cheer.t ? el("p", { class: "hint", text: (cheer.kind === "in" ? "출근 " : "퇴근 ") + cheer.t }) : null,
+        el("div", { class: "row" }, [ok])])]);
+    setTimeout(function () { ok.focus(); }, 0);
+    return back;
   }
 
   function todayView() {
@@ -50,15 +68,15 @@ window.HanetteUI.screen("attend", "attend", function (box, ctx) {
       var on = !!r.in_at && !r.out_at, done = !!r.in_at && !!r.out_at;
       var state = on ? "출근 " + kst(r.in_at).t + (kst(r.in_at).d !== today() ? " (어제)" : "") : done ? "출근 " + kst(r.in_at).t + " · 퇴근 " + kst(r.out_at).t + " · " + hm(span(r.in_at, r.out_at)) : "아직 출근 전";
       var btn = on
-        ? UI.confirmButton("퇴근", "퇴근 맞으면 한 번 더", function () { punch(r, "out"); }, { id: "out-" + r.person_id, disabled: busy, cls: "" })
-        : UI.confirmButton(done ? "다시 출근" : "출근", "출근 맞으면 한 번 더", function () { punch(r, "in"); }, { id: "in-" + r.person_id, disabled: busy, cls: done ? "quiet" : "primary" });
+        ? el("button", { type: "button", id: "out-" + r.person_id, disabled: busy, text: "퇴근", onclick: function () { punch(r, "out"); } })
+        : el("button", { type: "button", id: "in-" + r.person_id, disabled: busy, class: done ? "quiet" : "primary", text: done ? "다시 출근" : "출근", onclick: function () { punch(r, "in"); } });
       return el("tr", { id: "who-" + r.person_id, class: on ? "on" : null }, [
         el("td", { class: "who", text: r.name }),
         el("td", { class: "state", id: "state-" + r.person_id, text: state }),
         el("td", { class: "act" }, [btn])]);
     });
     return [
-      el("p", { class: "hint", id: "attend-sum", text: dayLabel(today()) + " · 지금 출근 중 " + nIn + "명 / " + rows.length + "명. 자기 이름 줄의 단추를 두 번 누르면 남습니다. 시각은 서버가 찍습니다." }),
+      el("p", { class: "hint", id: "attend-sum", text: dayLabel(today()) + " · 지금 출근 중 " + nIn + "명 / " + rows.length + "명. 자기 이름 줄의 단추를 누르면 남습니다. 시각은 서버가 찍습니다." }),
       UI.note("attend-note", note, bad),
       el("div", { class: "scroll" }, [el("table", { class: "list attend-today", id: "attend-today" }, [
         el("thead", null, [el("tr", null, [el("th", { text: "이름" }), el("th", { text: "오늘" }), el("th", { text: "" })])]),
@@ -151,11 +169,12 @@ window.HanetteUI.screen("attend", "attend", function (box, ctx) {
     var t = tab();
     if (ctx.isOwner) box.appendChild(UI.tabs("attend", "출퇴근 보기", [["today", "오늘", "attend-tab-today"], ["log", "기록", "attend-tab-log", true]], t));
     box.appendChild(UI.section(t === "today" ? "오늘 출퇴근" : "출퇴근 기록", null, t === "today" ? todayView() : logView(), "attend-" + t + "-box"));
+    var cv = t === "today" ? cheerView() : null; if (cv) { box.appendChild(cv); return; }
     var f = keep && document.getElementById(keep); if (f) f.focus();
   }
   function reload() { var t = tab(); if (t !== shown) { shown = t; note = ""; editId = null; add = null; } render(); load().then(render); }
   window.addEventListener("hashchange", function () { if (window.HanetteRoute.page() === "attend" && tab() !== shown) reload(); });
   reload();
-  function dirty() { return busy || !!editId || !!add; }
+  function dirty() { return busy || !!editId || !!add || !!cheer; }
   return { busy: dirty, show: function () { if (!dirty()) reload(); } };
 });

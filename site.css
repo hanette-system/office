@@ -1108,6 +1108,10 @@ label.check.needck input { width: 22px; height: 22px; min-height: 0; margin: 0; 
   .issue .inotes li .nmeta { grid-column: 1 / -1; }
   .exform.matform > select, .exform.matform > input { flex-basis: 100%; }
 }
+/* 82장: 출퇴근 찍힌 뒤 창 — 이름과 인사를 크게 */
+.modal.cheer { align-items: center; text-align: center; gap: var(--sp-2); }
+.modal.cheer .cheer-msg { font-size: var(--fs-strong); font-weight: var(--fw-bold); }
+.modal.cheer .row { justify-content: center; }
 /* 직원 출퇴근(SQL 0021): 칸 너비를 미리 잡아 둔다 — 글자(출근 전 → 출근 09:02 → 퇴근 …)가 바뀌어도 줄이 흔들리지 않는다 */
 .attend table.list { width: 100%; border-collapse: collapse; table-layout: fixed; }
 .attend table.attend-today { min-width: 560px; max-width: 860px; }
