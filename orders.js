@@ -576,6 +576,16 @@ window.HanetteOrders = function (app, DATA, API) {
   // 읽은 표를 알맞은 곳에 담는다. 주문 표 · 택배사 결과 표 · 아이디어스 발송 양식을 머리줄로 가린다.
   function readText(text) {
     var tb = detectTable(text);
+    // 아이디어스 「고객등급」 표(구매자명 · 주문수 · 칸 둘 ~ 셋)를 주문 올리는 곳에 올린 때: 주문 표가 아니므로 「지난 주문 수 넣기」 창을 그 글로 열어 준다(회원님 12-16 — 올릴 곳을 못 찾음). 보내기는 그 창의 「서버에 넣기」를 눌러야 한다.
+    if (!tb) {
+      var head = (text.split(/\r?\n/).filter(function (ln) { return norm(ln); })[0] || "").split("\t").map(norm);
+      if (head.length >= 2 && head.length <= 3 && head[0] === "구매자명" && /주문\s*수/.test(head[head.length - 1])) {
+        var nLines = text.split(/\r?\n/).filter(function (ln) { return norm(ln); }).length;
+        modal = { kind: "counts", text: text, asOf: today(0), bad: false, note: "아이디어스 「고객등급」 표로 보여 이 창을 열었습니다(" + nLines + "줄 · 머리줄 포함). 날짜를 고르고 「서버에 넣기」를 눌러 주세요." };
+        say("주문 표가 아니라 아이디어스 고객등급 표입니다. 「지난 주문 수 넣기」 창을 열었습니다.");
+        return;
+      }
+    }
     if (!tb) { say("어느 곳의 표인지 알아보지 못했습니다. 첫 줄(머리줄)까지 들어 있는지 확인해 주세요.", true); return; }
     if (tb.channel === "cjout" || tb.channel === "postout") { say(readCarrier(tb)); return; }
     if (tb.channel === "idusform") { idusForms = [tb]; say("아이디어스 발송 양식을 읽었습니다. " + tb.rows.length + "줄입니다."); return; }
@@ -1122,14 +1132,19 @@ window.HanetteOrders = function (app, DATA, API) {
       ct.value = m.text; ct.addEventListener("input", function () { m.text = ct.value; });
       var cd = el("input", { type: "date", id: "counts-asof", "aria-label": "이 수가 어느 날까지의 주문을 센 것인지" }); cd.value = m.asOf; cd.addEventListener("change", function () { m.asOf = cd.value; });
       // 파일로 넣기(회원님 12-16): 시트의 「고객등급」 탭을 CSV 로 내려받은 파일을 고르면 이 브라우저가 읽어 위 칸에 채운다(복사 · 붙여넣기 대신). 파일은 이 창 밖으로 나가지 않는다.
-      var cf = el("input", { type: "file", id: "counts-file", accept: ".csv,.tsv,.txt,.xlsx", "aria-label": "고객등급 파일 고르기" });
+      var cf = el("input", { type: "file", id: "counts-file", accept: ".csv,.tsv,.txt", "aria-label": "고객등급 파일 고르기" });
       cf.addEventListener("change", function () {
         var f = cf.files && cf.files[0]; if (!f) return;
         m.busy = true; m.note = "파일을 읽는 중입니다."; m.bad = false; render();
-        fileToText(f, null).then(function (t) {
-          var n = t.split(/\r?\n/).filter(function (ln) { return norm(ln); }).length;
+        // 엑셀 파일(xlsx · xls)은 받지 않는다(감사 12-16): 시트를 xlsx 로 내려받으면 모든 탭이 들어 있고 읽개는 첫 탭을 읽는다 — 다른 탭(주문 목록)이 이름 · 수로 서버에 덮어써질 수 있다. CSV 는 보고 있는 탭 하나만 나온다.
+        f.slice(0, 4).arrayBuffer().then(function (h) {
+          var b = new Uint8Array(h);
+          if ((b[0] === 0x50 && b[1] === 0x4b) || (b[0] === 0xd0 && b[1] === 0xcf)) throw new Error("엑셀 파일은 여기서 받지 않습니다. 시트에서 「고객등급」 탭을 연 채로 파일 → 다운로드 → CSV 로 받은 파일을 골라 주세요.");
+          return fileToText(f, null);
+        }).then(function (t) {
+          var n = t.split(/\r?\n/).filter(function (ln) { return norm(ln); }).length; cf.value = "";
           m.busy = false; m.text = t; m.note = "파일에서 " + n + "줄을 읽어 위 칸에 채웠습니다. 날짜를 고르고 「서버에 넣기」를 눌러 주세요."; m.bad = false; render();
-        }, function (e) { m.busy = false; m.note = e && e.needPassword ? "잠긴 파일은 여기서 읽지 못합니다. 잠그지 않은 파일로 올려 주세요." : "파일을 읽지 못했습니다: " + fail(e); m.bad = true; render(); });
+        }, function (e) { m.busy = false; m.note = e && e.needPassword ? "잠긴 파일은 여기서 읽지 못합니다. 잠그지 않은 파일로 올려 주세요." : /^엑셀 파일은/.test(fail(e)) ? fail(e) : "파일을 읽지 못했습니다: " + fail(e); m.bad = true; render(); });
       });
       function loadGo() {
         var rows = [], skip = 0;
