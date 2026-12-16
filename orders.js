@@ -22,8 +22,8 @@ window.HanetteOrders = function (app, DATA, API) {
   index();
   var REGION = /(특별시|광역시|특별자치|경기|강원|충북|충남|충청|전북|전남|전라|경북|경남|경상|제주|서울|부산|대구|인천|광주|대전|울산|세종)/;
   var CH = { naver: "네이버", idus: "아이디어스", coupang: "쿠팡", phone: "건별주문" }, PREFIX = { naver: "N", idus: "I", coupang: "C", phone: "P" };
-  // 서버에 저장할 수 있는 곳. 쿠팡은 서버 표가 아직 받지 않는다(SQL 이 적용되면 여기에 더한다) — 그때까지 읽기 · 받기 · 송장 채우기만.
-  var SAVE_CH = { naver: 1, idus: 1, phone: 1 };
+  // 서버에 저장할 수 있는 곳(쿠팡은 SQL 0019 뒤부터).
+  var SAVE_CH = { naver: 1, idus: 1, coupang: 1, phone: 1 };
   // 곳마다 주문 파일의 칸 이름
   var FIELD = {
     naver: { name: ["수취인명"], phone: ["수취인연락처1"], memo: ["배송메세지"], product: ["상품명"], option: ["옵션정보"], qty: ["수량"], buyer: ["구매자명"] },
@@ -788,7 +788,7 @@ window.HanetteOrders = function (app, DATA, API) {
     function count(ch) { var a = pool(ch, good).length, h = pool(ch, hold).length; return a + h ? (a + h) + "건" + (h ? " · 확인 " + h : "") : ""; }
     function getBtn(ch) { return el("button", { type: "button", id: "get-" + ch, disabled: !pool(ch, good).length, text: "받기", title: "택배 접수 엑셀 받기", onclick: function () { askDownload(ch, good); } }); }
     function savable(ch) { return pool(ch, good).filter(function (o) { return SAVE_CH[o.channel]; }); }
-    function saveBtn(ch) { return API ? el("button", { type: "button", id: "save-" + ch, disabled: busy || !savable(ch).length, text: "저장", title: ch === "coupang" ? "쿠팡 주문은 아직 서버에 저장하지 못합니다(준비 중)" : "서버에 저장", onclick: function () { doSave(ch, good, pool(ch, hold).length); } }) : null; }
+    function saveBtn(ch) { return API ? el("button", { type: "button", id: "save-" + ch, disabled: busy || !savable(ch).length, text: "저장", title: "서버에 저장", onclick: function () { doSave(ch, good, pool(ch, hold).length); } }) : null; }
     var side = el("div", { class: "side" }, [
       el("div", { class: "chans" }, [
         chanRow("all", "전체", count("all"), [upButton("up-all", "여러 파일 올리기", "all", true), getBtn("all"), saveBtn("all")]),
@@ -835,7 +835,7 @@ window.HanetteOrders = function (app, DATA, API) {
         var ch = k.split("|")[0], src = k.slice(ch.length + 1);
         mapList.appendChild(el("div", { class: "maprow" }, [
           el("span", { text: CH[ch] + " " + g.unknown[k] + "줄" }), el("span", { text: src }),
-          itemSelect("", src + " 의 제품", function (v) { if (v) { extraAlias[k] = v; keepAlias(); notes = []; say("이름 하나를 이어 주었습니다. 같은 이름은 모두 다시 계산했습니다."); render(); } }, true)
+          itemSelect("", src + " 의 제품", function (v) { if (v) { extraAlias[k] = v; keepAlias(); if (ch === "coupang" && API && API.addAlias) API.addAlias(ch, src, v).then(null, function (e) { say("이어 준 이름을 서버에 남기지 못했습니다(이 기기에는 기억해 둡니다): " + fail(e), true); render(); }); notes = []; say("이름 하나를 이어 주었습니다. 같은 이름은 모두 다시 계산했습니다."); render(); } }, true)
         ]));
       });
       kids.push(el("div", { class: "inner" }, [

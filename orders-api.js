@@ -18,14 +18,14 @@ window.HanetteUI.screen("orders", "orders", function (box, ctx) {
       r[1].data.forEach(function (p) { pname[p.id] = p.name; });
       r[0].data.forEach(function (i) { label[i.id] = i.label; });
       r[2].data.forEach(function (c) { if (pname[c.product_id]) { (parts[c.item_id] = parts[c.item_id] || {})[pname[c.product_id]] = c.qty; } });
-      var data = { items: [], names: {}, aliases: { naver: {}, idus: {} }, boxes: [] };
+      var data = { items: [], names: {}, aliases: { naver: {}, idus: {}, coupang: {} }, boxes: [] };
       r[0].data.forEach(function (i) {
         data.items.push({ label: i.label, kg: parseFloat(i.weight_kg), parts: parts[i.id] || null });
         [i.label, i.label.replace(/ /g, ""), i.label.replace(/-/g, "")].forEach(function (n) { if (n && !data.names[n]) data.names[n] = i.label; });
       });
       r[3].data.forEach(function (a) {
         var to = label[a.item_id]; if (!to) return;
-        if (a.channel === "naver" || a.channel === "idus") data.aliases[a.channel][a.source_text.split(/\s+/).filter(Boolean).join(" ")] = to;
+        if (a.channel === "naver" || a.channel === "idus" || a.channel === "coupang") data.aliases[a.channel][a.source_text.split(/\s+/).filter(Boolean).join(" ")] = to;
         else if (!data.names[a.source_text]) data.names[a.source_text] = to;
       });
       r[4].data.forEach(function (b) { data.boxes.push([b.box, parseFloat(b.max_weight_kg), b.volume, b.size_label, b.carrier === "post" ? "우체국" : "CJ"]); });
@@ -44,6 +44,17 @@ window.HanetteUI.screen("orders", "orders", function (box, ctx) {
     }
     return {
       save: function (shipDate, rows) { return db.rpc("save_orders", { p_ship_date: shipDate, p_orders: rows }).then(ok); },
+      // 화면에서 이어 준 상품 이름을 서버 변환표에 남긴다(쿠팡 · 0019 뒤). 이미 있는 이름이면 넣지 않는다.
+      addAlias: function (channel, text, label) {
+        return Promise.all([
+          db.from("items").select("id").eq("label", label),
+          db.from("channel_aliases").select("source_text").eq("channel", channel).eq("source_text", text)
+        ]).then(function (r) {
+          var rows = ok(r[0]); if (!rows || !rows.length) throw new Error("그 제품이 서버에 없습니다.");
+          if ((ok(r[1]) || []).length) return true;
+          return db.from("channel_aliases").insert({ channel: channel, source_text: text, item_id: rows[0].id }).then(function (x) { ok(x); return true; });
+        });
+      },
       // 주문자별 지난 주문 수(0020). 서버에 함수가 없으면 ok 가 「아직 준비되지 않았습니다」로 던진다.
       buyerCounts: function (channel, buyers, skipNos) { return db.rpc("buyer_grade_counts", { p_channel: channel, p_buyers: buyers, p_skip_nos: skipNos }).then(ok); },
       loadCounts: function (channel, asOf, rows) { return db.rpc("buyer_counts_load", { p_channel: channel, p_as_of: asOf, p_rows: rows }).then(ok); },
