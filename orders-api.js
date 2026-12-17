@@ -86,6 +86,18 @@ window.HanetteUI.screen("orders", "orders", function (box, ctx) {
         return db.from("orders").select("channel, channel_order_no, recipient_name, phone").is("tracking_no", null).order("id").limit(2000).then(ok)
           .then(function (d) { return d.map(function (r) { return { channel: r.channel, order_no: r.channel_order_no, name: r.recipient_name, phone: r.phone || "" }; }); });
       },
+      // 88장(회원님 12-17 「단골을 고르면 그 정보를 불러와 쉽게 입력 · 이전 주문 기록 불러오기」): 저장된 주문에서 받는 분 이름이나 전화(숫자 4자리 이상)로 찾는다.
+      //   같은 사람(이름 · 전화 · 주소가 같은 것)은 가장 최근 하나만. 읽기만 한다. 고르면 one() 으로 품목 줄까지 읽는다.
+      recent: function (q) {
+        q = String(q || "").trim(); var d = q.replace(/\D/g, "");
+        var r = db.from("orders").select("id, channel, channel_order_no, recipient_name, phone, address");
+        r = d.length >= 4 && d.length === q.replace(/[\s-]/g, "").length ? r.like("phone", "%" + d + "%") : r.ilike("recipient_name", "%" + q.replace(/[\\%_]/g, "\\$&") + "%");
+        return r.order("id", { ascending: false }).limit(60).then(ok).then(function (rows) {
+          var seen = {}, out = [];
+          rows.forEach(function (o) { var key = o.recipient_name + "|" + (o.phone || "") + "|" + o.address; if (!seen[key] && out.length < 15) { seen[key] = 1; out.push({ channel: o.channel, orderNo: o.channel_order_no, name: o.recipient_name, phone: o.phone || "", addr: o.address }); } });
+          return out;
+        });
+      },
       // 저장한 주문 하나를 고치려고 읽는다(품목 줄까지)
       one: function (channel, orderNo) {
         return db.from("orders").select("id, channel, channel_order_no, recipient_name, phone, zip, address, message, order_amount, grade, gift, tracking_no, updated_at")
