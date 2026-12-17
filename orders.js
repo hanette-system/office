@@ -486,7 +486,7 @@ window.HanetteOrders = function (app, DATA, API) {
       var no = digits(cell(r, cj ? "운송장번호" : "등기번호")); if (!no) { empty++; return; }
       if (trackings.some(function (t) { return t.no === no; })) { dup++; return; }
       trackings.push({ carrier: cj ? "cj" : "post", no: no, key: cell(r, cj ? "고객주문번호" : "주문번호"),
-        name: cell(r, cj ? "받는분명" : "수취인명"), phone: digits(cell(r, "받는분전화번호")) });
+        name: cell(r, cj ? "받는분명" : "수취인명"), phone: digits(cell(r, "받는분전화번호")), mask: cell(r, "받는분전화번호").replace(/[^\d*]/g, "") });
       added++;
     });
     return (cj ? "CJ" : "우체국") + " 결과 표를 읽었습니다. 송장번호 " + added + "개를 담았습니다." + (dup ? " 이미 담긴 " + dup + "개는 건너뛰었습니다." : "") + (empty ? " 송장번호가 빈 줄 " + empty + "줄은 건너뛰었습니다." : "");
@@ -496,9 +496,20 @@ window.HanetteOrders = function (app, DATA, API) {
     var byKey = trackings.filter(function (t) { return t.key && t.key === key; });
     if (byKey.length === 1) return { t: byKey[0], how: "번호" };
     if (byKey.length > 1) return { t: null, how: "같은 주문번호에 송장 여러 개" };
-    var cand = trackings.filter(function (t) { return !/^[NIPC]-/.test(t.key) && t.name && t.name === name && (t.phone.length < 10 || digits(phone).length < 10 || t.phone === digits(phone)); });   // 전화가 가려져 있거나(별표) 없으면 이름만 본다
+    // 85장: CJ 결과 파일은 전화 일부가 별표로 가려져 온다(실제 12-15 파일 = 뒤 4자리 「010-1234-****」). 가린 자리만 빼고 나머지 숫자를 맞춰 본다 — 이름이 겹쳐도 가를 수 있게.
+    var p = digits(phone);
+    function maskOf(t) { return t.mask || t.phone || ""; }
+    function seen(t) { var m = maskOf(t); return p.length >= 9 && m.length === p.length && m.replace(/\*/g, "").length >= 6; }   // 번호로 맞춰 볼 수 있음
+    function phoneOk(t) {
+      var m = maskOf(t);
+      if (!seen(t)) return true;   // 한쪽 번호가 없거나 꼴이 달라 맞춰 볼 수 없으면 이름만(전과 같음)
+      for (var i = 0; i < m.length; i++) if (m[i] !== "*" && m[i] !== p[i]) return false;
+      return true;
+    }
+    function strong(t) { return seen(t); }
+    var cand = trackings.filter(function (t) { return !/^[NIPC]-/.test(t.key) && t.name && t.name === name && phoneOk(t); });
     if (!cand.length) return { t: null, how: "송장 없음" };
-    if (cand.length > 1 || nameCount > 1) return { t: null, how: "이름이 겹쳐 정하지 못함" };
+    if (cand.length > 1 || (nameCount > 1 && !strong(cand[0]))) return { t: null, how: "이름이 겹쳐 정하지 못함" };
     return { t: cand[0], how: "이름" };
   }
   function fillTable(tb, kind) {
