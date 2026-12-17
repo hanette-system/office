@@ -998,7 +998,13 @@ window.HanetteOrders = function (app, DATA, API) {
     }
     var mine = pool(sel, singles);
     if (mine.length) kids.push(el("div", { class: "chips" }, mine.map(function (o) {
-      return el("span", { class: "chip" }, [el("span", { text: o.name + " (P-" + o.orderNo + ")" }),
+      return el("span", { class: "chip" }, [el("span", { text: o.name + " (P-" + o.orderNo + ")" + (o.etc ? " · " + o.etc.text : o.lines.length ? " · " + o.lines.map(function (l) { return (l.label || l.src) + " " + l.qty; }).join(", ") : "") }),
+        el("button", { type: "button", class: "quiet", text: "고치기", "aria-label": o.name + " 주문 고치기", onclick: function () { openPre(o); } }),
+        el("button", { type: "button", class: "quiet", text: "복사", "aria-label": o.name + " 주문 복사(택배 하나 더)", onclick: function () {
+          seq++;
+          var c = { channel: "phone", orderNo: stamp() + "-" + seq, name: o.name, zip: o.zip, addr: o.addr, phone: o.phone, memo: o.memo, lines: o.lines.map(function (l) { return { src: l.src, label: l.label, qty: l.qty }; }), etc: o.etc ? { text: o.etc.text, box: o.etc.box } : null, left: [] };
+          singles.splice(singles.indexOf(o) + 1, 0, c); notes = []; say("같은 내용으로 택배 1건을 더 만들었습니다(P-" + c.orderNo + "). 상품이 다르면 「고치기」로 바꿔 주세요."); render();
+        } }),
         el("button", { type: "button", class: "quiet", text: "빼기", "aria-label": o.name + " 주문 빼기", onclick: function () { singles.splice(singles.indexOf(o), 1); render(); } })]);
     })));
     if (good.length) {
@@ -1372,12 +1378,18 @@ window.HanetteOrders = function (app, DATA, API) {
           el("span", {}, [el("span", { text: "박스 " }), el("b", { text: c.box ? c.box[0] : "-" })]),
           el("span", {}, [el("span", { text: "택배 " }), el("b", { text: c.box ? c.box[4] : "-" })])
         ]),
+        // 86장(회원님 12-17 「받는 사람은 같은데 여러 송장으로 가는 경우 · 복붙 기능 · 상품이 바뀌는 경우도」): 같은 내용을 택배 n개로 담는다.
+        //   담은 뒤 목록의 「복사」로 한 건씩 더 만들고, 「고치기」로 그 건의 상품만 바꿀 수 있다. 건마다 주문번호가 따로라 송장도 따로 붙는다.
+        el("div", { class: "row" }, [
+          el("label", { class: "inline", for: "phone-n" }, [el("span", { text: "같은 내용 택배 " })]),
+          (function () { var n = el("input", { id: "phone-n", type: "number", min: "1", max: "50", step: "1", inputmode: "numeric", value: String(cur.n || 1), style: "width:5em", "aria-label": "같은 내용으로 보낼 택배 수", oninput: function () { cur.n = Math.max(1, Math.min(50, parseInt(n.value, 10) || 1)); } }); return n; })(),
+          el("span", { class: "hint", text: "개" })]),
         el("div", { class: "row" }, [el("button", { type: "button", id: "phone-add", class: "primary", text: "담기", onclick: function () {
           var c2 = calc(cur);
           if (!cur.name || !cur.phone || !cur.addr || (cur.etc ? !cur.etc.text || !c2.box : !cur.lines.length) || c2.unknown.length || cur.left.length) { render(); return; }
-          seq++;
-          singles.push({ channel: "phone", orderNo: stamp() + "-" + seq, name: cur.name, zip: cur.zip, addr: cur.addr, phone: cur.phone, memo: cur.memo, lines: cur.etc ? [] : cur.lines.slice(), etc: cur.etc ? { text: cur.etc.text.trim(), box: cur.etc.box } : null, left: [] });
-          cur = parse(""); curRaw = ""; modal = null; sel = "phone"; notes = []; say("건별주문 1건을 담았습니다."); render();
+          var n = Math.max(1, Math.min(50, cur.n || 1));
+          for (var i = 0; i < n; i++) { seq++; singles.push({ channel: "phone", orderNo: stamp() + "-" + seq, name: cur.name, zip: cur.zip, addr: cur.addr, phone: cur.phone, memo: cur.memo, lines: cur.etc ? [] : cur.lines.map(function (l) { return { src: l.src, label: l.label, qty: l.qty }; }), etc: cur.etc ? { text: cur.etc.text.trim(), box: cur.etc.box } : null, left: [] }); }
+          cur = parse(""); curRaw = ""; modal = null; sel = "phone"; notes = []; say("건별주문 " + n + "건을 담았습니다." + (n > 1 ? " 받는 분은 같고 택배는 " + n + "개로 따로 나갑니다. 상품이 다른 건은 목록의 「고치기」로 바꿔 주세요." : "")); render();
         } }), close()])];
       wide = true;
     }
