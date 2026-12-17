@@ -100,18 +100,49 @@ window.HanetteUI.screen("orders", "orders", function (box, ctx) {
       },
       // 저장한 주문 하나를 고치려고 읽는다(품목 줄까지)
       one: function (channel, orderNo) {
-        return db.from("orders").select("id, channel, channel_order_no, recipient_name, phone, zip, address, message, order_amount, grade, gift, tracking_no, updated_at")
+        return db.from("orders").select("id, channel, channel_order_no, recipient_name, phone, zip, address, message, order_amount, grade, gift, tracking_no, label_text, box, updated_at")
           .eq("channel", channel).eq("channel_order_no", orderNo).limit(1).then(ok).then(function (d) {
             if (!d.length) throw new Error("그 주문을 찾지 못했습니다. 새로 고친 뒤 다시 해 주세요.");
             var o = d[0];
             return Promise.all([db.from("order_lines").select("source_product, item_id, qty").eq("order_id", o.id).order("id").then(ok), db.from("items").select("id, label").then(ok)]).then(function (r) {
               var label = {}; r[1].forEach(function (i) { label[i.id] = i.label; });
               return { channel: o.channel, orderNo: o.channel_order_no, name: o.recipient_name, phone: o.phone || "", zip: o.zip || "", addr: o.address, memo: o.message || "",
-                amount: o.order_amount, grade: o.grade || "", gift: o.gift, tracking_no: o.tracking_no, seen: o.updated_at || null,
+                amount: o.order_amount, grade: o.grade || "", gift: o.gift, tracking_no: o.tracking_no, seen: o.updated_at || null, label: o.label_text || "", box: o.box || "",
                 lines: r[0].map(function (l) { return { src: l.source_product, label: label[l.item_id] || "", qty: l.qty }; }) };
             });
           });
       },
+      // 90장(0023 · 회원님 12-17 「대기중인것 모두 진행하자」) ─────────────
+      // 통합 등급: 다른 곳에 저장된 같은 사람(주문자 이름 + 전화 뒤 8자리) 주문 수. pairs = [[이름, 전화], …]
+      otherCounts: function (pairs, skipNos) { return db.rpc("buyer_other_counts", { p_rows: pairs, p_skip_nos: skipNos }).then(ok); },
+      // 저장한 주문의 원래 파일 줄(머리줄 + 그 주문의 줄). 후처리가 원래 파일 없이 발송 파일을 만들 때 쓴다. 200 주문씩 나눠 보낸다.
+      saveSrc: function (rows) {
+        var parts = []; for (var i = 0; i < rows.length; i += 200) parts.push(rows.slice(i, i + 200));
+        return parts.reduce(function (p, c) { return p.then(function (n) { return db.rpc("save_order_src", { p_rows: c }).then(ok).then(function (m) { return n + (m || 0); }); }); }, Promise.resolve(0));
+      },
+      // 그 발송일에 저장된 네이버 · 쿠팡 주문의 원래 줄. [{channel, orderNo, head, rows}]
+      srcDay: function (date) {
+        return db.from("batches").select("id").eq("ship_date", date).limit(50).then(ok).then(function (bs) {
+          if (!bs.length) return [];
+          return db.from("orders").select("id, channel, channel_order_no").in("batch_id", bs.map(function (b) { return b.id; })).in("channel", ["naver", "coupang"]).limit(3000).then(ok).then(function (os) {
+            if (!os.length) return [];
+            var byId = {}, chunks = [];
+            os.forEach(function (o) { byId[o.id] = o; });
+            for (var i = 0; i < os.length; i += 200) chunks.push(os.slice(i, i + 200).map(function (o) { return o.id; }));
+            // 0023 을 넣기 전(표가 없음)에는 빈 것으로 본다 — 원래 파일을 올리라는 안내가 그대로 나온다
+            function soft(r) { try { return ok(r); } catch (e) { if (/Could not find the table|does not exist/i.test(e.message || "")) return []; throw e; } }
+            return Promise.all(chunks.map(function (c) { return db.from("order_src").select("order_id, head, rows").in("order_id", c).then(soft); })).then(function (parts) {
+              var out = [];
+              parts.forEach(function (d) { d.forEach(function (x) { var o = byId[x.order_id]; if (o) out.push({ channel: o.channel, orderNo: o.channel_order_no, head: x.head, rows: x.rows }); }); });
+              return out;
+            });
+          });
+        });
+      },
+      // 건별 입력 고친 기록(학습 재료). 남기기 = 주문 취합을 쓰는 사람 · 보기 · 지우기 = 관리자만(서버 정책).
+      logParse: function (rec) { return db.from("parse_log").insert(rec).then(ok); },
+      parseLogs: function () { return db.from("parse_log").select("id, made_at, raw, parsed, final, changed").order("id", { ascending: false }).limit(500).then(ok); },
+      parseLogClear: function () { return db.from("parse_log").delete().gte("id", 1).then(ok); },
       // 저장하려는 주문 가운데 서버에 이미 있는 것을 품목 줄까지 읽는다(저장 전에 견주어 보려고). keys = [{channel, orderNo}]
       many: function (keys) {
         var want = {}, nos = [], chunks = [];
@@ -207,7 +238,7 @@ window.HanetteUI.screen("orders", "orders", function (box, ctx) {
         el("p", { class: "hint", text: "제품과 무게, 사이트별 상품명을 서버에 한 번 넣어야 이 화면을 쓸 수 있습니다. 관리자에게 알려 주세요." })]));
       return;
     }
-    var api = ordersApi(); api.prep = prepApi();   // 발송 준비표는 주문 취합의 탭이다
+    var api = ordersApi(); api.prep = prepApi(); api.isOwner = !!(ctx && ctx.isOwner);   // 90장: 「고친 기록」 단추는 관리자에게만(서버도 관리자만 읽게 막음)   // 발송 준비표는 주문 취합의 탭이다
     inner = window.HanetteOrders(box, data, api);
   }, function (e) {
     box.textContent = "";

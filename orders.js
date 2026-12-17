@@ -149,7 +149,8 @@ window.HanetteOrders = function (app, DATA, API) {
   function naverGift(o) {
     o.grade = null; o.gift = null;
     if (o.count == null) return;                       // 주문건수 칸이 없는 표: 등급을 정하지 못한다
-    var g = IDUS_GRADES[o.count < 2 ? 0 : o.count < 10 ? 1 : 2];   // 84장(회원님 12-17 「아이디어스 기준으로 모두 맞춰」): 등급 · 사은품 금액을 아이디어스 것으로
+    o.cross = otherOf(o); var c = o.count + o.cross;   // 90장: 통합 등급 — 다른 곳의 같은 사람 주문 수를 더한다
+    var g = IDUS_GRADES[c < 2 ? 0 : c < 10 ? 1 : 2];   // 84장(회원님 12-17 「아이디어스 기준으로 모두 맞춰」): 등급 · 사은품 금액을 아이디어스 것으로
     o.grade = g[0]; o.gradeText = g[1];
     if (o.amount == null) return;                      // 금액 칸이 없는 표: 사은품을 정하지 못한다
     o.gift = o.amount < g[2] ? "" : o.amount < g[3] ? "[작은]" : "[마음]";
@@ -162,11 +163,22 @@ window.HanetteOrders = function (app, DATA, API) {
   //   곳마다 따로 세는 것은 통합 등급(회원님 12-17 · 같은 이름 거르기 정할 때까지 홀드) 전의 임시.
   var idusN = null, idusWhy = "", idusAsked = "";      // idusN: 「곳|주문자」 → 지난 주문 수(서버에서 읽음). null = 아직 모름
   var COUNTED = { idus: 1, coupang: 1 };
+  // 90장(회원님 12-17 「통합 등급 · 주문자 이름인데 중복을 거를 방법」): 자기 곳의 수(위)에 다른 곳에 저장된 「같은 사람」 주문 수를 더한다.
+  //   같은 사람 = 주문자 이름이 같고 + 전화 뒤 8자리가 같음. 이름만 같고 전화가 다르면 동명이인으로 보고 더하지 않는다(적게 세는 쪽 · 서버 buyer_other_counts).
+  //   전화는 주문 파일의 받는 분 전화다(주문자 전화 칸이 없는 곳이 있어서 · 선물로 다른 분께 보내면 그 주문은 같은 사람으로 잡히지 않는다).
+  var otherN = null, otherWhy = "";                    // otherN: 「이름|전화8|곳」 → 수. null = 아직 모름(0 으로 센다)
+  function otherOf(o) {
+    var ph = digits(o.phone).slice(-8), t = 0;
+    if (!otherN || !o.buyer || ph.length < 8) return 0;
+    ["naver", "idus", "coupang"].forEach(function (c) { if (c !== o.channel) t += otherN[o.buyer + "|" + ph + "|" + c] || 0; });
+    return t;
+  }
   function idusGift(o) {
     o.grade = null; o.gift = null;
     var k = o.channel + "|" + o.buyer;
     if (!idusN || !o.buyer || !(k in idusN)) return;
-    var n = idusN[k] + 1, g = IDUS_GRADES[n < 2 ? 0 : n < 10 ? 1 : 2];
+    o.cross = otherOf(o);
+    var n = idusN[k] + 1 + o.cross, g = IDUS_GRADES[n < 2 ? 0 : n < 10 ? 1 : 2];
     o.count = n; o.grade = g[0]; o.gradeText = g[1];
     if (o.amount == null) return;
     o.gift = o.amount < g[2] ? "" : o.amount < g[3] ? "[작은]" : "[마음]";
@@ -192,12 +204,14 @@ window.HanetteOrders = function (app, DATA, API) {
           addr: ch === "naver" ? (get(r, ["배송지", "기본+상세 배송지"]) || norm(get(r, ["기본배송지"]) + " " + get(r, ["상세배송지"]))) : get(r, F.addr),
           phone: get(r, F.phone),
           memo: memo === "-" ? "" : memo,              // 아이디어스는 빈 요청사항을 「-」로 준다
-          buyer: get(r, F.buyer) };
+          buyer: get(r, F.buyer),
+          src: ch === "naver" || ch === "coupang" ? { head: tb.head, rows: [] } : null };   // 90장: 원래 줄(후처리가 원래 파일 없이 발송 파일을 만들 때)
         if (ch === "naver") { o.count = cCount ? num(get(r, [cCount])) : null; o.amount = cAmt ? 0 : null; }
         else if (ch === "idus") o.amount = "결제금액" in col ? 0 : null;      // 기존 시트: 주문 금액 = (결제금액 + 배송비)의 주문별 합
         else if (ch === "coupang") o.amount = "결제액" in col ? 0 : null;     // 84장: 쿠팡 = (결제액 + 배송비)의 주문별 합(아이디어스와 같은 셈 · 추정)
         order.push(o);
       }
+      if (o.src) o.src.rows.push(r);
       var product = get(r, F.product), option = cleanOpt(get(r, F.option));
       var qty = parseInt(get(r, F.qty), 10); if (!(qty > 0)) qty = 1;
       if (o.amount != null) o.amount += ch === "naver" ? num(get(r, [cAmt])) : num(get(r, [ch === "coupang" ? "결제액" : "결제금액"])) + num(get(r, ["배송비"]));
@@ -476,6 +490,7 @@ window.HanetteOrders = function (app, DATA, API) {
   // 왼쪽 줄: 주문이 들어오는 곳. 쿠팡·반복주문은 자리만 있다.
   var ROWS = [["all", "전체"], ["naver", "네이버"], ["idus", "아이디어스"], ["coupang", "쿠팡"], ["repeat", "반복주문"], ["phone", "건별주문"]];
   var sel = "all", modal = null, notes = [], queue = [], expect = null, pick = null, pickExpect = null, dupSeen = 0, taken = {}, edits = {}, renames = {};
+  var srcDay = null, srcBusy = false;   // 90장: 그 발송일에 서버에 남긴 원래 주문 줄 { date, list, err }
   var day = null, dayBusy = false, found = null, findBusy = false, findNote = "", findBad = false, findQ = "", findDay = "", findFrom = today(-14), findTo = today(7);
   var CARRIER = { cj: "CJ대한통운", post: "우체국택배" };
   // 카톡·전화 주문의 우리 번호: 담은 때(연월일-시분초) + 차례. 날이 달라도, 창을 새로 열어도 겹치지 않는다.
@@ -555,15 +570,23 @@ window.HanetteOrders = function (app, DATA, API) {
   // 올라와 있는 아이디어스 주문의 주문자 이름으로 서버에 지난 주문 수를 묻는다. 같은 물음은 다시 하지 않는다.
   function askIdus() {
     if (!API || !API.buyerCounts) return;
-    var buyers = {}, nos = [];
-    var by = { idus: {}, coupang: {} }, nos = { idus: [], coupang: [] };
-    tables.forEach(function (tb) { if (COUNTED[tb.channel]) readTable(tb).orders.forEach(function (o) { if (o.buyer) by[tb.channel][o.buyer] = 1; nos[tb.channel].push(o.orderNo); }); });
-    var chs = Object.keys(by).filter(function (c) { return Object.keys(by[c]).length; });
-    var sig = chs.map(function (c) { return c + ":" + Object.keys(by[c]).sort().join("\n") + "|" + nos[c].sort().join("\n"); }).join("#");
-    if (!chs.length || sig === idusAsked) return;
+    var by = { idus: {}, coupang: {} }, nos = { idus: [], coupang: [] }, pairs = {}, allNos = [];
+    tables.forEach(function (tb) { readTable(tb).orders.forEach(function (o) {
+      allNos.push(o.orderNo);
+      var ph = digits(o.phone).slice(-8); if (o.buyer && ph.length === 8) pairs[o.buyer + "|" + ph] = [o.buyer, ph];
+      if (COUNTED[tb.channel]) { if (o.buyer) by[tb.channel][o.buyer] = 1; nos[tb.channel].push(o.orderNo); }
+    }); });
+    var chs = Object.keys(by).filter(function (c) { return Object.keys(by[c]).length; }), pk = Object.keys(pairs).sort();
+    var sig = chs.map(function (c) { return c + ":" + Object.keys(by[c]).sort().join("\n") + "|" + nos[c].sort().join("\n"); }).join("#") + "#P:" + pk.join("\n");
+    if ((!chs.length && !pk.length) || sig === idusAsked) return;
     idusAsked = sig;
-    Promise.all(chs.map(function (c) { return API.buyerCounts(c, Object.keys(by[c]).sort(), nos[c]); })).then(function (all) {
-      if (sig !== idusAsked) return;
+    var pOther = pk.length && API.otherCounts ? API.otherCounts(pk.map(function (k) { return pairs[k]; }), allNos).then(function (rows) {
+      var m = {}; (rows || []).forEach(function (r) { m[r.buyer + "|" + r.phone + "|" + r.channel] = r.n; }); otherWhy = ""; return m;
+    }, function (e) { otherWhy = fail(e); return {}; }) : Promise.resolve({});
+    var pOwn = Promise.all(chs.map(function (c) { return API.buyerCounts(c, Object.keys(by[c]).sort(), nos[c]); }));
+    pOther.then(function (m) { if (sig === idusAsked) { otherN = m; render(); } });
+    pOwn.then(function (all) {
+      if (sig !== idusAsked || !chs.length) return;
       var m = {};
       chs.forEach(function (c, i) { Object.keys(by[c]).forEach(function (n) { m[c + "|" + n] = 0; }); (all[i] || []).forEach(function (r) { m[c + "|" + r.buyer] = r.n; }); });
       idusN = m; idusWhy = ""; render();
@@ -602,8 +625,38 @@ window.HanetteOrders = function (app, DATA, API) {
       cur = parse(""); cur.n = n;
       cur.name = o.name; cur.phone = o.phone; cur.zip = o.zip; cur.addr = o.addr; cur.memo = o.memo;
       cur.lines = o.lines.filter(function (l) { return l.label; }).map(function (l) { return { src: l.label, label: l.label, qty: l.qty }; });
+      // 90장(감사 88·89 덧): 지난 건별주문의 직접 적은 품목 글도 되살린다. 저장된 품목명 글(label)에서 제품 줄 뒤의 나머지가 그 글이다.
+      var et = o.channel === "phone" ? etcFrom(o.label || "", cur.lines.length) : "";
+      if (et) cur.etc = { text: et, box: o.box || "" };
+      curRaw = ""; curParsed = null;
       pastRows = null; pastNote = o.name + " 님의 지난 주문을 불러왔습니다. 바뀐 것만 고쳐서 담아 주세요."; pastBad = false; render();
     }, function (e) { pastBusy = false; pastNote = "불러오지 못했습니다: " + fail(e); pastBad = true; render(); });
+  }
+  function etcFrom(label, nLines) {
+    if (!label) return "";
+    if (!nLines) return label;                       // 품목 없이 직접 적은 글만인 주문: 품목명 글 = 그 글
+    var i = label.lastIndexOf(" " + MENTS.phone); if (i < 0) return "";
+    return label.slice(0, i).split(" / ").slice(nLines).join(" / ").trim();
+  }
+  // 90장(회원님 12-17 「너의 결과와 수정된 버전을 비교분석해서 학습할 수 있는 구조」): 「글 읽기」로 읽어 낸 것과 담을 때의 것을 한 쌍으로 서버에 남긴다.
+  //   칸마다 무엇이 고쳐졌는지(changed)도 함께. 보기 · 내려받기 · 지우기는 관리자만(서버 정책 · 90일 지나면 스스로 지워짐).
+  var curParsed = null, curParsedRaw = "", isOwner = !!(API && API.isOwner);
+  var PLOG_FIELDS = [["name", "받는 분"], ["phone", "전화"], ["zip", "우편번호"], ["addr", "주소"], ["memo", "배송 메모"], ["lines", "품목"], ["etc", "직접 적는 품목"], ["left", "읽지 못한 글이 남음"]];
+  function plogLoad() {
+    var m = modal; m.busy = true; m.err = "";
+    API.parseLogs().then(function (rows) { m.busy = false; m.rows = rows || []; render(); }, function (e) { m.busy = false; m.rows = []; m.err = fail(e); render(); });
+  }
+  function snap(o) {
+    return { name: o.name || "", phone: o.phone || "", zip: o.zip || "", addr: o.addr || "", memo: o.memo || "",
+      lines: (o.lines || []).map(function (l) { return [l.label || "", l.qty]; }), etc: o.etc ? o.etc.text || "" : "", left: (o.left || []).slice() };
+  }
+  function logParse(fin) {
+    if (!API || !API.logParse || !curParsed || !curParsedRaw.trim()) return;
+    var a = curParsed, ch = [];
+    ["name", "phone", "zip", "addr", "memo", "etc"].forEach(function (k) { if (norm(a[k]) !== norm(fin[k])) ch.push(k); });
+    if (JSON.stringify(a.lines.slice().sort()) !== JSON.stringify(fin.lines.slice().sort())) ch.push("lines");
+    if (a.left.length) ch.push("left");
+    API.logParse({ raw: curParsedRaw.slice(0, 4000), parsed: a, final: fin, changed: ch }).then(null, function () { /* 기록은 덧일 — 실패해도 담기는 그대로 */ });
   }
   function info(title, text) { modal = { kind: "info", title: title, text: text }; }
   function tab() { var h = window.HanetteRoute.tab("orders"); return h === "post" || ((h === "find" || h === "prep" || h === "grade") && API) ? h : "pre"; }
@@ -732,7 +785,7 @@ window.HanetteOrders = function (app, DATA, API) {
     say(CH[tb.channel] + " 주문 " + (r.orders.length - dup) + "건을 담았습니다." + (dup ? " 이미 담긴 주문 " + dup + "건은 건너뛰었습니다." : "") + (r.skipped ? " 주문번호가 없는 줄 " + r.skipped + "줄은 건너뛰었습니다." : "") +
       (expect && CH[expect] && expect !== tb.channel ? " " + CH[tb.channel] + " 파일이어서 " + CH[tb.channel] + " 줄에 담았습니다." : ""));
     if (expect && expect !== "all" && expect !== "post") sel = tb.channel;
-    if (COUNTED[tb.channel]) askIdus();
+    askIdus();
   }
   // 파일 여러 개를 차례로 읽는다. 잠긴 파일은 비밀번호를 묻는 창을 띄운다.
   function pickFiles(files, exp) {
@@ -942,7 +995,8 @@ window.HanetteOrders = function (app, DATA, API) {
       // 「둘 다」로 저장한 주문은 이 화면에서도 새 번호를 쓴다(받는 파일의 고객주문번호가 서버와 같아야 송장번호가 제 주문에 붙는다)
       newNo.forEach(function (x) { if (singles.indexOf(x[0]) >= 0) x[0].orderNo = x[1]; else renames[rawKey(x[0])] = x[1]; });
       var auto = autoNote; autoNote = "";
-      busy = false; savedDate = shipDate; day = null; found = null; notes = [];
+      sendSrc(fresh.concat(rep.map(function (x) { return x.o; })));
+      busy = false; savedDate = shipDate; day = null; srcDay = null; found = null; notes = [];
       if (auto) say(auto);
       say(shipDate + " 묶음에 새로 " + r["new"] + "건을 저장했습니다." + (repN ? " 저장되어 있던 " + repN + "건은 지금 내용으로 바꿨습니다." : "") + (both.length ? " " + both.length + "건은 새 번호로 따로 저장했습니다(둘 다 남김)." : "") +
         (same + kept + r.dup ? " 이미 저장되어 있던 " + (same + kept + r.dup) + "건은 그대로 두었습니다." : "") + (holdN ? " 확인이 필요한 " + holdN + "건은 저장하지 않았습니다." : "") + (saveSkip ? " 쿠팡 " + saveSkip + "건은 아직 서버에 저장하지 못해 빼 두었습니다(받기 · 송장 채우기는 됩니다)." : ""));
@@ -950,6 +1004,13 @@ window.HanetteOrders = function (app, DATA, API) {
       if (both.some(function (x) { return x.o.channel !== "naver"; })) say("새 번호로 저장한 주문이 있습니다. 택배 접수 파일을 이미 받았다면 「받기」로 다시 받아 주세요(고객주문번호가 바뀌었습니다).");
       render();
     }, function (e) { var a = autoNote; autoNote = ""; busy = false; notes = []; if (a) say(a); say("저장하다가 멈췄습니다: " + fail(e) + (repN ? " 그 전에 " + repN + "건은 지금 내용으로 바꿨습니다." : "") + " 「저장」을 다시 누르면 남은 것부터 이어서 합니다.", true); render(); });
+  }
+  // 90장: 저장한 네이버 · 쿠팡 주문의 원래 줄을 서버에 붙인다(후처리가 원래 파일 없이 발송 파일을 만들게). 실패해도 저장은 그대로 · 알림만.
+  function sendSrc(list) {
+    if (!API || !API.saveSrc) return;
+    var rows = list.filter(function (o) { return o.src && o.src.rows.length && !o.rawNo; }).map(function (o) { return { channel: o.channel, order_no: o.orderNo, head: o.src.head, rows: o.src.rows }; });
+    if (!rows.length) return;
+    API.saveSrc(rows).then(null, function (e) { if (/아직 준비되지 않았/.test(fail(e))) return; say("원래 주문 줄을 서버에 남기지 못했습니다(후처리 때 원래 파일을 함께 올려 주세요): " + fail(e), true); render(); });
   }
   function preView() {
     var g = gather(), good = g.good, hold = g.hold;
@@ -972,7 +1033,7 @@ window.HanetteOrders = function (app, DATA, API) {
       el("p", { class: "hint", text: "파일은 이 줄들 위로 끌어다 놓아도 됩니다. 「받기」는 확인 창을 거쳐 택배사에 올릴 엑셀을 받으면서 서버에도 저장합니다. 「저장」은 받지 않고 저장만 합니다." }),
       el("div", { class: "row" }, [
         el("button", { type: "button", id: "open-paste", text: "파일 대신 붙여넣기", onclick: function () { modal = { kind: "paste", text: "" }; render(); } }),
-        g.orders.length ? el("button", { type: "button", text: "모두 비우기", onclick: function () { tables = []; singles = []; idusN = null; idusAsked = ""; idusWhy = ""; extraAlias = loadAlias(); trackings = []; idusForms = []; taken = {}; notes = []; say("모두 비웠습니다."); render(); } }) : null
+        g.orders.length ? el("button", { type: "button", text: "모두 비우기", onclick: function () { tables = []; singles = []; idusN = null; idusAsked = ""; idusWhy = ""; otherN = null; otherWhy = ""; extraAlias = loadAlias(); trackings = []; idusForms = []; taken = {}; notes = []; say("모두 비웠습니다."); render(); } }) : null
       ])
     ]);
     // 탭마다 맨 윗줄은 「발송일」 줄이다(자리가 탭마다 같아야 한다). 그 아래 일하는 칸, 맨 아래 안내.
@@ -1039,6 +1100,10 @@ window.HanetteOrders = function (app, DATA, API) {
           idusWhy ? "아이디어스 · 쿠팡 " + idusNo + "건은 등급 · 사은품을 정하지 못했습니다: " + idusWhy : !idusN ? "아이디어스 · 쿠팡 지난 주문 수를 서버에서 읽는 중입니다." : "아이디어스 · 쿠팡 " + idusNo + "건은 주문자 이름이나 금액 칸이 없어 등급 · 사은품을 정하지 못했습니다." }),
         // 80장(회원님 12-17 「저 버튼을 눌러야 하나?」): 다 정했을 때는 단추를 보이지 않는다. 못 정했을 때만 넣기 길로 둔다.
         !idusNo ? null : el("button", { type: "button", id: "idus-load", text: "지난 주문 수 넣기", title: "기존 시트 「고객등급」 탭의 이름 · 주문 수를 서버로 옮깁니다(관리자)", onclick: function () { modal = { kind: "counts", text: "", asOf: today(0), note: "", bad: false }; render(); } })]));
+      // 90장: 통합 등급 안내 — 다른 곳 주문을 더한 건수 · 읽지 못했으면 그 까닭(곳마다 따로 센 것으로 남는다)
+      var crossN = good.filter(function (o) { return o.cross > 0; }).length;
+      if (API && API.otherCounts && good.some(function (o) { return o.grade; })) kids.push(el("p", { class: otherWhy ? "warn" : "hint", id: "cross-grade-note",
+        text: otherWhy ? "다른 곳 주문 수를 읽지 못해 곳마다 따로 셌습니다: " + otherWhy : "등급은 통합 등급입니다 — 다른 곳(네이버 · 아이디어스 · 쿠팡)에 저장된 같은 사람(주문자 이름 + 전화 뒤 8자리) 주문도 셉니다." + (crossN ? " 그렇게 더한 주문 " + crossN + "건." : "") }));
       var warnAt = kids.length;   // 등급을 못 정했다는 알림은 표 위에 둔다(표가 길면 아래 글을 못 본다 · 회원님 12-15 사진)
       if (cj.length > 1) kids.push(sheet(cj, null, function (i) { openPre(cjList[i]); }, function (i) { return cjList[i].edited; }));
       if (post.length > 1) kids.push(el("h2", { text: "우체국으로 가는 " + (post.length - 1) + "건 (" + fileName("우체국접수", sel) + ")" }), sheet(post, null, function (i) { openPre(postList[i]); }, function (i) { return postList[i].edited; }));
@@ -1125,7 +1190,25 @@ window.HanetteOrders = function (app, DATA, API) {
       dayBusy = true; var want = shipDate;
       API.range(want, want).then(function (rows) { dayBusy = false; day = { date: want, rows: rows }; render(); }, function (e) { dayBusy = false; day = { date: want, rows: [], err: fail(e) }; render(); });
     }
+    // 90장(회원님 12-17 「후처리는 아직 파일이 안되는데」): 원래 주문 파일을 올리지 않았으면 저장 때 서버에 남긴 원래 줄로 만든다.
+    if (API && API.srcDay && nt && dateOk() && (!srcDay || srcDay.date !== shipDate) && !srcBusy) {
+      srcBusy = true; var sw = shipDate;
+      API.srcDay(sw).then(function (list) { srcBusy = false; srcDay = { date: sw, list: list }; render(); }, function (e) { srcBusy = false; srcDay = { date: sw, list: [], err: fail(e) }; render(); });
+    }
+    var fromSrv = {};
+    function srvTable(ch) {
+      if (!srcDay || srcDay.date !== shipDate) return null;
+      var xs = srcDay.list.filter(function (x) { return x.channel === ch && x.head && x.rows; }); if (!xs.length) return null;
+      var by = {}, top = null;
+      xs.forEach(function (x) { var k = x.head.join("\t"); by[k] = (by[k] || 0) + 1; if (!top || by[k] > by[top]) top = k; });
+      var head = xs.filter(function (x) { return x.head.join("\t") === top; })[0].head, col = {}, rows = [];
+      head.map(norm).forEach(function (name, idx) { if (name && !(name in col)) col[name] = idx; });
+      xs.forEach(function (x) { if (x.head.join("\t") === top) rows = rows.concat(x.rows); });
+      fromSrv[ch] = { n: xs.filter(function (x) { return x.head.join("\t") === top; }).length, odd: xs.length - by[top] };
+      return { channel: ch, head: head, col: col, rows: rows };
+    }
     var naverTables = tables.filter(function (t) { return t.channel === "naver"; });
+    if (nt && !naverTables.length) { var sn = srvTable("naver"); if (sn) fn = fillTable(sn, "naver"); }
     if (nt && naverTables.length) {
       var merged = { head: naverTables[0].head, col: naverTables[0].col, rows: [] };
       naverTables.forEach(function (t) { if (t.head.join("\t") === merged.head.join("\t")) merged.rows = merged.rows.concat(t.rows); });
@@ -1133,6 +1216,7 @@ window.HanetteOrders = function (app, DATA, API) {
     }
     if (nt && idusForms.length) fi = fillTable(idusForms[0], "idus");
     var cpTables = tables.filter(function (t) { return t.channel === "coupang"; }), fc = null;
+    if (nt && !cpTables.length) { var sc = srvTable("coupang"); if (sc) fc = fillTable(sc, "coupang"); }
     if (nt && cpTables.length) {
       var cm = { head: cpTables[0].head, col: cpTables[0].col, rows: [] };
       cpTables.forEach(function (t) { if (t.head.join("\t") === cm.head.join("\t")) cm.rows = cm.rows.concat(t.rows); });
@@ -1177,9 +1261,12 @@ window.HanetteOrders = function (app, DATA, API) {
         // 87장(회원님 12-17 사진 「이렇게 뜨는데 잘못된 거 같아」): 쿠팡 줄도 보이고, 파일이 없으면 무엇을 올려야 하는지 적는다.
         [["네이버", fn], ["아이디어스", fi], ["쿠팡", fc], ["건별주문", ph]].forEach(function (p) {
           var s = p[1] && p[1].st;
-          tb.appendChild(el("tr", {}, [el("td", { text: p[0] })].concat(s ? [s.orders, s.byKey, s.byName, s.none, s.clash].map(function (v, i) { return el("td", { class: i > 2 && v ? "bad" : "", text: String(v) }); }) : [el("td", { class: "wide", colspan: "5", text: p[0] === "건별주문" ? (dayBusy ? "서버에서 불러오는 중" : "서버에 저장된 건별주문에서 읽습니다") : p[0] === "아이디어스" ? "원래 주문 파일이 필요합니다 — 아이디어스 발송 양식 파일을 「송장입력된 파일 올리기」로 함께 올려 주세요" : "원래 주문 파일이 필요합니다 — 전처리 때 올린 " + p[0] + " 파일을 「송장입력된 파일 올리기」로 함께 올려 주세요" })])));
+          tb.appendChild(el("tr", {}, [el("td", { text: p[0] })].concat(s ? [s.orders, s.byKey, s.byName, s.none, s.clash].map(function (v, i) { return el("td", { class: i > 2 && v ? "bad" : "", text: String(v) }); }) : [el("td", { class: "wide", colspan: "5", text: p[0] === "건별주문" ? (dayBusy ? "서버에서 불러오는 중" : "서버에 저장된 건별주문에서 읽습니다") : p[0] === "아이디어스" ? "아이디어스 발송 양식 파일이 필요합니다 — 「송장입력된 파일 올리기」로 함께 올려 주세요" : srcBusy ? "서버에 남긴 원래 주문 줄을 불러오는 중" : "서버에 남긴 원래 주문 줄이 없습니다 — 전처리 때 올린 " + p[0] + " 파일을 「송장입력된 파일 올리기」로 함께 올려 주세요" })])));
         });
         t.appendChild(tb);
+        var srvNote = Object.keys(fromSrv).map(function (c) { return CH[c] + " " + fromSrv[c].n + "건" + (fromSrv[c].odd ? "(머리줄이 다른 " + fromSrv[c].odd + "건 뺌)" : ""); });
+        if (srvNote.length) kids.push(el("p", { class: "hint", id: "src-note", text: "원래 파일 대신 서버에 남긴 원래 주문 줄로 만들었습니다: " + srvNote.join(" · ") + ". 저장할 때 원래 줄이 함께 남은 주문만 들어 있습니다(90장 전에 저장한 주문은 원래 파일을 올려 주세요)." }));
+        if (srcDay && srcDay.err) kids.push(el("p", { class: "warn", text: "서버에 남긴 원래 주문 줄을 읽지 못했습니다: " + srcDay.err }));
         kids.push(el("div", { class: "inner" }, [el("div", { class: "tablewrap" }, [t])]),
           el("p", { class: "hint", text: "택배사 결과 파일의 고객주문번호로 주문을 찾습니다. 그 칸이 비어 있으면 받는 분 이름으로 찾되, 같은 이름이 둘 이상이면 넣지 않고 세어만 둡니다." }));
         if (API) kids.push(el("p", { class: "hint", text: "왼쪽 전체 줄의 「서버에 저장하기」를 누르면, 서버에 저장해 둔 주문 가운데 아직 송장번호가 없는 것에 같은 방법으로 송장번호를 남깁니다." }));
@@ -1188,9 +1275,10 @@ window.HanetteOrders = function (app, DATA, API) {
       var x = sel === "naver" ? fn : sel === "idus" ? fi : sel === "coupang" ? fc : ph;
       kids.push(el("div", { class: "row", style: "justify-content:space-between" }, [el("h2", { text: name + " · 받을 파일 미리보기" }), el("span", { class: "hint", text: fileName(sel === "naver" ? "네이버발송" : sel === "idus" ? "아이디어스발송" : sel === "coupang" ? "쿠팡발송" : "건별주문송장", "all") })]));
       if (!nt) need("먼저 CJ 결과 파일을 왼쪽 전체 줄의 「송장입력된 파일 올리기」로 올려 주세요.");
-      else if (!x && sel === "naver") need("네이버 주문 파일이 올라와 있지 않습니다. 전처리 때 올린 그 파일을 왼쪽 전체 줄의 「송장입력된 파일 올리기」로 함께 올려 주세요. 송장번호를 채운 파일을 여기서 받을 수 있습니다.");
+      else if (!x && (sel === "naver" || sel === "coupang") && srcBusy) need("서버에 남긴 원래 주문 줄을 불러오는 중입니다.");
+      else if (!x && sel === "naver") need("서버에 남긴 원래 주문 줄이 없고, 네이버 주문 파일도 올라와 있지 않습니다. 전처리 때 올린 그 파일을 왼쪽 전체 줄의 「송장입력된 파일 올리기」로 함께 올려 주세요. 송장번호를 채운 파일을 여기서 받을 수 있습니다.");
       else if (!x && sel === "idus") need("아이디어스 발송 양식(id, 주문번호, 운송장 칸이 있는 파일)을 왼쪽 전체 줄의 「송장입력된 파일 올리기」로 함께 올려 주세요.");
-      else if (!x && sel === "coupang") need("쿠팡 주문 파일이 올라와 있지 않습니다. 전처리 때 올린 그 파일(DeliveryList)을 왼쪽 전체 줄의 「송장입력된 파일 올리기」로 함께 올려 주세요. 운송장번호를 채운 파일을 여기서 받을 수 있습니다.");
+      else if (!x && sel === "coupang") need("서버에 남긴 원래 주문 줄이 없고, 쿠팡 주문 파일도 올라와 있지 않습니다. 전처리 때 올린 그 파일(DeliveryList)을 왼쪽 전체 줄의 「송장입력된 파일 올리기」로 함께 올려 주세요. 운송장번호를 채운 파일을 여기서 받을 수 있습니다.");
       else if (!x) need(dayBusy ? "서버에서 " + shipDate + " 건별주문을 불러오는 중입니다." : "건별주문을 불러오지 못했습니다.");
       else {
         kids.push(statLine(x.st));
@@ -1403,7 +1491,7 @@ window.HanetteOrders = function (app, DATA, API) {
       kids = [el("h2", { id: "modal-title", text: "건별주문 입력 (전화·카톡)" }),
         past,
         tx,
-        el("div", { class: "row" }, [el("button", { type: "button", id: "phone-read", text: "글 읽기", onclick: function () { cur = parse(tx.value); curRaw = tx.value; render(); } }),
+        el("div", { class: "row" }, [el("button", { type: "button", id: "phone-read", text: "글 읽기", onclick: function () { cur = parse(tx.value); curRaw = tx.value; curParsed = snap(cur); curParsedRaw = tx.value; render(); } }),
           el("button", { type: "button", text: "지어낸 카톡 글 넣기", onclick: function () { curRaw = SAMPLE; cur = parse(SAMPLE); render(); } })]),
         field("name", "받는 분", true, started), field("phone", "전화", true, started), field("zip", "우편번호", false), field("addr", "주소", true, started), field("memo", "배송 메모", false),
         el("label", { class: "row", for: "phone-etc" }, [etcBox, el("span", { text: " 직접 적는 품목 (맞춤 제품 · 기타 · AS 부품 · 서류 등)" })]),
@@ -1433,9 +1521,35 @@ window.HanetteOrders = function (app, DATA, API) {
           if (!cur.name || !cur.phone || !cur.addr || (cur.etc ? !cur.etc.text || !c2.box : !cur.lines.length) || c2.unknown.length || cur.left.length) { render(); return; }
           var n = Math.max(1, Math.min(50, cur.n || 1));
           for (var i = 0; i < n; i++) { seq++; singles.push({ channel: "phone", orderNo: stamp() + "-" + seq, name: cur.name, zip: cur.zip, addr: cur.addr, phone: cur.phone, memo: cur.memo, lines: cur.lines.map(function (l) { return { src: l.src, label: l.label, qty: l.qty }; }), etc: cur.etc ? { text: cur.etc.text.trim(), box: cur.etc.box } : null, left: [] }); }
+          logParse(snap(cur)); curParsed = null; curParsedRaw = "";
           cur = parse(""); curRaw = ""; modal = null; sel = "phone"; notes = []; say("건별주문 " + n + "건을 담았습니다." + (n > 1 ? " 받는 분은 같고 택배는 " + n + "개로 따로 나갑니다. 상품이 다른 건은 목록의 「고치기」로 바꿔 주세요." : "")); render();
-        } }), close()])];
+        } }), close(),
+          isOwner && API && API.parseLogs ? el("button", { type: "button", class: "quiet", id: "plog-open", text: "고친 기록", title: "글 읽기 결과를 고친 기록(관리자)", onclick: function () { modal = { kind: "plog", back: modal }; plogLoad(); render(); } }) : null])];
       wide = true;
+    }
+    else if (m.kind === "plog") {
+      var rs = m.rows || [], cnt = {}, clean = 0;
+      rs.forEach(function (r) { (r.changed || []).forEach(function (k) { cnt[k] = (cnt[k] || 0) + 1; }); if (!(r.changed || []).length) clean++; });
+      var back = function () { modal = m.back; render(); };
+      kids = [el("h2", { id: "modal-title", text: "글 읽기 고친 기록 (관리자)" }),
+        el("p", { class: "hint", text: "건별주문을 「글 읽기」로 채운 뒤 담을 때, 읽어 낸 것과 담은 것을 견준 기록입니다. 칸마다 몇 번 고쳤는지 보입니다. 90일이 지난 기록은 스스로 지워집니다." }),
+        m.busy ? el("p", { class: "hint", role: "status", text: "불러오는 중입니다." }) : m.err ? el("p", { class: "warn", text: "불러오지 못했습니다: " + m.err }) :
+          el("div", { class: "tablewrap" }, [el("table", { class: "holds", id: "plog-table" }, [
+            el("thead", {}, [el("tr", {}, [el("th", { text: "칸" }), el("th", { text: "고친 수" })])]),
+            el("tbody", {}, [el("tr", {}, [el("td", { text: "기록 (최근)" }), el("td", { id: "plog-total", text: rs.length + "건" })]),
+              el("tr", {}, [el("td", { text: "고치지 않고 담음" }), el("td", { text: clean + "건" })])].concat(PLOG_FIELDS.map(function (f) {
+                return el("tr", {}, [el("td", { text: f[1] }), el("td", { class: cnt[f[0]] ? "bad" : "", text: (cnt[f[0]] || 0) + "건" })]); })))])]),
+        el("p", { class: "hint", text: "「내려받기」로 받은 파일을 Claude 에게 주면, 고친 곳을 보고 글 읽기 규칙을 고칩니다. 파일에는 고객 정보가 들어 있습니다." }),
+        m.sure ? el("p", { class: "warn", text: "기록 " + rs.length + "건을 모두 지웁니다. 한 번 더 누르면 지워집니다." }) : null,
+        el("div", { class: "row" }, [
+          el("button", { type: "button", id: "plog-down", disabled: m.busy || !rs.length, text: "내려받기", onclick: function () {
+            var url = URL.createObjectURL(new Blob([JSON.stringify(rs, null, 1)], { type: "application/json" })), a = el("a", { href: url, download: "글읽기-고친기록-" + today(0) + ".json" });
+            document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(url); }, 10000); } }),
+          el("button", { type: "button", id: "plog-clear", class: m.sure ? "danger" : "", disabled: m.busy || !rs.length, text: m.sure ? "정말 모두 지우기" : "모두 지우기", onclick: function () {
+            if (!m.sure) { m.sure = true; render(); return; }
+            m.busy = true; m.sure = false; render();
+            API.parseLogClear().then(function () { plogLoad(); }, function (e) { m.busy = false; m.err = fail(e); render(); }); } }),
+          el("button", { type: "button", id: "plog-back", class: "primary", text: "돌아가기", onclick: back })])];
     }
     else if (m.kind === "preedit") {
       var po = m.o, pc = calc(po), pmiss = [];
