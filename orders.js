@@ -486,7 +486,7 @@ window.HanetteOrders = function (app, DATA, API) {
       var no = digits(cell(r, cj ? "운송장번호" : "등기번호")); if (!no) { empty++; return; }
       if (trackings.some(function (t) { return t.no === no; })) { dup++; return; }
       trackings.push({ carrier: cj ? "cj" : "post", no: no, key: cell(r, cj ? "고객주문번호" : "주문번호"),
-        name: cell(r, cj ? "받는분명" : "수취인명"), phone: digits(cell(r, "받는분전화번호")), mask: cell(r, "받는분전화번호").replace(/[^\d*]/g, "") });
+        name: cell(r, cj ? "받는분명" : "수취인명"), phone: digits(cell(r, "받는분전화번호")), day: cj ? cell(r, "접수일자").slice(0, 10) : "", mask: cell(r, "받는분전화번호").replace(/[^\d*]/g, "") });
       added++;
     });
     return (cj ? "CJ" : "우체국") + " 결과 표를 읽었습니다. 송장번호 " + added + "개를 담았습니다." + (dup ? " 이미 담긴 " + dup + "개는 건너뛰었습니다." : "") + (empty ? " 송장번호가 빈 줄 " + empty + "줄은 건너뛰었습니다." : "");
@@ -1145,10 +1145,16 @@ window.HanetteOrders = function (app, DATA, API) {
       kids.push(el("h2", { text: "전체 · 송장번호 맞춤 현황" }));
       if (!nt) need("CJ 에서 받은, 송장번호가 들어 있는 결과 파일을 왼쪽 전체 줄의 「송장입력된 파일 올리기」로 올려 주세요.");
       else {
+        var days = {}; trackings.forEach(function (t) { if (/^\d{4}-\d{2}-\d{2}$/.test(t.day || "")) days[t.day] = (days[t.day] || 0) + 1; });
+        var dk = Object.keys(days).sort(function (a, b) { return days[b] - days[a]; });
+        if (dk.length && dk[0] !== shipDate) kids.push(el("div", { class: "row", id: "day-mismatch" }, [
+          el("span", { class: "warn", text: "올린 송장 파일의 접수일은 " + dk[0] + " 인데 발송일이 " + shipDate + " 입니다. 건별주문은 발송일로 서버에서 찾습니다." }),
+          el("button", { type: "button", id: "use-cj-day", text: "발송일을 " + dk[0] + " 로", onclick: function () { shipDate = dk[0]; day = null; render(); } })]));
         var t = el("table", { class: "holds" }, [el("thead", {}, [el("tr", {}, ["곳", "주문", "번호로 맞춤", "이름으로 맞춤", "송장 없음", "못 정함"].map(function (h) { return el("th", { text: h }); }))])]), tb = el("tbody");
-        [["네이버", fn], ["아이디어스", fi], ["건별주문", ph]].forEach(function (p) {
+        // 87장(회원님 12-17 사진 「이렇게 뜨는데 잘못된 거 같아」): 쿠팡 줄도 보이고, 파일이 없으면 무엇을 올려야 하는지 적는다.
+        [["네이버", fn], ["아이디어스", fi], ["쿠팡", fc], ["건별주문", ph]].forEach(function (p) {
           var s = p[1] && p[1].st;
-          tb.appendChild(el("tr", {}, [el("td", { text: p[0] })].concat(s ? [s.orders, s.byKey, s.byName, s.none, s.clash].map(function (v, i) { return el("td", { class: i > 2 && v ? "bad" : "", text: String(v) }); }) : [el("td", { class: "wide", colspan: "5", text: p[0] === "건별주문" ? (dayBusy ? "서버에서 불러오는 중" : "서버에 저장된 건별주문에서 읽습니다") : p[0] + " 파일이 아직 올라오지 않았습니다" })])));
+          tb.appendChild(el("tr", {}, [el("td", { text: p[0] })].concat(s ? [s.orders, s.byKey, s.byName, s.none, s.clash].map(function (v, i) { return el("td", { class: i > 2 && v ? "bad" : "", text: String(v) }); }) : [el("td", { class: "wide", colspan: "5", text: p[0] === "건별주문" ? (dayBusy ? "서버에서 불러오는 중" : "서버에 저장된 건별주문에서 읽습니다") : p[0] === "아이디어스" ? "원래 주문 파일이 필요합니다 — 아이디어스 발송 양식 파일을 「송장입력된 파일 올리기」로 함께 올려 주세요" : "원래 주문 파일이 필요합니다 — 전처리 때 올린 " + p[0] + " 파일을 「송장입력된 파일 올리기」로 함께 올려 주세요" })])));
         });
         t.appendChild(tb);
         kids.push(el("div", { class: "inner" }, [el("div", { class: "tablewrap" }, [t])]),
