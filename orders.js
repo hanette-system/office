@@ -145,11 +145,11 @@ window.HanetteOrders = function (app, DATA, API) {
   // 네이버 등급·사은품: 기존 취합 시트(1차변환 V·X열)의 수식 그대로.
   //   등급 = 1년 주문건수 2 미만 [N] · 30 미만 [재구매하뜨님] · 그 이상 [단골하뜨님]
   //   사은품 = 주문 금액(상품별 총 주문금액의 주문별 합)이 첫 금액 미만이면 없음 · 둘째 금액 미만이면 [작은] · 그 이상 [마음]
-  var GRADES = [["new", "[N]", 19500, 30000], ["repeat", "[재구매하뜨님]", 17500, 30000], ["regular", "[단골하뜨님]", 14500, 24000]];
+  //   84장(회원님 12-17): 위 네이버 기준(30건 · 19,500/17,500/14,500 · 30,000/24,000)을 버리고 아래 아이디어스 기준을 쓴다. 주문건수는 그대로 파일의 1년 주문건수.
   function naverGift(o) {
     o.grade = null; o.gift = null;
     if (o.count == null) return;                       // 주문건수 칸이 없는 표: 등급을 정하지 못한다
-    var g = GRADES[o.count < 2 ? 0 : o.count < 30 ? 1 : 2];
+    var g = IDUS_GRADES[o.count < 2 ? 0 : o.count < 10 ? 1 : 2];   // 84장(회원님 12-17 「아이디어스 기준으로 모두 맞춰」): 등급 · 사은품 금액을 아이디어스 것으로
     o.grade = g[0]; o.gradeText = g[1];
     if (o.amount == null) return;                      // 금액 칸이 없는 표: 사은품을 정하지 못한다
     o.gift = o.amount < g[2] ? "" : o.amount < g[3] ? "[작은]" : "[마음]";
@@ -158,11 +158,15 @@ window.HanetteOrders = function (app, DATA, API) {
   //   등급 = 주문 수 2 미만 [N] · 10 미만 [재구매하뜨님] · 그 이상 [단골하뜨님]. 주문 수 = 서버의 지난 주문 수 + 이번 주문 1(두 번째 주문부터 재구매).
   //   사은품 = 주문 금액((결제금액 + 배송비)의 주문별 합)이 17,000 미만이면 없음 · 등급별 둘째 금액 미만이면 [작은] · 그 이상 [마음].
   var IDUS_GRADES = [["new", "[N]", 17000, 40000], ["repeat", "[재구매하뜨님]", 17000, 35000], ["regular", "[단골하뜨님]", 17000, 27000]];
-  var idusN = null, idusWhy = "", idusAsked = "";      // idusN: 주문자 → 지난 주문 수(서버에서 읽음). null = 아직 모름
+  // 84장: 쿠팡도 같은 기준. 지난 주문 수는 「곳|주문자」 → 수(쿠팡은 옮긴 명단이 없어 이 사이트에 저장된 쿠팡 주문만 센다).
+  //   곳마다 따로 세는 것은 통합 등급(회원님 12-17 · 같은 이름 거르기 정할 때까지 홀드) 전의 임시.
+  var idusN = null, idusWhy = "", idusAsked = "";      // idusN: 「곳|주문자」 → 지난 주문 수(서버에서 읽음). null = 아직 모름
+  var COUNTED = { idus: 1, coupang: 1 };
   function idusGift(o) {
     o.grade = null; o.gift = null;
-    if (!idusN || !o.buyer || !(o.buyer in idusN)) return;
-    var n = idusN[o.buyer] + 1, g = IDUS_GRADES[n < 2 ? 0 : n < 10 ? 1 : 2];
+    var k = o.channel + "|" + o.buyer;
+    if (!idusN || !o.buyer || !(k in idusN)) return;
+    var n = idusN[k] + 1, g = IDUS_GRADES[n < 2 ? 0 : n < 10 ? 1 : 2];
     o.count = n; o.grade = g[0]; o.gradeText = g[1];
     if (o.amount == null) return;
     o.gift = o.amount < g[2] ? "" : o.amount < g[3] ? "[작은]" : "[마음]";
@@ -191,17 +195,18 @@ window.HanetteOrders = function (app, DATA, API) {
           buyer: get(r, F.buyer) };
         if (ch === "naver") { o.count = cCount ? num(get(r, [cCount])) : null; o.amount = cAmt ? 0 : null; }
         else if (ch === "idus") o.amount = "결제금액" in col ? 0 : null;      // 기존 시트: 주문 금액 = (결제금액 + 배송비)의 주문별 합
+        else if (ch === "coupang") o.amount = "결제액" in col ? 0 : null;     // 84장: 쿠팡 = (결제액 + 배송비)의 주문별 합(아이디어스와 같은 셈 · 추정)
         order.push(o);
       }
       var product = get(r, F.product), option = cleanOpt(get(r, F.option));
       var qty = parseInt(get(r, F.qty), 10); if (!(qty > 0)) qty = 1;
-      if (o.amount != null) o.amount += ch === "naver" ? num(get(r, [cAmt])) : num(get(r, ["결제금액"])) + num(get(r, ["배송비"]));
+      if (o.amount != null) o.amount += ch === "naver" ? num(get(r, [cAmt])) : num(get(r, [ch === "coupang" ? "결제액" : "결제금액"])) + num(get(r, ["배송비"]));
       // 옵션에 이름이 있으면 옵션이 먼저다(과일 요거트처럼 옵션이 실제 제품인 경우).
       // 쿠팡은 옵션이 「1개 1000ml」처럼 제품마다 겹치므로 상품명 + 옵션을 한 이름으로 본다.
       if (ch === "coupang") o.lines.push({ label: findItem(ch, [norm(product + " " + option), product]), src: norm(product + " " + option), qty: qty });
       else o.lines.push({ label: findItem(ch, [option, product]), src: option || product, qty: qty });
     });
-    order.forEach(function (o) { o.lines = mergeLines(o.lines); if (ch === "naver") naverGift(o); else if (ch === "idus") idusGift(o); });
+    order.forEach(function (o) { o.lines = mergeLines(o.lines); if (ch === "naver") naverGift(o); else if (COUNTED[ch]) idusGift(o); });
     return { orders: order, skipped: skipped };
   }
 
@@ -535,13 +540,16 @@ window.HanetteOrders = function (app, DATA, API) {
   function askIdus() {
     if (!API || !API.buyerCounts) return;
     var buyers = {}, nos = [];
-    tables.forEach(function (tb) { if (tb.channel === "idus") readTable(tb).orders.forEach(function (o) { if (o.buyer) buyers[o.buyer] = 1; nos.push(o.orderNo); }); });
-    var names = Object.keys(buyers).sort(), sig = names.join("\n") + "|" + nos.sort().join("\n");
-    if (!names.length || sig === idusAsked) return;
+    var by = { idus: {}, coupang: {} }, nos = { idus: [], coupang: [] };
+    tables.forEach(function (tb) { if (COUNTED[tb.channel]) readTable(tb).orders.forEach(function (o) { if (o.buyer) by[tb.channel][o.buyer] = 1; nos[tb.channel].push(o.orderNo); }); });
+    var chs = Object.keys(by).filter(function (c) { return Object.keys(by[c]).length; });
+    var sig = chs.map(function (c) { return c + ":" + Object.keys(by[c]).sort().join("\n") + "|" + nos[c].sort().join("\n"); }).join("#");
+    if (!chs.length || sig === idusAsked) return;
     idusAsked = sig;
-    API.buyerCounts("idus", names, nos).then(function (rows) {
+    Promise.all(chs.map(function (c) { return API.buyerCounts(c, Object.keys(by[c]).sort(), nos[c]); })).then(function (all) {
       if (sig !== idusAsked) return;
-      var m = {}; names.forEach(function (n) { m[n] = 0; }); (rows || []).forEach(function (r) { m[r.buyer] = r.n; });
+      var m = {};
+      chs.forEach(function (c, i) { Object.keys(by[c]).forEach(function (n) { m[c + "|" + n] = 0; }); (all[i] || []).forEach(function (r) { m[c + "|" + r.buyer] = r.n; }); });
       idusN = m; idusWhy = ""; render();
     }, function (e) { if (sig !== idusAsked) return; idusN = null; idusWhy = fail(e); render(); });
   }
@@ -690,7 +698,7 @@ window.HanetteOrders = function (app, DATA, API) {
     say(CH[tb.channel] + " 주문 " + (r.orders.length - dup) + "건을 담았습니다." + (dup ? " 이미 담긴 주문 " + dup + "건은 건너뛰었습니다." : "") + (r.skipped ? " 주문번호가 없는 줄 " + r.skipped + "줄은 건너뛰었습니다." : "") +
       (expect && CH[expect] && expect !== tb.channel ? " " + CH[tb.channel] + " 파일이어서 " + CH[tb.channel] + " 줄에 담았습니다." : ""));
     if (expect && expect !== "all" && expect !== "post") sel = tb.channel;
-    if (tb.channel === "idus") askIdus();
+    if (COUNTED[tb.channel]) askIdus();
   }
   // 파일 여러 개를 차례로 읽는다. 잠긴 파일은 비밀번호를 묻는 창을 띄운다.
   function pickFiles(files, exp) {
@@ -985,10 +993,10 @@ window.HanetteOrders = function (app, DATA, API) {
     if (good.length) {
       var cj = dropCust(cjRows(good)), post = dropCust(postRows(good)), cjList = good.filter(isCJ), postList = good.filter(function (o) { return !isCJ(o); }), edN = good.filter(function (o) { return o.edited; }).length;
       kids.push(el("p", { class: "hint", id: "pre-edit-hint", text: "줄을 누르면 그 주문을 고칠 수 있습니다. 고친 내용은 받는 파일과 저장에 그대로 들어갑니다." + (edN ? " 지금 고친 주문 " + edN + "건(색으로 표시)." : "") }));
-      var idusList = good.filter(function (o) { return o.channel === "idus"; }), idusNo = idusList.filter(function (o) { return o.gift == null; }).length;
+      var idusList = good.filter(function (o) { return COUNTED[o.channel]; }), idusNo = idusList.filter(function (o) { return o.gift == null; }).length;
       if (idusList.length && API && API.buyerCounts) kids.push(el("div", { class: "row", id: "idus-grade" }, [
-        el("span", { class: idusNo ? "warn" : "hint", id: "idus-grade-note", text: !idusNo ? "아이디어스 등급 · 사은품을 정했습니다(넣어 둔 지난 주문 수 + 이번 주문)." :
-          idusWhy ? "아이디어스 " + idusNo + "건은 등급 · 사은품을 정하지 못했습니다: " + idusWhy : !idusN ? "아이디어스 지난 주문 수를 서버에서 읽는 중입니다." : "아이디어스 " + idusNo + "건은 주문자 이름이나 금액 칸이 없어 등급 · 사은품을 정하지 못했습니다." }),
+        el("span", { class: idusNo ? "warn" : "hint", id: "idus-grade-note", text: !idusNo ? "아이디어스 · 쿠팡 등급 · 사은품을 정했습니다(넣어 둔 지난 주문 수 + 이번 주문 · 쿠팡은 이 사이트에 저장된 주문만 셉니다)." :
+          idusWhy ? "아이디어스 · 쿠팡 " + idusNo + "건은 등급 · 사은품을 정하지 못했습니다: " + idusWhy : !idusN ? "아이디어스 · 쿠팡 지난 주문 수를 서버에서 읽는 중입니다." : "아이디어스 · 쿠팡 " + idusNo + "건은 주문자 이름이나 금액 칸이 없어 등급 · 사은품을 정하지 못했습니다." }),
         // 80장(회원님 12-17 「저 버튼을 눌러야 하나?」): 다 정했을 때는 단추를 보이지 않는다. 못 정했을 때만 넣기 길로 둔다.
         !idusNo ? null : el("button", { type: "button", id: "idus-load", text: "지난 주문 수 넣기", title: "기존 시트 「고객등급」 탭의 이름 · 주문 수를 서버로 옮깁니다(관리자)", onclick: function () { modal = { kind: "counts", text: "", asOf: today(0), note: "", bad: false }; render(); } })]));
       var warnAt = kids.length;   // 등급을 못 정했다는 알림은 표 위에 둔다(표가 길면 아래 글을 못 본다 · 회원님 12-15 사진)
@@ -1150,7 +1158,7 @@ window.HanetteOrders = function (app, DATA, API) {
   }
 
   /* ---------- 저장된 주문: 서버에 남은 것을 찾아본다(읽기만) ---------- */
-  var GRADE_TEXT = {}; GRADES.forEach(function (g) { GRADE_TEXT[g[0]] = g[1]; });
+  var GRADE_TEXT = {}; IDUS_GRADES.forEach(function (g) { GRADE_TEXT[g[0]] = g[1]; });
   function findView() {
     if (!found && !findBusy) {
       findBusy = true;
