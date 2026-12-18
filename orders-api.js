@@ -20,7 +20,7 @@ window.HanetteUI.screen("orders", "orders", function (box, ctx) {
       r[2].data.forEach(function (c) { if (pname[c.product_id]) { (parts[c.item_id] = parts[c.item_id] || {})[pname[c.product_id]] = c.qty; } });
       var data = { items: [], names: {}, aliases: { naver: {}, idus: {}, coupang: {} }, boxes: [] };
       r[0].data.forEach(function (i) {
-        data.items.push({ label: i.label, kg: parseFloat(i.weight_kg), parts: parts[i.id] || null });
+        var w = parseFloat(i.weight_kg); data.items.push({ label: i.label, kg: w > 0 ? w : null, parts: parts[i.id] || null });   // 무게 0 = 모름(0024 · 제품에 무게가 없으면) → 「무게 없는 제품」으로 멈춰 세운다
         [i.label, i.label.replace(/ /g, ""), i.label.replace(/-/g, "")].forEach(function (n) { if (n && !data.names[n]) data.names[n] = i.label; });
       });
       r[3].data.forEach(function (a) {
