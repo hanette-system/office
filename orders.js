@@ -864,7 +864,11 @@ window.HanetteOrders = function (app, DATA, API) {
   function itemSelect(current, label, onpick, withBlank) {
     var sel = el("select", { "aria-label": label });
     if (withBlank) sel.appendChild(el("option", { value: "", text: "고르기" }));
-    DATA.items.forEach(function (i) { var o = el("option", { value: i.label, text: i.label + (i.kg == null ? " (무게 없음)" : "") }); if (i.label === current) o.selected = true; sel.appendChild(o); });
+    var off = null;   // 판매 안 함은 맨 아래 묶음에 흐리게(고를 수는 있다 · 95장)
+    DATA.items.forEach(function (i) {
+      var o = el("option", { value: i.label, class: i.off ? "off" : null, text: i.label + (i.off ? " · 판매 안 함" : "") + (i.kg == null ? " (무게 없음)" : "") }); if (i.label === current) o.selected = true;
+      if (i.off) { if (!off) sel.appendChild(off = el("optgroup", { label: "판매 안 함 (골라도 됩니다)", class: "off" })); off.appendChild(o); } else sel.appendChild(o);
+    });
     sel.addEventListener("change", function () { onpick(sel.value); });
     return sel;
   }

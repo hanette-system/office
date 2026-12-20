@@ -7,7 +7,7 @@ window.HanetteUI.screen("orders", "orders", function (box, ctx) {
   // 꼴: items[{label, kg, parts}] · names{부르는 이름 → 판매 단위} · aliases{naver, idus}{상품명 → 판매 단위} · boxes[[박스, 최대무게, 부피, 크기, 택배사]]
   function loadProductData() {
     return Promise.all([
-      db.from("items").select("id, label, weight_kg").eq("active", true).order("id"),
+      db.from("items").select("id, label, weight_kg, active").order("id"),   // 95장(회원님 12-20 「판매 안 함은 흐리게 처리하고 원하면 할수 있게」): 판매 안 함도 읽어 흐리게 · 고를 수 있게
       db.from("products").select("id, name"),
       db.from("item_components").select("item_id, product_id, qty"),
       db.from("channel_aliases").select("channel, source_text, item_id"),
@@ -19,8 +19,9 @@ window.HanetteUI.screen("orders", "orders", function (box, ctx) {
       r[0].data.forEach(function (i) { label[i.id] = i.label; });
       r[2].data.forEach(function (c) { if (pname[c.product_id]) { (parts[c.item_id] = parts[c.item_id] || {})[pname[c.product_id]] = c.qty; } });
       var data = { items: [], names: {}, aliases: { naver: {}, idus: {}, coupang: {} }, boxes: [] };
-      r[0].data.forEach(function (i) {
-        var w = parseFloat(i.weight_kg); data.items.push({ label: i.label, kg: w > 0 ? w : null, parts: parts[i.id] || null });   // 무게 0 = 모름(0024 · 제품에 무게가 없으면) → 「무게 없는 제품」으로 멈춰 세운다
+      var its = r[0].data.filter(function (i) { return i.active !== false; }).concat(r[0].data.filter(function (i) { return i.active === false; }));   // 판매 중이 앞(기본 고르기 · 부르는 이름이 먼저 잡힘)
+      its.forEach(function (i) {
+        var w = parseFloat(i.weight_kg); data.items.push({ label: i.label, kg: w > 0 ? w : null, parts: parts[i.id] || null, off: i.active === false });   // 무게 0 = 모름(0024 · 제품에 무게가 없으면) → 「무게 없는 제품」으로 멈춰 세운다
         [i.label, i.label.replace(/ /g, ""), i.label.replace(/-/g, "")].forEach(function (n) { if (n && !data.names[n]) data.names[n] = i.label; });
       });
       r[3].data.forEach(function (a) {
@@ -210,7 +211,7 @@ window.HanetteUI.screen("orders", "orders", function (box, ctx) {
       batches: function () { return db.from("batches").select("id, ship_date").order("ship_date", { ascending: false }).limit(60).then(ok); },
       load: function (batchId) {
         return Promise.all([
-          db.from("products").select("id, name, shelf_days").eq("active", true).order("id").then(ok),
+          db.from("products").select("id, name, shelf_days, active").order("id").then(ok),
           db.from("item_components").select("item_id, product_id, qty").then(ok),
           db.from("box_rules").select("box").order("max_weight_kg").then(ok),
           db.from("orders").select("id, box, gift").eq("batch_id", batchId).limit(5000).then(ok)
@@ -221,7 +222,8 @@ window.HanetteUI.screen("orders", "orders", function (box, ctx) {
             r[0].forEach(function (p) { pname[p.id] = p.name; });
             lines.forEach(function (l) { r[1].forEach(function (c) { if (c.item_id === l.item_id && pname[c.product_id]) counts[pname[c.product_id]] = (counts[pname[c.product_id]] || 0) + c.qty * l.qty; }); });
             r[3].forEach(function (o) { boxCount[o.box || ""] = (boxCount[o.box || ""] || 0) + 1; });
-            return { products: r[0].map(function (p) { return { name: p.name, shelf_days: p.shelf_days }; }), counts: counts, boxes: r[2].map(function (b) { return b.box; }), boxCount: boxCount, giftCount: giftCount, orders: r[3].length };
+            // 판매 안 함 제품은 이 발송일에 든 것만 준비표에 선다(95장)
+            return { products: r[0].filter(function (p) { return p.active !== false || counts[p.name]; }).map(function (p) { return { name: p.name, shelf_days: p.shelf_days }; }), counts: counts, boxes: r[2].map(function (b) { return b.box; }), boxCount: boxCount, giftCount: giftCount, orders: r[3].length };
           });
         });
       }

@@ -88,7 +88,8 @@ window.HanetteUI.screen("plan", "plan", function (box, ctx) {
   }
   function addRow(pt) {
     var a = adds[pt.id] = adds[pt.id] || { prod: "", kind: "regular", qty: "" };
-    var sel = el("select", { id: "plan-ap-" + pt.id, "aria-label": pt.name + " 제품" }, [el("option", { value: "", text: "제품 고르기" })].concat(data.products.filter(function (p) { return p.active; }).map(function (p) { return el("option", { value: String(p.id), text: label(p) }); })));
+    var sel = el("select", { id: "plan-ap-" + pt.id, "aria-label": pt.name + " 제품" }, [el("option", { value: "", text: "제품 고르기" })].concat(data.products.filter(function (p) { return p.active; }).map(function (p) { return el("option", { value: String(p.id), text: label(p) }); }),
+      data.products.some(function (p) { return !p.active; }) ? [el("optgroup", { label: "판매 안 함 (골라도 됩니다)", class: "off" }, data.products.filter(function (p) { return !p.active; }).map(function (p) { return el("option", { value: String(p.id), class: "off", text: label(p) + " · 판매 안 함" }); }))] : []));
     sel.value = a.prod; sel.addEventListener("change", function () { a.prod = sel.value; });
     var kind = el("select", { id: "plan-ak-" + pt.id, "aria-label": pt.name + " 구분" }, [el("option", { value: "regular", text: "정기(매주)" }), el("option", { value: "extra", text: "비정기(이 주만)" })]);
     kind.value = a.kind; kind.addEventListener("change", function () { a.kind = kind.value; });
