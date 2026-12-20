@@ -1,24 +1,30 @@
 // 하네뜨 백오피스 · 사용자와 권한 (관리자만)
-// 위: 로그인 계정마다 이름과 역할(관리자 · 직원 · 등록 안 됨). 아래: 화면마다 직원에게 열지 말지.
-// 계정을 새로 만드는 일은 Supabase 화면에서 한다(이 사이트는 가입을 받지 않는다). 화면 글자는 모두 textContent 로 넣는다.
+// 위: 승인 대기(가입했지만 역할이 없는 계정) → 직원 · 관리자로 승인. 그 아래 로그인 계정마다 이름과 역할(관리자 · 직원 · 승인 대기). 맨 아래: 화면마다 직원에게 열지 말지.
+// 가입은 로그인 화면의 「회원가입」(0026 · Supabase 가입 허용). 화면 글자는 모두 textContent 로 넣는다.
 window.HanetteUI.screen("admin", "admin", function (box, ctx) {
   "use strict";
   var db = ctx.db, opts = ctx;
   var UI = window.HanetteUI, el = UI.el, fail = UI.fail;
-  var ROLE = { owner: "관리자", staff: "직원", director: "직원(디렉터)", none: "등록 안 됨" };
+  var ROLE = { owner: "관리자", staff: "직원", director: "직원(디렉터)", none: "승인 대기" };
+  var v2 = true;   // list_accounts2(0026)가 있으면 가입 때 적은 이름 · 가입한 때도 받는다. 없으면 list_accounts(0007)
   var accounts = null, rules = null, note = "", bad = false, err = "", missing = false, busy = false;
   function say(text, isBad) { note = text; bad = !!isBad; }
   var fresh = UI.latest();
   function load() {
     var mine = fresh();
-    return Promise.all([db.rpc("list_accounts"), db.from("access_rules").select("key, label, staff, sort").order("sort")]).then(function (r) {
+    var old = function () { return db.rpc("list_accounts"); };
+    var acc = !v2 ? old() : db.rpc("list_accounts2").then(UI.ok).then(function (d) { return { data: d }; }, function (e) {
+      if (UI.notReady(e)) { v2 = false; return old(); }   // 0026 전 서버: 옛 함수로
+      return { error: e };
+    });
+    return Promise.all([acc, db.from("access_rules").select("key, label, staff, sort").order("sort")]).then(function (r) {
       if (!mine()) return;
       if (r[0].error || r[1].error) {
         var e = r[0].error || r[1].error;
         if (UI.notReady(e)) missing = true; else err = fail(e);
         return;
       }
-      accounts = r[0].data.map(function (a) { return { user_id: a.user_id, email: a.email, last: a.last_sign_in_at, name: a.name || "", name0: a.name || "", role: a.role || "none", was: a.role || "none" }; });
+      accounts = r[0].data.map(function (a) { var nm = a.name || a.signup_name || ""; return { user_id: a.user_id, email: a.email, last: a.last_sign_in_at, joined: a.created_at || null, signup: a.signup_name || "", name: nm, name0: nm, role: a.role || "none", was: a.role || "none" }; });
       rules = r[1].data; err = "";
     });
   }
@@ -32,9 +38,23 @@ window.HanetteUI.screen("admin", "admin", function (box, ctx) {
     q.then(function (r) {
       busy = false;
       if (r.error) { say("바꾸지 못했습니다: " + (/owner/i.test(r.error.message) ? "관리자는 언제나 한 명 이상 있어야 합니다." : r.error.message), true); a.role = a.was; render(); return; }
+      var first = a.was === "none" && a.role !== "none";
       a.was = a.role; a.name = a.name0 = a.role === "none" ? "" : name;
-      say(a.email + " → " + ROLE[a.role] + " 으로 저장했습니다."); render();
+      say(first ? (name + "(" + a.email + ") 님을 " + ROLE[a.role] + "(으)로 승인했습니다. 그분이 「다시 확인」을 누르거나 새로 고치면 들어갑니다.") : (a.email + " → " + ROLE[a.role] + " 으로 저장했습니다.")); render();
     });
+  }
+  function approve(a, role) { if (busy) return; a.role = role; if (!a.name.trim()) a.name = a.signup || ""; saveAccount(a); }
+  function pendingView() {
+    var list = accounts.filter(function (a) { return a.was === "none"; });
+    if (!list.length) return null;
+    return el("div", { class: "inner", id: "pending-box" }, [el("h2", { id: "pending-count", text: "승인 대기 " + list.length + "명" }),
+      el("p", { class: "hint", text: "회원가입으로 신청한 계정입니다. 누구인지 확인한 뒤 승인하세요. 이름은 가입 때 적은 것이 들어가 있고, 아래 「사용자」 표에서 고칠 수 있습니다. 승인하지 않으면 로그인해도 아무 화면도 열리지 않습니다." }),
+      el("div", { class: "tablewrap" }, [el("table", { class: "holds admin list nocard", id: "pending-table" }, [
+        el("thead", {}, [el("tr", {}, ["가입 때 적은 이름", "이메일", "가입한 날", ""].map(function (h) { return el("th", { text: h }); }))]),
+        el("tbody", {}, list.map(function (a) { var i = accounts.indexOf(a); return el("tr", { id: "pend-" + i }, [
+          el("td", { text: a.signup || "(이름 없음)" }), el("td", { text: a.email }), el("td", { class: "hint", text: a.joined ? String(a.joined).slice(0, 10) : "" }),
+          el("td", { class: "acts" }, [el("button", { type: "button", class: "primary", id: "ok-staff-" + i, disabled: busy, text: "직원으로 승인", onclick: function () { approve(a, "staff"); } }),
+            UI.confirmButton("관리자로 승인", "한 번 더 누르면 관리자", function () { approve(a, "owner"); }, { id: "ok-owner-" + i, disabled: busy })])]); }))])])]);
   }
   function accountsView() {
     var tb = el("tbody");
@@ -51,9 +71,9 @@ window.HanetteUI.screen("admin", "admin", function (box, ctx) {
         el("td", {}, [el("button", { type: "button", id: "acc-save-" + i, disabled: busy, text: "저장", onclick: function () { saveAccount(a); } })])]));
     });
     return el("div", { class: "inner" }, [el("h2", { text: "사용자" }),
-      el("p", { class: "hint", text: "관리자는 모든 화면을 씁니다. 직원은 아래에서 켜 둔 화면만 씁니다. 「등록 안 됨」으로 바꾸면 로그인은 되어도 아무 화면도 열리지 않습니다. 내 역할은 여기서 바꿀 수 없습니다(잠기는 일을 막으려고)." }),
+      el("p", { class: "hint", text: "관리자는 모든 화면을 씁니다. 직원은 아래에서 켜 둔 화면만 씁니다. 「승인 대기」로 바꾸면 로그인은 되어도 아무 화면도 열리지 않습니다. 내 역할은 여기서 바꿀 수 없습니다(잠기는 일을 막으려고)." }),
       el("div", { class: "tablewrap" }, [el("table", { class: "holds admin list", id: "acc-table" }, [el("thead", {}, [el("tr", {}, ["로그인 이메일", "이름", "역할", "마지막 비밀번호 로그인", ""].map(function (h) { return el("th", { text: h }); }))]), tb])]),
-      el("p", { class: "hint", text: "새 로그인 계정은 Supabase 화면(Authentication → Users → Add user)에서 만듭니다. 만든 뒤 여기를 새로 고치면 「등록 안 됨」으로 나타나니, 이름과 역할을 정해 저장합니다." })]);
+      el("p", { class: "hint", text: "새 계정은 로그인 화면의 「회원가입」으로 신청합니다. 신청하면 맨 위 「승인 대기」에 나타납니다." })]);
   }
   function rulesView() {
     var tb = el("tbody");
@@ -82,7 +102,7 @@ window.HanetteUI.screen("admin", "admin", function (box, ctx) {
     if (!accounts) { box.appendChild(el("section", { class: "panel" }, [el("p", { class: err ? "warn" : "hint", role: "status", text: err ? "불러오지 못했습니다: " + err : "불러오는 중입니다." })])); return; }
     box.appendChild(el("div", { class: "stack" }, [
       UI.note("admin-note", note, bad),
-      accountsView(), rulesView()]));
+      pendingView(), accountsView(), rulesView()].filter(Boolean)));
     var f = keep && document.getElementById(keep); if (f) f.focus();
   }
   render();

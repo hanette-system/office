@@ -53,26 +53,76 @@
   }
   var db = window.supabase.createClient(cfg.url, cfg.publishableKey);
 
+  // 로그인 · 회원가입(97장 뒤 · 0026): 가입한 계정은 관리자가 승인(사용자 화면에서 역할을 정함)하기 전까지 「승인 대기」 — 서버가 모든 자료를 0줄로 막는다.
+  var joinMode = false;
   function loginView(message) {
     who.textContent = "";
+    var note = el("p", { class: "warn", role: "alert", id: "login-note", text: message || "" });
+    var tabs = el("div", { class: "seg", role: "tablist", "aria-label": "로그인 또는 회원가입" }, [["로그인", false, "tab-login"], ["회원가입", true, "tab-join"]].map(function (t) {
+      return el("button", { type: "button", id: t[2], role: "tab", class: joinMode === t[1] ? "on" : "", "aria-selected": joinMode === t[1] ? "true" : "false", text: t[0],
+        onclick: function () { if (joinMode !== t[1]) { joinMode = t[1]; loginView(); } } });
+    }));
+    if (joinMode) { show([joinForm(tabs, note)]); return; }
     var email = el("input", { type: "email", id: "email", autocomplete: "username", required: true });
     var pass = el("input", { type: "password", id: "pass", autocomplete: "current-password", required: true });
-    var note = el("p", { class: "warn", role: "alert", text: message || "" });
     var btn = el("button", { type: "submit", class: "primary", text: "로그인" });
     var form = el("form", { class: "panel center", onsubmit: function (e) {
       e.preventDefault(); btn.disabled = true; note.textContent = "";
       db.auth.signInWithPassword({ email: email.value.trim(), password: pass.value }).then(function (r) {
         btn.disabled = false;
-        if (r.error) { note.textContent = "로그인하지 못했습니다. 이메일과 비밀번호를 확인해 주세요."; pass.value = ""; }
+        if (r.error) { note.textContent = /confirm/i.test(r.error.message || "") ? "이메일 확인이 아직 안 되었습니다. 가입할 때 받은 메일의 확인 링크를 먼저 눌러 주세요." : "로그인하지 못했습니다. 이메일과 비밀번호를 확인해 주세요."; pass.value = ""; }
       });
     } }, [
-      el("h2", { text: "로그인" }),
+      tabs, el("h2", { text: "로그인" }),
       UI.field("이메일", email),
       UI.field("비밀번호", pass),
       note, el("div", { class: "row" }, [btn]),
-      el("p", { class: "hint", text: "계정은 관리자가 만들어 드립니다. 직접 가입할 수 없습니다." })
+      el("p", { class: "hint", text: "계정이 없으면 「회원가입」으로 신청하세요. 관리자가 승인하면 쓸 수 있습니다." })
     ]);
     show([form]);
+  }
+  function joinForm(tabs, note) {
+    var name = el("input", { type: "text", id: "join-name", autocomplete: "name", maxlength: "40", required: true });
+    var email = el("input", { type: "email", id: "join-email", autocomplete: "email", required: true });
+    var pass = el("input", { type: "password", id: "join-pass", autocomplete: "new-password", minlength: "8", required: true });
+    var pass2 = el("input", { type: "password", id: "join-pass2", autocomplete: "new-password", required: true });
+    var btn = el("button", { type: "submit", class: "primary", id: "join-go", text: "가입 신청" });
+    return el("form", { class: "panel center", id: "join-form", onsubmit: function (e) {
+      e.preventDefault(); note.textContent = ""; note.className = "warn";
+      var n = name.value.trim();
+      if (!n) { note.textContent = "이름을 넣어 주세요. 관리자가 누구인지 알아볼 수 있게 실명을 적어 주세요."; return; }
+      if (pass.value.length < 8) { note.textContent = "비밀번호는 8자 이상으로 넣어 주세요."; return; }
+      if (pass.value !== pass2.value) { note.textContent = "비밀번호 확인이 다릅니다. 같은 비밀번호를 두 번 넣어 주세요."; pass2.value = ""; return; }
+      btn.disabled = true;
+      db.auth.signUp({ email: email.value.trim(), password: pass.value, options: { data: { name: n }, emailRedirectTo: location.origin + location.pathname } }).then(UI.ok).then(function (d) {
+        btn.disabled = false; pass.value = pass2.value = "";
+        // 세션이 오면 onAuthStateChange 가 「승인 대기」 화면으로 넘긴다. 이메일 확인을 켜 두었으면 세션 없이 온다.
+        if (!d || !d.session) { joinMode = false; loginView(); var t = document.getElementById("login-note"); if (t) { t.className = "hint"; t.textContent = "가입 신청을 받았습니다. 메일함의 확인 링크를 누른 뒤 로그인해 주세요. 관리자가 승인하면 쓸 수 있습니다."; } }
+      }, function (e) {
+        btn.disabled = false; pass.value = pass2.value = "";
+        var m = UI.fail(e);
+        note.textContent = /not allowed|disabled/i.test(m) ? "지금은 가입을 받지 않습니다. 관리자에게 문의해 주세요."
+          : /already|registered|exists/i.test(m) ? "이미 가입된 이메일입니다. 「로그인」으로 들어가 주세요."
+          : /password/i.test(m) ? "비밀번호가 너무 쉽습니다. 더 길게, 숫자와 글자를 섞어 넣어 주세요."
+          : /rate|too many|seconds/i.test(m) ? "잠시 뒤에 다시 해 주세요(가입 시도가 너무 잦습니다)."
+          : "가입하지 못했습니다: " + m;
+      });
+    } }, [
+      tabs, el("h2", { text: "회원가입" }),
+      UI.field("이름", name), UI.field("이메일", email), UI.field("비밀번호 (8자 이상)", pass), UI.field("비밀번호 확인", pass2),
+      note, el("div", { class: "row" }, [btn]),
+      el("p", { class: "hint", text: "가입하면 「승인 대기」가 됩니다. 관리자가 직원이나 관리자로 승인하기 전까지는 아무 화면도 열리지 않습니다." })
+    ]);
+  }
+  // 승인 대기: 로그인은 되었지만 members 에 줄이 없다
+  function pendingView(session) {
+    var meta = session.user.user_metadata || {};
+    show([el("section", { class: "panel center", id: "pending" }, [
+      el("h2", { text: "승인 대기 중입니다" }),
+      el("p", { text: (meta.name ? meta.name + " 님, " : "") + "가입은 되었습니다. 관리자가 승인하면 바로 쓸 수 있습니다." }),
+      el("p", { class: "hint", text: "관리자에게 가입했다고 알려 주세요. 승인된 뒤 「다시 확인」을 누르면 들어갑니다." }),
+      el("div", { class: "row" }, [el("button", { type: "button", class: "primary", id: "pending-again", text: "다시 확인", onclick: function () { enter(session); } }),
+        el("button", { type: "button", id: "pending-out", text: "로그아웃", onclick: function () { db.auth.signOut(); } })])])]);
   }
 
   var nav = document.getElementById("nav"), navOwn = document.getElementById("nav-own");
@@ -311,9 +361,7 @@
     // 구성원인지 먼저 본다. 구성원이 아니면 표마다 잠금 때문에 0줄만 보인다.
     db.from("members").select("name, role").eq("user_id", session.user.id).maybeSingle().then(function (r) {
       if (r.error) { status.textContent = "서버에 닿지 못했습니다: " + r.error.message; return; }
-      if (!r.data) {
-        status.textContent = "로그인은 되었지만 구성원으로 등록되어 있지 않습니다. 관리자에게 등록을 부탁해 주세요."; return;
-      }
+      if (!r.data) { drawWho("승인 대기", whoEmail); pendingView(session); return; }
       // 화면별 권한을 읽는다. 표가 아직 없으면(서버 준비 전) 전처럼 구성원이면 다 쓴다.
       db.from("access_rules").select("key, staff").then(function (a) {
         rules = null;
