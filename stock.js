@@ -374,7 +374,7 @@ window.HanetteUI.screen("stock", "stock", function (box, ctx) {
       function tryAt(i) {
         if (i >= ss.length) return null;
         // tm 에서 받은 줄 · tm 전용 공간의 줄은 가져오지 않는다(54장 · 서버도 막는다)
-        return db.from("inv_lines").select(cols("place_id, product_id, qty") + (has13 ? ", source" : "")).eq("sheet_id", ss[i].id).order("id").then(ok).then(function (ls) {
+        return db.from("inv_lines").select(cols("place_id, product_id, qty, note") + (has13 ? ", source" : "")).eq("sheet_id", ss[i].id).order("id").then(ok).then(function (ls) {
           ls = ls.filter(function (l) { return !isTm(l) && !tmPlace(l.place_id); });
           return ls.length ? { from: ss[i], lines: ls } : tryAt(i + 1);
         });
@@ -383,11 +383,11 @@ window.HanetteUI.screen("stock", "stock", function (box, ctx) {
     }).then(function (found) {
       if (!found) { busy = false; toast("가져올 직전 기록이 없습니다."); render(); return; }
       return ensureSheet().then(function (s) {
-        return db.from("inv_lines").insert(found.lines.map(function (l) { norm(l); return Object.assign({ sheet_id: s.id, place_id: l.place_id, product_id: l.product_id, qty: num(l.qty), note: "", counted_by: who }, dateCols(l.made, l.exp)); }))
+        return db.from("inv_lines").insert(found.lines.map(function (l) { norm(l); return Object.assign({ sheet_id: s.id, place_id: l.place_id, product_id: l.product_id, qty: num(l.qty), note: l.note || "", counted_by: who }, dateCols(l.made, l.exp)); }))
           .select(lineCols(LINE)).then(ok);
       }).then(function (ls) {
         busy = false; lines = lines.concat(ls.map(norm));
-        toast(short(found.from.count_date) + " " + PHASE[found.from.phase] + " 기록 " + ls.length + "줄을 가져왔습니다. 달라진 수량만 고쳐 주세요."); render();
+        toast(short(found.from.count_date) + " " + PHASE[found.from.phase] + " 기록 " + ls.length + "줄을 가져왔습니다(특이사항 " + ls.filter(function (l) { return l.note; }).length + "줄 포함). 달라진 수량 · 특이사항만 고쳐 주세요."); render();
       });
     }).then(null, function (e) { busy = false; toast("가져오지 못했습니다: " + fail(e), true); render(); });
   }

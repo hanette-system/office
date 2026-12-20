@@ -286,6 +286,10 @@ table.inv { width: 100%; border-collapse: collapse; }
 table.inv th { text-align: left; color: var(--muted); font-size: var(--fs-small); font-weight: var(--fw-medium); padding: 2px var(--sp-1); white-space: nowrap; }
 table.inv td { padding: 3px var(--sp-1); vertical-align: middle; white-space: nowrap; }
 table.inv td.grow { width: 40%; min-width: 140px; }
+/* 98장: 세기 표의 특이사항 칸은 좁게(남는 너비는 제품 칸이 가진다) */
+.stock table.inv.card2 td.k-note { width: 16%; }
+.stock table.inv.card2 td.k-prod { width: 30%; }
+.stock table.inv.card2 td.k-prod select { max-width: none; width: 100%; }
 table.inv td.grow input { width: 100%; }
 table.inv td.num input { width: 88px; text-align: right; }
 table.inv select { max-width: 220px; }
@@ -494,14 +498,14 @@ td.pface, .products table.plist tr.pick td.pface { background: var(--face); }
   .stock table.inv.cardtable > tbody > tr > td.k-made { grid-column: 3; grid-row: 1; }
   .stock table.inv.cardtable > tbody > tr > td.k-exp { grid-column: 4; grid-row: 1; }
   .stock table.inv.cardtable > tbody > tr > td.k-unk { grid-column: 5; grid-row: 1; align-items: flex-start; }
-  .stock table.inv.cardtable > tbody > tr > td.k-note { grid-column: 1 / 3; grid-row: 2; }
-  .stock table.inv.cardtable > tbody > tr > td.k-dd { grid-column: 3; grid-row: 2; }
-  .stock table.inv.cardtable > tbody > tr > td.k-by { grid-column: 4; grid-row: 2; }
-  .stock table.inv.cardtable > tbody > tr > td.k-del { grid-column: 5; grid-row: 2; flex-direction: row; justify-content: flex-end; align-items: center; gap: var(--sp-2); white-space: nowrap; }
+  .stock table.inv.cardtable > tbody > tr > td.k-note { grid-column: 1; grid-row: 2; }
+  .stock table.inv.cardtable > tbody > tr > td.k-dd { grid-column: 2; grid-row: 2; }
+  .stock table.inv.cardtable > tbody > tr > td.k-by { grid-column: 3; grid-row: 2; }
+  .stock table.inv.cardtable > tbody > tr > td.k-del { grid-column: 4 / 6; grid-row: 2; flex-direction: row; justify-content: flex-end; align-items: center; gap: var(--sp-2); white-space: nowrap; }
   .stock table.inv.cardtable > tbody > tr > td.k-del .disbtn { display: inline-flex; margin: 0; }
   .stock table.inv.cardtable > tbody > tr > td.k-del::before, .stock table.inv.cardtable > tbody > tr > td.k-add::before { content: none !important; }
   .stock table.inv.cardtable > tbody > tr > td.k-del, .stock table.inv.cardtable > tbody > tr > td.k-add, .stock table.inv.cardtable > tbody > tr > td.k-by, .stock table.inv.cardtable > tbody > tr > td.k-dd { align-self: end; }
-  .stock table.inv.cardtable > tbody > tr.addrow > td.k-add { grid-column: 3 / 6; grid-row: 2; align-items: stretch; }
+  .stock table.inv.cardtable > tbody > tr.addrow > td.k-add { grid-column: 2 / 6; grid-row: 2; align-items: stretch; }
   .stock table.inv.cardtable > tbody > tr.disline { display: block; padding-block: var(--sp-2); border-top: 0; }
   .stock table.inv.cardtable > tbody > tr:not(.disline) > td:empty { display: none; }
   .stock table.inv.cardtable .bx.under { position: static; min-height: var(--bx-room); text-align: right; }
