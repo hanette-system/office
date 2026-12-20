@@ -90,6 +90,7 @@
     todo: ["할 일 · 달력", "오늘 할 일과 주문에서 나온 포장 · 전달을 한곳에서 봅니다."],
     attend: ["직원 출퇴근", "출근 · 퇴근을 이름 줄의 단추로 남기고, 달마다 일한 시간을 봅니다."],
     crm: ["고객", "주문한 고객과 주문 내역을 봅니다. 관리자만 봅니다."],
+    plan: ["주간 계획", "거래처마다 한 주에 필요한 물량을 적고, 정기 · 비정기를 합쳐 생산할 총 리터를 봅니다. 관리자만 봅니다."],
     admin: ["사용자 · 권한 관리", "누가 들어오고, 직원에게 어느 화면을 열지 정합니다."]
   };
   // 주소 읽기: #화면/탭
@@ -118,16 +119,16 @@
   function can(key) { return !!member && (member.role === "owner" || (!rules && key !== "board") || (!!rules && rules[key] === true)); }
   // 관리자용 화면(docs/SHELL-DESIGN.md 19장): 직원에게는 열려 있지 않아 관리자만 보는 화면. 맨 위 줄과 홈에서 오른쪽에 따로 모은다.
   function staffOpen(key) { return rules ? rules[key] === true : key !== "board"; }
-  function ownPage(page) { return page === "admin" || page === "crm" || !(NEED[page] || []).some(staffOpen); }
+  function ownPage(page) { return page === "admin" || page === "crm" || page === "plan" || !(NEED[page] || []).some(staffOpen); }
   function ownPages(keys) { return member && member.role === "owner" ? keys.filter(ownPage) : []; }
-  function canPage(page) { return page === "admin" || page === "crm" ? !!member && member.role === "owner" : (NEED[page] || []).some(can); }
+  function canPage(page) { return page === "admin" || page === "crm" || page === "plan" ? !!member && member.role === "owner" : (NEED[page] || []).some(can); }
 
   // 맨 위 줄은 화면을 넘길 때마다 새로 그려지므로, 마지막으로 그린 모습(쓸 수 있는 화면 · 이름)을 이 창에 기억해 두었다가
   // 서버 답을 기다리지 않고 바로 그린다. 그래야 줄이 사라졌다 나타나며 흔들리지 않는다. 로그아웃하면 지운다.
   var BAR_KEY = "hanette.bar", bar = null;
   try { bar = JSON.parse(sessionStorage.getItem(BAR_KEY) || "null"); if (!bar || !Array.isArray(bar.pages)) bar = null; } catch (e) { bar = null; }
   // 맨 위 메뉴: PAGES 의 화면은 모두 여기 있어야 한다(tools/check-ui.sh 가 견준다 — 매뉴얼 인쇄가 빠져 있던 구멍을 막음)
-  var LINKS = [["orders", "주문"], ["manual", "매뉴얼"], ["print", "인쇄"], ["stock", "재고"], ["products", "제품"], ["board", "개선사항"], ["buy", "구매"], ["gorders", "일반주문"], ["todo", "할 일"], ["attend", "출퇴근"], ["crm", "고객"], ["admin", "관리"]];
+  var LINKS = [["orders", "주문"], ["manual", "매뉴얼"], ["print", "인쇄"], ["stock", "재고"], ["products", "제품"], ["board", "개선사항"], ["buy", "구매"], ["gorders", "일반주문"], ["todo", "할 일"], ["attend", "출퇴근"], ["crm", "고객"], ["plan", "주간 계획"], ["admin", "관리"]];
   function keepBar() {
     if (!member) return;
     var pgs = LINKS.map(function (l) { return l[0]; }).filter(canPage);
@@ -239,7 +240,8 @@
       ["gorders", "gorders/", "8", "일반 주문", "전화 · 문자 · 쪽지로 받은 주문을 적고, 전달하는 날까지 챙깁니다."],
       ["todo", "todo/", "9", "할 일 · 달력", "오늘 할 일과 주문에서 나온 포장 · 전달을 한곳에서 봅니다."],
       ["attend", "attend/", "11", "직원 출퇴근", "출근 · 퇴근을 이름 줄의 단추로 남기고, 달마다 일한 시간을 봅니다."],
-      ["crm", "crm/", "10", "고객", "주문한 고객과 주문 내역을 봅니다. 관리자만 봅니다."]
+      ["crm", "crm/", "10", "고객", "주문한 고객과 주문 내역을 봅니다. 관리자만 봅니다."],
+      ["plan", "plan/", "12", "주간 계획", "거래처마다 한 주에 필요한 물량을 적고, 정기 · 비정기를 합쳐 생산할 총 리터를 봅니다. 관리자만 봅니다."]
     ].filter(function (d) { return canPage(d[0]); });
     if (member.role === "owner") doors.push(["admin", "admin/", "8", "사용자 · 권한 관리", "누가 들어오고 어떤 화면을 쓰는지 정합니다. 관리자만 봅니다."]);
     function door(d) {
