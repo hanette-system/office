@@ -67,6 +67,9 @@ window.HanetteUI.screen("stock", "stock", function (box, ctx) {
   var has13 = false;
   // has17 = 서버에 0017(tm 줄을 하네뜨에서만 고치기)이 있는가. 없으면 tm 줄은 읽기만 한다(54장 꼴 그대로).
   var has17 = false;
+  // has27 = 서버에 0027(공간마다 숨긴 제품 · inv_place_hidden)이 있는가. 없으면 「숨기기」만 안 보이고, 모든 제품이 0 줄로 나온다(100장).
+  var has27 = false, hidden = {};
+  function isHidden(place, pid) { return !!(hidden[place] && hidden[place][pid]); }
   function isTm(l) { return l.source === "tm"; }
   function tmPlace(id) { return places.some(function (p) { return p.id === id && p.tm_only; }); }
   var SHEET = "id, count_date, phase, note, done, done_by";
@@ -90,6 +93,9 @@ window.HanetteUI.screen("stock", "stock", function (box, ctx) {
     if (l.made && shelf[l.product_id] != null) return addDays(l.made, shelf[l.product_id]);
     return null;
   }
+  // 특이사항 고르기(101장): 자주 쓰는 말은 칸을 누르면 목록에서 고른다(직접 적어도 된다). 화면에 목록 하나(datalist)를 두고 특이사항 칸마다 잇는다.
+  var NOTE_OPTS = ["마트 다녀옴"];
+  function noteList() { return el("datalist", { id: "inv-note-opts" }, NOTE_OPTS.map(function (t) { return el("option", { value: t }); })); }
   function dateText(l) { var a = []; if (l.made) a.push("생산 " + l.made); if (l.exp) a.push("소비 " + l.exp); return a.length ? a.join(" · ") : "모름"; }
 
   /* ---------- 읽기 ---------- */
@@ -109,7 +115,8 @@ window.HanetteUI.screen("stock", "stock", function (box, ctx) {
       }),
       db.from("inv_lines").select("made_date").limit(1).then(function (r) { return !r.error; }),
       db.from("inv_lines").select("checked, discard_qty").limit(1).then(ok).then(function () { return db.from("inv_sheets").select("skipped").limit(1).then(ok); }).then(function () { return true; }, function () { return false; }),
-      db.from("inv_lines").select("tm_qty, tm_edited, tm_changed").limit(1).then(ok).then(function () { return true; }, function () { return false; })
+      db.from("inv_lines").select("tm_qty, tm_edited, tm_changed").limit(1).then(ok).then(function () { return true; }, function () { return false; }),
+      db.from("inv_place_hidden").select("place_id, product_id").then(ok).then(null, function () { return null; })
     ]).then(function (r) {
       if (!mine()) return;
       dual = r[3]; has16 = r[4]; has13 = r[0].tm; has17 = has13 && r[5];
@@ -118,6 +125,7 @@ window.HanetteUI.screen("stock", "stock", function (box, ctx) {
       products = r[2].slice().sort(function (a, b) { return (a.sort_order || 0) - (b.sort_order || 0) || a.id - b.id; });
       products.forEach(function (p, i) { pname[p.id] = p.name; shelf[p.id] = p.shelf_days; if (p.box_qty > 0) box1[p.id] = +p.box_qty; prank[p.id] = i; pface[p.id] = UI.face(p.color); });
       places.forEach(function (p) { plname[p.id] = p.name; });
+      has27 = !!r[6]; hidden = {}; (r[6] || []).forEach(function (h) { (hidden[h.place_id] = hidden[h.place_id] || {})[h.product_id] = 1; });
       loaded = true;
     });
   }
@@ -300,7 +308,7 @@ window.HanetteUI.screen("stock", "stock", function (box, ctx) {
     var made = el("input", { type: "date", id: "lm-" + l.id, "aria-label": "생산일", disabled: off }); made.value = l.made || "";
     var exp = el("input", { type: "date", id: "le-" + l.id, "aria-label": "소비기한", disabled: off }); exp.value = l.exp || "";
     var unk = el("input", { type: "checkbox", id: "lu-" + l.id, "aria-label": "생산일 · 소비기한 알 수 없음", disabled: off }); unk.checked = !l.made && !l.exp; made.disabled = exp.disabled = off || unk.checked;
-    var note = el("input", { type: "text", id: "ln-" + l.id, "aria-label": "특이사항", placeholder: "특이사항", disabled: off }); note.value = l.note || "";
+    var note = el("input", { type: "text", id: "ln-" + l.id, "aria-label": "특이사항", placeholder: "특이사항", list: "inv-note-opts", disabled: off }); note.value = l.note || "";
     function guard(fn) { return function () { if (!needWho(fn)) return; fn(); }; }
     prod.addEventListener("change", guard(function () { if (!prod.value) { render(); return; } saveLine(l, { product_id: +prod.value }, tr); }));
     qty.addEventListener("change", guard(function () { saveLine(l, { qty: qty.value }, tr); }));
@@ -319,11 +327,13 @@ window.HanetteUI.screen("stock", "stock", function (box, ctx) {
     [el("td", { class: "k-prod pn" + (pface[l.product_id] ? " pface" : ""), style: pface[l.product_id] || null }, [has16 ? el("div", { class: "pwrap" }, [checkCell(l, tr, off), prod]) : prod]), el("td", { class: "k-qty num" }, [qty, boxHint(prod, qty, "lb-" + l.id)]), el("td", { class: "k-made" }, [made]), el("td", { class: "k-exp" }, [exp]), el("td", { class: "k-unk unk" }, [unk]),
       el("td", { class: dd[1] + " k-dd", id: "dd-" + l.id, text: dd[0] }),
       el("td", { class: "k-note grow" }, [note]), el("td", { class: "k-by hint", id: "by-" + l.id, text: l.counted_by }),
-      el("td", { class: "k-del" }, [has16 ? discardButton(l, off) : null, off ? null : el("button", { type: "button", class: "quiet", text: "×", title: "이 줄 지우기", "aria-label": "이 줄 지우기", onclick: function () {
-        db.from("inv_lines").delete().eq("id", l.id).then(function (r) {
-          if (r.error) { toast("지우지 못했습니다: " + UI.why(r.error), true); return; }
-          lines.splice(lines.indexOf(l), 1); render();
-        });
+      el("td", { class: "k-del" }, [off ? null : el("button", { type: "button", class: "quiet plus1", id: "lx-" + l.id, text: "+", title: "같은 제품을 한 줄 더 넣습니다(날짜가 다를 때)", "aria-label": label(l.product_id) + " 한 줄 더",
+          onclick: function () { var key = l.place_id + "-" + l.product_id; extra[key] = true; focusNext = "xq-" + key; render(); } }),
+        has16 ? discardButton(l, off) : null, off ? null : el("button", { type: "button", class: "quiet", text: "×", title: "이 줄 지우기", "aria-label": "이 줄 지우기", onclick: function () {
+        db.from("inv_lines").delete().eq("id", l.id).then(ok).then(function () {
+          lines.splice(lines.indexOf(l), 1); keepUndo(l);
+          toast("「" + label(l.product_id) + "」 줄을 지웠습니다. 잘못 지웠으면 오른쪽 아래 「되돌리기」를 누르세요."); render();
+        }, function (e) { toast("지우지 못했습니다: " + fail(e), true); });
       } })])
     ].forEach(function (td) { if (td) tr.appendChild(td); });
     return tr;
@@ -336,7 +346,7 @@ window.HanetteUI.screen("stock", "stock", function (box, ctx) {
     var made = el("input", { type: "date", id: "am-" + place.id, "aria-label": "생산일" });
     var exp = el("input", { type: "date", id: "ae-" + place.id, "aria-label": "소비기한" });
     var unk = el("input", { type: "checkbox", id: "au-" + place.id, "aria-label": "생산일 · 소비기한 알 수 없음" });
-    var note = el("input", { type: "text", id: "an-" + place.id, placeholder: "특이사항", "aria-label": "특이사항" });
+    var note = el("input", { type: "text", id: "an-" + place.id, placeholder: "특이사항", list: "inv-note-opts", "aria-label": "특이사항" });
     // 넣던 값은 화면을 다시 그려도 남는다(작성자를 고르거나 다른 칸을 저장해도 지워지지 않게)
     var df = drafts[place.id] = drafts[place.id] || { prod: "", qty: "", made: "", exp: "", unk: false, note: "" };
     prod.value = df.prod; if (prod.value !== df.prod) df.prod = ""; qty.value = df.qty; made.value = df.made; exp.value = df.exp; unk.checked = df.unk; made.disabled = exp.disabled = df.unk; note.value = df.note;
@@ -364,6 +374,127 @@ window.HanetteUI.screen("stock", "stock", function (box, ctx) {
       el("td", { class: "k-add", colspan: "2" }, [el("button", { type: "button", class: "primary", id: "add-" + place.id, text: "더하기", onclick: add })])]);
   }
   var focusNext = null;
+  // 지우기 되돌리기(101장): 이 장(날짜 · 시작/끝)에서 × 로 지운 줄을 최근 것부터 10번까지 되살린다. 되살린 줄은 지우기 전 값(수량 · 날짜 · 특이사항 · 확인 · 폐기) 그대로다.
+  var undo = [], UNDO_MAX = 10;
+  var LINE_KEEP = ["sheet_id", "place_id", "product_id", "qty", "note", "counted_by", "date_kind", "lot_date", "made_date", "exp_date", "checked", "discard_qty"];
+  function keepUndo(l) {
+    var row = {}; LINE_KEEP.forEach(function (c) { if (l[c] !== undefined) row[c] = l[c]; });
+    undo.push({ row: row, at: date + "|" + phase }); if (undo.length > UNDO_MAX) undo.shift();
+  }
+  function undoList() { var at = date + "|" + phase; return undo.filter(function (u) { return u.at === at; }); }
+  function undoLast() {
+    var mine = undoList(); if (busy || !mine.length) return;
+    var u = mine[mine.length - 1]; busy = true;
+    db.from("inv_lines").insert(u.row).select(lineCols(LINE)).single().then(ok).then(function (l) {
+      busy = false; undo.splice(undo.indexOf(u), 1); lines.push(norm(l)); focusNext = "undo-del";
+      toast("「" + label(l.product_id) + "」 줄을 되살렸습니다." + (undoList().length ? " 더 되돌릴 수 있는 줄 " + undoList().length + "개." : "")); render();
+    }, function (e) { busy = false; toast("되돌리지 못했습니다: " + fail(e), true); render(); });
+  }
+  function undoButton() {
+    var n = undoList().length;
+    if (!n || locked()) return null;
+    return el("button", { type: "button", id: "undo-del", class: "undo", disabled: busy, title: "× 로 지운 줄을 최근 것부터 되살립니다", text: "↶ 되돌리기 (" + n + ")", onclick: undoLast });
+  }
+  // 0 줄(100장): 공간마다 쓰는 중인 제품이 모두 서고, 센 줄이 없는 제품은 수량 0 으로 보인다. 수량(0보다 큼)과 날짜(또는 「알 수 없음」)를 넣으면 그 자리에서 줄로 저장된다.
+  //   그 공간에서 숨긴 제품(0027)은 0 줄로 나오지 않는다. 센 줄이 있으면 숨겼어도 그 줄은 보인다.
+  var zdrafts = {};
+  function zeroIds(place, mine) {
+    var has = {}; mine.forEach(function (l) { has[l.product_id] = 1; });
+    return products.filter(function (p) { return p.active !== false && !has[p.id] && !isHidden(place.id, p.id); }).map(function (p) { return p.id; });
+  }
+  // 센 줄과 0 줄을 한 표에: 기본 순서면 제품 순서대로 끼워 넣고, 칸으로 줄을 세웠으면 0 줄은 아래에 둔다
+  function withZeros(ls, zs, place) {
+    var out, i = 0;
+    if (csort.key) out = ls.map(function (l) { return { l: l }; }).concat(zs.map(function (z) { return { z: z }; }));
+    else {
+      out = [];
+      ls.forEach(function (l) { while (i < zs.length && rank(zs[i]) < rank(l.product_id)) out.push({ z: zs[i++] }); out.push({ l: l }); });
+      while (i < zs.length) out.push({ z: zs[i++] });
+    }
+    // 「+」로 연 빈 줄: 그 제품의 마지막 줄 바로 아래
+    Object.keys(extra).forEach(function (key) {
+      var pp = key.split("-"); if (+pp[0] !== place.id) return;
+      var pid = +pp[1], last = -1; out.forEach(function (x, j) { if (x.l && x.l.product_id === pid) last = j; });
+      if (last < 0) { delete extra[key]; return; }
+      out.splice(last + 1, 0, { x: pid });
+    });
+    return out;
+  }
+  // 같은 제품 한 줄 더(101장 · 게시판 6번): 센 줄의 「+」 → 그 제품의 마지막 줄 아래에 빈 줄(ex). 날짜가 다른 같은 제품을 넣는다. 꼴과 저장은 0 줄과 같다.
+  var extra = {};
+  function zeroRow(place, pid, ex) {
+    var k = place.id + "-" + pid, off = locked(), P = ex ? "x" : "z", dk = P + k;
+    if (ex && off) return null;
+    var tr = el("tr", { class: "zero" + (ex ? " extra" : ""), id: (ex ? "extra-" : "zero-") + k, "data-pid": pid });
+    var name = el("td", { class: "k-prod pn" + (pface[pid] ? " pface" : ""), style: pface[pid] || null }, [has16 ? el("div", { class: "pwrap" }, [el("span", { class: "chkgap" }), el("span", { class: "zname", text: label(pid) })]) : el("span", { class: "zname", text: label(pid) })]);
+    if (off) {
+      [name, el("td", { class: "k-qty num" }, [el("span", { id: "zq-" + k, text: "0" })]), el("td", { class: "k-made" }), el("td", { class: "k-exp" }), el("td", { class: "k-unk" }), el("td", { class: "k-dd" }), el("td", { class: "k-note" }), el("td", { class: "k-by" }), el("td", { class: "k-del" })].forEach(function (td) { tr.appendChild(td); });
+      return tr;
+    }
+    var df = zdrafts[dk] = zdrafts[dk] || { qty: ex ? "" : "0", made: "", exp: "", unk: false, note: "" };
+    var qty = el("input", { type: "number", id: P + "q-" + k, placeholder: "수량", min: "0", step: "any", inputmode: "decimal", "aria-label": label(pid) + " 수량" }); qty.value = df.qty;
+    var made = el("input", { type: "date", id: P + "m-" + k, "aria-label": "생산일" }); made.value = df.made;
+    var exp = el("input", { type: "date", id: P + "e-" + k, "aria-label": "소비기한" }); exp.value = df.exp;
+    var unk = el("input", { type: "checkbox", id: P + "u-" + k, "aria-label": "생산일 · 소비기한 알 수 없음" }); unk.checked = df.unk; made.disabled = exp.disabled = df.unk;
+    var note = el("input", { type: "text", id: P + "n-" + k, placeholder: "특이사항", list: "inv-note-opts", "aria-label": "특이사항" }); note.value = df.note;
+    var say = el("td", { class: "k-dd hint", id: P + "s-" + k });
+    var zbx = el("span", { class: "bx under", id: P + "b-" + k });
+    var dimUp = dim([made, exp]);
+    function keep() { df.qty = qty.value; df.made = made.value; df.exp = exp.value; df.unk = unk.checked; df.note = note.value; if (df.qty === (ex ? "" : "0") && !df.made && !df.exp && !df.unk && !df.note.trim()) delete zdrafts[dk]; else zdrafts[dk] = df; }
+    function ready() { return num(qty.value) > 0 && (made.value || exp.value || unk.checked); }
+    function tell() { zbx.textContent = boxText(pid, qty.value); var need = num(qty.value) > 0 && !(made.value || exp.value || unk.checked); say.textContent = need ? "날짜를 넣어 주세요" : ""; say.className = (need ? "warn" : "hint") + " k-dd"; }
+    function save() {
+      keep(); tell();
+      if (!ready() || busy) return;
+      if (!needWho(save)) return;
+      if (!dual && made.value && exp.value) toast("서버 준비(SQL) 전이라 소비기한만 저장합니다.", true);
+      // 저장한 뒤에는 다음 0 줄의 수량 칸으로 간다
+      var nx = tr.nextElementSibling; while (nx && !nx.classList.contains("zero")) nx = nx.nextElementSibling;
+      var nq = nx && nx.querySelector("input[type=number]"), nextId = nq ? nq.id : null;
+      busy = true;
+      var row = Object.assign({ place_id: place.id, product_id: pid, qty: num(qty.value), note: note.value.trim(), counted_by: who }, dateCols(made.value, exp.value));
+      ensureSheet().then(function (s) { row.sheet_id = s.id; return db.from("inv_lines").insert(row).select(lineCols(LINE)).single().then(ok); })
+        .then(function (l) { busy = false; lines.push(norm(l)); delete zdrafts[dk]; if (ex) delete extra[k]; focusNext = nextId; render(); },
+          function (e) { busy = false; toast("저장하지 못했습니다: " + fail(e), true); render(); });
+    }
+    qty.addEventListener("focus", function () { if (qty.value === "0") qty.select(); });
+    [qty, made, exp, note].forEach(function (i) { i.addEventListener("input", function () { keep(); tell(); }); i.addEventListener("change", save); });
+    unk.addEventListener("change", function () { made.disabled = exp.disabled = unk.checked; if (unk.checked) { made.value = ""; exp.value = ""; } dimUp(); save(); });
+    qty.addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); if (ready()) save(); else if (num(qty.value) > 0) made.focus(); } });
+    [made, exp, note].forEach(function (i) { i.addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); save(); } }); });
+    tell();
+    [name, el("td", { class: "k-qty num" }, [qty, zbx]), el("td", { class: "k-made" }, [made]), el("td", { class: "k-exp" }, [exp]), el("td", { class: "k-unk unk" }, [unk]), say,
+      el("td", { class: "k-note grow" }, [note]), el("td", { class: "k-by" }),
+      el("td", { class: "k-del" }, [ex ? el("button", { type: "button", class: "quiet", id: "xc-" + k, text: "취소", title: "이 빈 줄을 닫습니다", onclick: function () { delete extra[k]; delete zdrafts[dk]; render(); } })
+        : has27 ? el("button", { type: "button", class: "quiet zhide", id: "zh-" + k, text: "숨기기", title: "이 공간에서 이 제품을 0 줄로 보이지 않게 합니다. 아래 「숨긴 제품」에서 다시 보이게 합니다.", onclick: function () { setHidden(place, pid, true); } }) : null])
+    ].forEach(function (td) { tr.appendChild(td); });
+    return tr;
+  }
+  // 숨기기 · 다시 보이기(0027): 모든 기기 · 모든 사람에게 같다. 센 줄은 건드리지 않는다.
+  var hideOpen = {};
+  function setHidden(place, pid, on) {
+    if (busy) return;
+    busy = true;
+    var q = on ? db.from("inv_place_hidden").insert({ place_id: place.id, product_id: pid, hidden_by: (who || "").slice(0, 40) })
+      : db.from("inv_place_hidden").delete().eq("place_id", place.id).eq("product_id", pid);
+    q.then(ok).then(function () {
+      busy = false;
+      if (on) { (hidden[place.id] = hidden[place.id] || {})[pid] = 1; delete zdrafts["z" + place.id + "-" + pid]; } else if (hidden[place.id]) delete hidden[place.id][pid];
+      toast(on ? "「" + label(pid) + "」을(를) " + place.name + "에서 숨겼습니다. 아래 「숨긴 제품」에서 다시 보이게 할 수 있습니다." : "「" + label(pid) + "」을(를) " + place.name + "에 다시 보이게 했습니다.");
+      focusNext = on ? null : "zq-" + place.id + "-" + pid; render();
+    }, function (e) { busy = false; toast((on ? "숨기지" : "다시 보이게 하지") + " 못했습니다: " + (/duplicate|unique/i.test(fail(e)) ? "이미 숨긴 제품입니다." : fail(e)), true); render(); });
+  }
+  function hiddenBox(place) {
+    if (!has27) return null;
+    var ids = products.filter(function (p) { return isHidden(place.id, p.id); }).map(function (p) { return p.id; });
+    if (!ids.length) return null;
+    var open = !!hideOpen[place.id];
+    return el("div", { class: "hidbox", id: "hidbox-" + place.id }, [
+      el("button", { type: "button", class: "quiet", id: "hid-toggle-" + place.id, "aria-expanded": open ? "true" : "false", text: "숨긴 제품 " + ids.length + "개 " + (open ? "접기" : "보기"), onclick: function () { hideOpen[place.id] = !open; render(); } }),
+      open ? el("div", { class: "hidlist" }, ids.map(function (pid) {
+        return el("span", { class: "hiditem" }, [el("span", { text: label(pid) }), el("button", { type: "button", id: "unhide-" + place.id + "-" + pid, text: "다시 보이기", onclick: function () { setHidden(place, pid, false); } })]);
+      })) : null]);
+  }
   // 직전 기록(바로 앞의 시작 또는 끝)을 그대로 가져와서, 달라진 곳만 고치게 한다
   function copyPrevious() {
     if (busy || !needWho(copyPrevious)) return;
@@ -483,6 +614,8 @@ window.HanetteUI.screen("stock", "stock", function (box, ctx) {
       has16 && lines.length ? el("span", { id: "chk-count", text: chkText() }) : null, has16 && disc > 0 ? el("span", { id: "disc-total", class: "bad", text: "폐기 " + fmt(disc) + "개" }) : null,
       skip ? el("span", { class: "bad", id: "skip-mark", text: "세지 못함" }) : null,
       sheet && sheet.done ? el("span", { class: "done", id: "done-mark", text: "마침" + (sheet.done_by ? " (" + sheet.done_by + ")" : "") }) : el("span", { class: "hint", text: "세는 중" })]));
+    kids.push(noteList(), calcButton());
+    var ub = undoButton(); if (ub) kids.push(ub);   // 오른쪽 아래(계산기 위)에 떠 있다 — 아래에서 지워도 바로 누른다
     if (locked()) kids.push(el("p", { class: "hint", text: "마친 기록입니다. 고칠 일이 있으면 관리자에게 알려 주세요." }));
     // 세지 못함(51장): 이 때(하루 시작 · 하루 끝)를 제대로 세지 못했다는 표시. 켜면 날짜별 보기 · 통계가 이 때의 수를 0 으로 읽지 않는다.
     if (has16) {
@@ -518,12 +651,13 @@ window.HanetteUI.screen("stock", "stock", function (box, ctx) {
       var mine = lines.filter(function (l) { return l.place_id === p.id; }), sum = 0;
       mine.forEach(function (l) { sum += num(l.qty); });
       if (cmode === "sum") { kids.push(placeSum(p, mine, sum)); return; }
-      var tb = el("tbody"); sorted(mine).forEach(function (l) { tb.appendChild(lineRow(l)); if (has16 && discOpen === l.id && !locked() && !isTm(l)) tb.appendChild(discRow(l, 9)); if (has17 && isTm(l) && tmOpen === l.id && !locked()) tb.appendChild(tmEditRow(l)); });
+      var zs = p.tm_only ? [] : zeroIds(p, mine);
+      var tb = el("tbody"); withZeros(sorted(mine), zs, p).forEach(function (x) { if (x.z || x.x) { var zr = zeroRow(p, x.z || x.x, !!x.x); if (zr) tb.appendChild(zr); return; } var l = x.l; tb.appendChild(lineRow(l)); if (has16 && discOpen === l.id && !locked() && !isTm(l)) tb.appendChild(discRow(l, 9)); if (has17 && isTm(l) && tmOpen === l.id && !locked()) tb.appendChild(tmEditRow(l)); });
       if (!locked() && !p.tm_only) tb.appendChild(addRow(p));
       kids.push(el("div", { class: "inner place" + (p.tm_only ? " tmplace" : ""), id: "place-" + p.id }, [
-        el("div", { class: "row", style: "justify-content:space-between" }, [el("h2", { text: p.name }), el("span", { class: "hint", text: mine.length + "줄 · " + fmt(sum) + "개" })]),
+        el("div", { class: "row", style: "justify-content:space-between" }, [el("h2", { text: p.name }), el("span", { class: "hint", id: "place-sum-" + p.id, text: mine.length + "줄 · " + fmt(sum) + "개" + (zs.length ? " · 0인 제품 " + zs.length + "가지" : "") })]),
         p.tm_only ? el("p", { class: "hint", id: "tm-note-" + p.id, text: "tm(사르르 재고 앱)에서 보낸 수가 자동으로 들어옵니다. " + (has17 ? "줄을 더할 수는 없고, 「수정」으로 고친 값은 하네뜨에만 남습니다." : "여기서는 넣거나 고치지 않습니다.") + (mine.length ? "" : " 이 때에 받은 줄이 없습니다.") }) : null,
-        p.tm_only && !mine.length ? null : el("div", { class: "tablewrap" }, [el("table", { class: "inv" + (p.tm_only ? " tmtable nocard" : " card2") }, [el("thead", {}, [el("tr", {}, [[has16 ? "확인 · 제품" : "제품", "prod"], ["수량", "qty"], ["생산일", "made"], ["소비기한", "exp"], ["알 수 없음"], [""], ["특이사항", "note"], ["작성자", "by"], [has16 ? "폐기" : ""]].filter(function (h, i) { return !p.tm_only || i < 4 || i === 5 || (has17 && i === 8); }).map(function (h) { return sortHead(!p.tm_only ? h[0] : h[0] === "확인 · 제품" ? "제품" : h[0] === "폐기" ? "" : h[0], h[1]); }))]), tb])])]));
+        p.tm_only && !mine.length ? null : el("div", { class: "tablewrap" }, [el("table", { class: "inv" + (p.tm_only ? " tmtable nocard" : " card2") }, [el("thead", {}, [el("tr", {}, [[has16 ? "확인 · 제품" : "제품", "prod"], ["수량", "qty"], ["생산일", "made"], ["소비기한", "exp"], ["알 수 없음"], [""], ["특이사항", "note"], ["작성자", "by"], [has16 ? "폐기" : ""]].filter(function (h, i) { return !p.tm_only || i < 4 || i === 5 || (has17 && i === 8); }).map(function (h) { return sortHead(!p.tm_only ? h[0] : h[0] === "확인 · 제품" ? "제품" : h[0] === "폐기" ? "" : h[0], h[1]); }))]), tb])]), p.tm_only ? null : hiddenBox(p)]));
     });
     return kids.concat(noteBox());
   }
@@ -920,6 +1054,73 @@ window.HanetteUI.screen("stock", "stock", function (box, ctx) {
       el("p", { class: "hint", text: "세는 제품은 서버의 제품 목록(쓰는 중인 제품)을 그대로 씁니다. 생산일로 센 재고의 소비기한은 제품의 소비기한 일수로 계산합니다." })];
   }
 
+  /* ---------- 계산기(101장) ---------- */
+  // 묶음으로 센 수를 더할 때(15+26 등): 오른쪽 아래 「계산기」 → 창 하나. 숫자 · + − × ÷ · 괄호 없이 곱셈 · 나눗셈 먼저.
+  // 창을 열기 직전에 누르던 수량 칸이 있으면 「○○ 수량에 넣기」로 그 칸에 넣고 저장까지 한다(그 칸에서 바꾼 것과 같다).
+  var calc = { open: false, expr: "", target: null, last: "" };
+  box.addEventListener("focusin", function (e) { var t = e.target; if (t && t.id && /^(lq|zq|xq|aq)-/.test(t.id)) calc.target = t.id; });
+  function calcEval(x) {
+    var toks = String(x).replace(/×/g, "*").replace(/÷/g, "/").replace(/−/g, "-").match(/\d+(?:\.\d+)?|\.\d+|[-+*/]/g);
+    if (!toks || toks.join("") !== String(x).replace(/×/g, "*").replace(/÷/g, "/").replace(/−/g, "-").replace(/\s+/g, "")) return NaN;
+    var terms = [], sign = 1, cur = null, op = null, want = true;
+    for (var i = 0; i < toks.length; i++) {
+      var t = toks[i];
+      if (want) {
+        if (t === "-" && cur === null && op === null) { sign = -sign; continue; }
+        if (!/^[\d.]/.test(t)) return NaN;
+        var v = parseFloat(t);
+        if (op === "*") cur *= v; else if (op === "/") { if (v === 0) return NaN; cur /= v; } else cur = v;
+        want = false; op = null;
+      } else {
+        if (t === "*" || t === "/") { op = t; want = true; }
+        else { terms.push(sign * cur); sign = t === "-" ? -1 : 1; cur = null; op = null; want = true; }
+      }
+    }
+    if (want) return NaN;
+    terms.push(sign * cur);
+    var sum = terms.reduce(function (a, b) { return a + b; }, 0);
+    return Math.round(sum * 100) / 100;
+  }
+  function calcTarget() { var t = calc.target && document.getElementById(calc.target); return t && !t.disabled && t.isConnected ? t : null; }
+  function calcName(t) { var tr = t.closest("tr"), pid = tr && (tr.dataset.pid || (tr.querySelector("select") || {}).value); return pid ? label(+pid) : "고른"; }
+  function calcClose() { calc.open = false; var m = document.getElementById("calc-modal"); if (m) m.remove(); var b = document.getElementById(calc.target || "calc-open") || document.getElementById("calc-open"); if (b) b.focus(); }
+  function calcDraw() {
+    var old = document.getElementById("calc-modal"); if (old) old.remove();
+    if (!calc.open) return;
+    var r = calc.expr ? calcEval(calc.expr) : NaN, t = calcTarget();
+    function press(k) {
+      if (k === "C") calc.expr = "";
+      else if (k === "⌫") calc.expr = calc.expr.slice(0, -1);
+      else if (k === "=") { if (!isNaN(r)) { calc.last = calc.expr + " = " + fmt(r); calc.expr = fmt(r); } }
+      else calc.expr = (calc.expr + k).slice(0, 80);
+      calcDraw(); var f = document.getElementById("calc-disp"); if (f) f.focus();
+    }
+    function put() {
+      if (!t || isNaN(r) || r < 0) return;
+      t.value = fmt(r); t.dispatchEvent(new Event("input", { bubbles: true })); t.dispatchEvent(new Event("change", { bubbles: true }));
+      var nm = calcName(t); calc.expr = ""; calc.last = ""; calcClose(); toast(nm + " 수량에 " + fmt(r) + "을(를) 넣었습니다.");
+    }
+    var disp = el("input", { type: "text", id: "calc-disp", inputmode: "none", "aria-label": "계산식", autocomplete: "off", value: calc.expr, placeholder: "예: 15+26" });
+    disp.value = calc.expr;
+    disp.addEventListener("input", function () { calc.expr = disp.value.replace(/[^0-9.+\-*/×÷−\s]/g, "").slice(0, 80); var c = disp.selectionStart; calcDraw(); var f = document.getElementById("calc-disp"); if (f) { f.focus(); try { f.setSelectionRange(c, c); } catch (e2) {} } });
+    disp.addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); if (t && !isNaN(r)) put(); else press("="); } });
+    var keys = ["7", "8", "9", "÷", "4", "5", "6", "×", "1", "2", "3", "−", "0", ".", "⌫", "+"];
+    var back = el("div", { class: "modal-back calc-back", id: "calc-modal", onclick: function (e) { if (e.target === e.currentTarget) calcClose(); }, onkeydown: function (e) { if (e.key === "Escape") calcClose(); } }, [
+      el("div", { class: "modal calc", role: "dialog", "aria-modal": "true", "aria-labelledby": "calc-title" }, [
+        el("div", { class: "row", style: "justify-content:space-between" }, [el("h2", { id: "calc-title", text: "계산기" }), el("button", { type: "button", class: "quiet", id: "calc-x", text: "×", "aria-label": "닫기", onclick: calcClose })]),
+        disp,
+        el("p", { class: "calc-out", id: "calc-out", role: "status", text: calc.expr ? (isNaN(r) ? "식을 마저 넣어 주세요" : "= " + fmt(r)) : (calc.last || "숫자와 + − × ÷ 를 누르세요") }),
+        el("div", { class: "calc-keys" }, keys.map(function (k) { return el("button", { type: "button", class: /[÷×−+]/.test(k) ? "op" : "", "data-k": k, text: k, "aria-label": k === "⌫" ? "한 글자 지우기" : k, onclick: function () { press(k); } }); })),
+        el("div", { class: "row calc-act" }, [
+          el("button", { type: "button", id: "calc-c", text: "C 지우기", onclick: function () { press("C"); } }),
+          el("button", { type: "button", id: "calc-eq", text: "=", onclick: function () { press("="); } }),
+          t ? el("button", { type: "button", class: "primary", id: "calc-put", disabled: isNaN(r) || r < 0, text: calcName(t) + " 수량에 넣기", onclick: put }) : el("span", { class: "hint", text: "수량 칸을 누른 뒤 열면 그 칸에 바로 넣을 수 있습니다." })])])]);
+    document.body.appendChild(back);
+  }
+  function calcButton() {
+    return el("button", { type: "button", class: "calc-fab", id: "calc-open", title: "계산기 (묶음 수 더하기)", text: "계산기", onclick: function () { calc.open = true; calc.expr = ""; calc.last = ""; calcDraw(); var f = document.getElementById("calc-disp"); if (f) f.focus(); } });
+  }
+
   /* ---------- 그리기 ---------- */
   function render() {
     var keep = focusNext || (document.activeElement && document.activeElement.id), t = tab(), ts = tabs();
@@ -938,7 +1139,7 @@ window.HanetteUI.screen("stock", "stock", function (box, ctx) {
   loadBase().then(render, function (e) { if (notReady(e)) missing = true; else loadErr = fail(e); render(); });
   // 적던 것: 「더하기」 줄에 넣던 값 · 저장하는 중 · 작성자를 묻는 중(고르기 전의 할 일이 걸려 있다)
   function dirty() {
-    return busy || !!pending || Object.keys(drafts).some(function (k) { var d = drafts[k]; return !!(d.prod || String(d.qty).trim() || d.made || d.exp || d.unk || String(d.note).trim()); });
+    return busy || !!pending || calc.open || Object.keys(zdrafts).length > 0 || Object.keys(drafts).some(function (k) { var d = drafts[k]; return !!(d.prod || String(d.qty).trim() || d.made || d.exp || d.unk || String(d.note).trim()); });
   }
   // 돌아올 때(적던 것이 없을 때만): 제품 · 공간 · 사람 목록과 그날 센 줄을 다시 읽는다. 다른 기기가 넣은 줄이 새로고침 없이 보이게 한다.
   // 세던 표는 「불러오는 중」으로 비우지 않고 답이 온 뒤에 바꿔 끼운다. 고른 작성자 · 날짜 · 시작/끝은 그대로 둔다. 다른 탭의 자료는 그 탭을 열 때 새로 읽는다.

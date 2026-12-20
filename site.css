@@ -1217,3 +1217,23 @@ label.check.needck input { width: 22px; height: 22px; min-height: 0; margin: 0; 
 #grade-pager button { min-width: 2.6rem; }
 #grade-pager .gap { padding: 0 var(--sp-1); }
 #grade-load > summary { cursor: pointer; padding: var(--sp-1) 0; }
+/* 100장: 재고 세기 0 줄 · 숨긴 제품 */
+.stock tr.zero .zname { flex: 1 1 auto; min-width: 0; white-space: normal; color: var(--muted); }
+.stock tr.zero input[type="number"] { color: var(--muted); }
+.stock tr.zero input[type="number"]:focus { color: inherit; }
+.stock .zhide { white-space: nowrap; }
+.stock .hidbox { margin-top: var(--sp-2); }
+.stock .hidlist { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin-top: var(--sp-2); }
+.stock .hiditem { display: inline-flex; align-items: center; gap: var(--sp-2); border: 1px solid var(--line); border-radius: var(--r-1); padding-block: var(--sp-1); padding-inline: var(--sp-2); }
+/* 101장: 되돌리기 · 같은 제품 한 줄 더 · 계산기 */
+.stock .undo { position: fixed; right: var(--sp-3); bottom: calc(var(--sp-3) + 56px); z-index: 25; border-radius: var(--r-pill); box-shadow: 0 6px 20px var(--shadow); font-weight: var(--fw-bold); background: var(--panel); }
+.stock .plus1 { font-weight: var(--fw-bold); min-width: var(--tap); }
+.stock tr.zero.extra td { background: var(--warn-soft); }
+.stock .calc-fab { position: fixed; right: var(--sp-3); bottom: var(--sp-3); z-index: 25; border-radius: var(--r-pill); box-shadow: 0 6px 20px var(--shadow); font-weight: var(--fw-bold); }
+.modal.calc { width: min(360px, 100%); }
+.modal.calc #calc-disp { font-size: var(--fs-strong); text-align: right; min-height: var(--tap); }
+.modal.calc .calc-out { text-align: right; font-size: var(--fs-strong); font-weight: var(--fw-bold); min-height: 1.5em; }
+.modal.calc .calc-keys { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--sp-2); }
+.modal.calc .calc-keys button { min-height: 52px; font-size: var(--fs-strong); }
+.modal.calc .calc-keys button.op { font-weight: var(--fw-bold); }
+.modal.calc .calc-act { justify-content: flex-end; flex-wrap: wrap; gap: var(--sp-2); }
