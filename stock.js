@@ -523,7 +523,7 @@ window.HanetteUI.screen("stock", "stock", function (box, ctx) {
       kids.push(el("div", { class: "inner place" + (p.tm_only ? " tmplace" : ""), id: "place-" + p.id }, [
         el("div", { class: "row", style: "justify-content:space-between" }, [el("h2", { text: p.name }), el("span", { class: "hint", text: mine.length + "줄 · " + fmt(sum) + "개" })]),
         p.tm_only ? el("p", { class: "hint", id: "tm-note-" + p.id, text: "tm(사르르 재고 앱)에서 보낸 수가 자동으로 들어옵니다. " + (has17 ? "줄을 더할 수는 없고, 「수정」으로 고친 값은 하네뜨에만 남습니다." : "여기서는 넣거나 고치지 않습니다.") + (mine.length ? "" : " 이 때에 받은 줄이 없습니다.") }) : null,
-        p.tm_only && !mine.length ? null : el("div", { class: "tablewrap" }, [el("table", { class: "inv" + (p.tm_only ? " tmtable nocard" : "") }, [el("thead", {}, [el("tr", {}, [[has16 ? "확인 · 제품" : "제품", "prod"], ["수량", "qty"], ["생산일", "made"], ["소비기한", "exp"], ["알 수 없음"], [""], ["특이사항", "note"], ["작성자", "by"], [has16 ? "폐기" : ""]].filter(function (h, i) { return !p.tm_only || i < 4 || i === 5 || (has17 && i === 8); }).map(function (h) { return sortHead(!p.tm_only ? h[0] : h[0] === "확인 · 제품" ? "제품" : h[0] === "폐기" ? "" : h[0], h[1]); }))]), tb])])]));
+        p.tm_only && !mine.length ? null : el("div", { class: "tablewrap" }, [el("table", { class: "inv" + (p.tm_only ? " tmtable nocard" : " card2") }, [el("thead", {}, [el("tr", {}, [[has16 ? "확인 · 제품" : "제품", "prod"], ["수량", "qty"], ["생산일", "made"], ["소비기한", "exp"], ["알 수 없음"], [""], ["특이사항", "note"], ["작성자", "by"], [has16 ? "폐기" : ""]].filter(function (h, i) { return !p.tm_only || i < 4 || i === 5 || (has17 && i === 8); }).map(function (h) { return sortHead(!p.tm_only ? h[0] : h[0] === "확인 · 제품" ? "제품" : h[0] === "폐기" ? "" : h[0], h[1]); }))]), tb])])]));
     });
     return kids.concat(noteBox());
   }

@@ -20,7 +20,7 @@
     app.querySelectorAll("table").forEach(function (t) {
       if (t.classList.contains("nocard")) return;
       // 큰 화면에서는 아무것도 안 붙인다(붙어 있으면 뗀다) — 이름은 cardtable: 옛 배치 도구 .stack 과 겹쳐 29장에서 PC 표가 깨졌다
-      var form = phone.matches && !!t.querySelector("tbody input, tbody select, tbody button, tbody textarea");
+      var form = (phone.matches || (tab.matches && t.classList.contains("card2"))) && !!t.querySelector("tbody input, tbody select, tbody button, tbody textarea");
       if (t.classList.contains("cardtable") !== form) t.classList.toggle("cardtable", form);
       if (!form) return;
       var heads = [].map.call(t.querySelectorAll("thead tr:last-child th"), function (h) { return h.textContent.replace(/[▲▼]/g, "").trim(); });
@@ -33,7 +33,9 @@
     });
   }
   var phone = window.matchMedia("(max-width: 640px)");
-  if (phone.addEventListener) phone.addEventListener("change", function () { cards(); });
+  // 97장: 태블릿 세로(641~1040)에서는 class card2 를 준 표(재고 세기)만 두 줄 카드 — 제품 이름 칸을 넓게 쓴다
+  var tab = window.matchMedia("(min-width: 641px) and (max-width: 1040px)");
+  if (phone.addEventListener) { phone.addEventListener("change", function () { cards(); }); tab.addEventListener("change", function () { cards(); }); }
   var cardWait = 0;
   new MutationObserver(function () { if (!cardWait) cardWait = requestAnimationFrame(function () { cardWait = 0; cards(); }); }).observe(app, { childList: true, subtree: true });
   function show(nodes) { app.textContent = ""; nodes.forEach(function (n) { if (n) app.appendChild(n); }); }
