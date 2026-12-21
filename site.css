@@ -1237,3 +1237,5 @@ label.check.needck input { width: 22px; height: 22px; min-height: 0; margin: 0; 
 .modal.calc .calc-keys button { min-height: 52px; font-size: var(--fs-strong); }
 .modal.calc .calc-keys button.op { font-weight: var(--fw-bold); }
 .modal.calc .calc-act { justify-content: flex-end; flex-wrap: wrap; gap: var(--sp-2); }
+/* 104장 덧: 받는 분 칸 아래 자동으로 뜨는 목록 */
+.name-sug { border: 1px solid var(--line); border-radius: var(--r-1); }

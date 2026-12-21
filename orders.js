@@ -634,6 +634,83 @@ window.HanetteOrders = function (app, DATA, API) {
     API.recent(q).then(function (rows) { pastBusy = false; pastRows = rows; pastNote = rows.length ? "고르면 아래 칸이 채워집니다(가장 최근 주문 기준 · " + rows.length + "명)." : "저장된 주문에서 찾지 못했습니다."; render(); },
       function (e) { pastBusy = false; pastRows = null; pastNote = "찾지 못했습니다: " + fail(e); pastBad = true; render(); });
   }
+  // 104장(회원님 12-22 「반복구매는 고객정보를 입력할 수 있고 그 사람을 누르면 그 설정이 송장입력을 위한 양식에 들어와야해 · 주문자 주소, 전 주문 기록 리스트 중 선택」):
+  //   반복주문 고객(repeat_customers · 0030)을 고르면 건별주문 입력 창이 받는 분 · 전화 · 주소 · 메모 · 늘 사는 품목으로 채워지고,
+  //   그 분의 지난 주문 목록(이전 주문 불러오기)을 바로 띄워 하나를 고르면 품목이 그 주문대로 바뀐다. 담기 · 저장은 건별주문 그대로.
+  var rep = { rows: null, has: true, busy: false, err: "" }, curRep = null;
+  function repLoad(after, quiet) {   // quiet: 받는 분 칸에서 부를 때는 다시 그리지 않는다(치던 칸 · 목록이 그대로)
+    rep.busy = true; rep.err = "";
+    API.repList().then(function (rows) { rep.busy = false; rep.has = rows !== null; rep.rows = rows || []; if (after) after(); if (!quiet) render(); },
+      function (e) { rep.busy = false; rep.rows = []; rep.err = fail(e); if (!quiet) render(); });
+  }
+  function repLinesText(lines) { return (lines || []).map(function (l) { return l.label + " " + l.qty; }).join("\n"); }
+  // 품목 글: 한 줄에 「제품 이름 수량」(수량을 빼면 1). 제품 이름은 가르치기와 같은 찾기(findLabel).
+  function repLinesParse(text) {
+    var out = [], errs = [];
+    String(text || "").split(/\r?\n/).forEach(function (ln) {
+      var t = norm(ln); if (!t) return;
+      var m = t.match(/^(.*?)\s*[x×*]?\s*(\d{1,3})\s*(?:개|병|통|팩|봉|세트)?$/), name = m && m[1] ? m[1] : t, qty = m && m[1] ? parseInt(m[2], 10) : 1;
+      var f = findLabel(name); if (f.err) { errs.push(f.err); return; }
+      if (!(qty > 0)) { errs.push("「" + t + "」 수량을 1 이상으로 적어 주세요."); return; }
+      var same = out.filter(function (x) { return x.label === f.label; })[0];
+      if (same) same.qty += qty; else out.push({ label: f.label, qty: qty });
+    });
+    if (out.length > 30) errs.push("늘 사는 품목은 30가지까지입니다(지금 " + out.length + "가지).");   // 서버 check 와 같은 상한(감사 104 관찰)
+    return { lines: out, errs: errs };
+  }
+  function repPick(c) {
+    var n = cur.n;
+    cur = parse(""); cur.n = n;
+    cur.name = c.name; cur.phone = c.phone || ""; cur.zip = c.zip || ""; cur.addr = c.addr; cur.memo = c.memo || "";
+    var gone = 0;
+    cur.lines = (c.lines || []).filter(function (l) { if (itemByLabel[l.label]) return true; gone++; return false; }).map(function (l) { return { src: l.label, label: l.label, qty: l.qty }; });
+    curRaw = ""; curParsed = null; curRep = c.id;
+    var dg = String(c.phone || "").replace(/\D/g, "");
+    pastQ = dg.length >= 4 ? dg.slice(-4) : c.name; pastRows = null;
+    modal = { kind: "phone" };
+    pastNote = c.name + " 님 정보를 채웠습니다." + (gone ? " 지금 없는 제품 " + gone + "가지는 뺐습니다." : "") + " 아래 지난 주문을 고르면 품목이 그 주문대로 바뀝니다.";
+    pastBad = !!gone; render();
+    if (API.recent) API.recent(pastQ).then(function (rows) { pastRows = rows; if (!rows.length) pastNote += " (저장된 지난 주문은 없습니다.)"; render(); }, function () {});
+  }
+  // 104장 덧(회원님 12-22 「이름만 치면 아래에 뜨는 방식」): 받는 분 칸에 두 글자 이상 치면 바로 아래에 맞는 반복 고객과 지난 주문의 받는 분이 뜬다.
+  //   반복 고객은 이미 읽어 둔 목록에서(처음 한 번 서버에서 읽음) 바로 거르고, 지난 주문은 잠깐 멈춘 뒤 서버에서 찾는다(이전 주문 불러오기와 같은 길).
+  //   줄을 누르면 반복 고객 = 고객 고르기와 같게 · 지난 주문 = 이전 주문 불러오기와 같게 채운다. 칸을 다시 그리지 않고 목록만 바꾼다(초점이 남는다).
+  var sugSeq = 0;
+  function nameField(started) {
+    var box = field("name", "받는 분", true, started), input = box.querySelector("input"), sug = el("ul", { class: "past-list name-sug", id: "name-sug", hidden: true });
+    input.setAttribute("autocomplete", "off");
+    function draw(q, reps, pasts) {
+      sug.textContent = "";
+      var items = reps.map(function (c) {
+        var tail = c.phone ? " · ···" + String(c.phone).replace(/\D/g, "").slice(-4) : "";
+        return el("li", {}, [el("button", { type: "button", class: "quiet", id: "name-sug-r" + c.id, text: "반복 고객 · " + c.name + tail + " · " + c.addr, onclick: function () { repPick(c); } })]);
+      }).concat((pasts || []).filter(function (p) { return !reps.some(function (c) { return c.name === p.name && c.addr === p.addr; }); }).slice(0, 8).map(function (p, i) {
+        var tail = p.phone ? " · ···" + String(p.phone).replace(/\D/g, "").slice(-4) : "";
+        return el("li", {}, [el("button", { type: "button", class: "quiet", id: "name-sug-p" + i, text: "지난 주문 · " + p.name + tail + " · " + p.addr, onclick: function () { pastPick(p); } })]);
+      }));
+      items.forEach(function (x) { sug.appendChild(x); });
+      sug.hidden = !items.length || norm(input.value) !== q;
+    }
+    function look() {
+      var q = norm(input.value), my = ++sugSeq;
+      if (q.length < 2) { sug.hidden = true; return; }
+      var lq = q.toLowerCase(), reps = (rep.rows || []).filter(function (c) { return c.name.toLowerCase().indexOf(lq) >= 0; }).slice(0, 8);
+      draw(q, reps, null);
+      setTimeout(function () {
+        if (my !== sugSeq || !API.recent) return;
+        API.recent(q).then(function (rows) { if (my === sugSeq) draw(q, (rep.rows || []).filter(function (c) { return c.name.toLowerCase().indexOf(lq) >= 0; }).slice(0, 8), rows); }, function () {});
+      }, 300);
+    }
+    if (API && API.recent) {
+      input.addEventListener("input", function () { if (API.repList && rep.rows === null && !rep.busy) repLoad(look, true); look(); });
+      input.addEventListener("keydown", function (e) { if (e.key === "Escape" && !sug.hidden) { e.stopPropagation(); sug.hidden = true; } });
+    }
+    return el("div", { class: "name-wrap" }, [box, sug]);
+  }
+  function repForm(base, back) {
+    base = base || {};
+    return { kind: "repedit", id: base.id || null, back: back, f: { name: base.name || "", phone: base.phone || "", zip: base.zip || "", addr: base.addr || "", memo: base.memo || "", lines: repLinesText(base.lines) } };
+  }
   function pastPick(p) {
     pastBusy = true; render();
     API.one(p.channel, p.orderNo).then(function (o) {
@@ -1119,7 +1196,8 @@ window.HanetteOrders = function (app, DATA, API) {
         chanRow("naver", "네이버", count("naver"), [upButton("up-naver", "올리기", "naver"), getBtn("naver"), saveBtn("naver")]),
         chanRow("idus", "아이디어스", count("idus"), [upButton("up-idus", "올리기", "idus"), getBtn("idus"), saveBtn("idus")]),
         chanRow("coupang", "쿠팡", count("coupang"), [upButton("up-coupang", "올리기", "coupang"), getBtn("coupang"), saveBtn("coupang")]),
-        chanRow("repeat", "반복주문", "", [el("span", { class: "hint", text: "미정" })], true),
+        API && API.repList ? chanRow("repeat", "반복주문", "", [el("button", { type: "button", id: "in-repeat", text: "고객 고르기", onclick: function () { modal = { kind: "rep", q: "" }; repLoad(); render(); } })])
+          : chanRow("repeat", "반복주문", "", [el("span", { class: "hint", text: "미정" })], true),
         chanRow("phone", "건별주문", count("phone"), [el("button", { type: "button", id: "in-phone", text: "입력하기", onclick: function () { teachLoad(); if (!guard(function () { modal = { kind: "phone" }; render(); })) { modal = { kind: "phone" }; render(); } } }), getBtn("phone"), saveBtn("phone")])
       ]),
       fileBusy && !modal ? el("p", { class: "hint", role: "status", text: "파일을 읽는 중입니다." }) : null,
@@ -1332,7 +1410,7 @@ window.HanetteOrders = function (app, DATA, API) {
         chanRow("naver", "네이버", cnt(fn), [outBtn("out-naver", fn, "네이버발송", "naver")]),
         chanRow("idus", "아이디어스", cnt(fi), [outBtn("out-idus", fi, "아이디어스발송", "idus")]),
         chanRow("coupang", "쿠팡", cnt(fc), [outBtn("out-coupang", fc, "쿠팡발송", "coupang")]),
-        chanRow("repeat", "반복주문", "", [el("span", { class: "hint", text: "미정" })], true),
+        chanRow("repeat", "반복주문", "", [el("span", { class: "hint", text: API && API.repList ? "건별주문 줄로 나갑니다" : "미정" })], true),   // 104장: 반복주문은 건별주문으로 담겨 저장된다
         chanRow("phone", "건별주문", cnt(ph), [outBtn("out-phone", ph, "건별주문송장", "phone")])
       ]),
       fileBusy && !modal ? el("p", { class: "hint", role: "status", text: "파일을 읽는 중입니다." }) : null,
@@ -1588,7 +1666,7 @@ window.HanetteOrders = function (app, DATA, API) {
         tx,
         el("div", { class: "row" }, [el("button", { type: "button", id: "phone-read", text: "글 읽기", onclick: function () { cur = parse(tx.value); curRaw = tx.value; curParsed = snap(cur); curParsedRaw = tx.value; render(); } }),
           el("button", { type: "button", text: "지어낸 카톡 글 넣기", onclick: function () { curRaw = SAMPLE; cur = parse(SAMPLE); render(); } })]),
-        field("name", "받는 분", true, started), field("phone", "전화", true, started), field("zip", "우편번호", false), field("addr", "주소", true, started), field("memo", "배송 메모", false),
+        nameField(started), field("phone", "전화", true, started), field("zip", "우편번호", false), field("addr", "주소", true, started), field("memo", "배송 메모", false),
         el("label", { class: "row", for: "phone-etc" }, [etcBox, el("span", { text: " 직접 적는 품목 (맞춤 제품 · 기타 · AS 부품 · 서류 등)" })]),
         etcPart,
         el("h2", { text: cur.etc ? "품목 (목록 제품 · 없으면 비워 둠)" : "품목" }), lines,
@@ -1617,8 +1695,11 @@ window.HanetteOrders = function (app, DATA, API) {
           var n = Math.max(1, Math.min(50, cur.n || 1));
           for (var i = 0; i < n; i++) { seq++; singles.push({ channel: "phone", orderNo: stamp() + "-" + seq, name: cur.name, zip: cur.zip, addr: cur.addr, phone: cur.phone, memo: cur.memo, lines: cur.lines.map(function (l) { return { src: l.src, label: l.label, qty: l.qty }; }), etc: cur.etc ? { text: cur.etc.text.trim(), box: cur.etc.box } : null, left: [] }); }
           logParse(snap(cur)); curParsed = null; curParsedRaw = "";
-          cur = parse(""); curRaw = ""; modal = null; sel = "phone"; notes = []; say("건별주문 " + n + "건을 담았습니다." + (n > 1 ? " 받는 분은 같고 택배는 " + n + "개로 따로 나갑니다. 상품이 다른 건은 목록의 「고치기」로 바꿔 주세요." : "")); render();
+          cur = parse(""); curRaw = ""; curRep = null; modal = null; sel = "phone"; notes = []; say("건별주문 " + n + "건을 담았습니다." + (n > 1 ? " 받는 분은 같고 택배는 " + n + "개로 따로 나갑니다. 상품이 다른 건은 목록의 「고치기」로 바꿔 주세요." : "")); render();
         } }), close(),
+          API && API.repSave && rep.has ? el("button", { type: "button", class: "quiet", id: "rep-from-cur", text: curRep ? "반복 고객 정보 고치기" : "반복 고객으로 저장", title: "지금 칸의 받는 분 · 주소 · 품목을 반복주문 고객으로 남깁니다", onclick: function () {
+            var b = { id: curRep, name: cur.name, phone: cur.phone, zip: cur.zip, addr: cur.addr, memo: cur.memo, lines: cur.lines.filter(function (l) { return l.label; }).map(function (l) { return { label: l.label, qty: l.qty }; }) };
+            modal = repForm(b, modal); render(); } }) : null,
           isOwner && API && API.teachList ? el("button", { type: "button", class: "quiet", id: "teach-open", text: "학습 일지", title: "글 읽기 학습 일지 · 가르치기(관리자)", onclick: function () { modal = { kind: "teach", back: modal, text: "" }; plogLoad(); teachLoad(); render(); } }) : null,
           isOwner && API && API.parseLogs ? el("button", { type: "button", class: "quiet", id: "plog-open", text: "고친 기록", title: "글 읽기 결과를 고친 기록(관리자)", onclick: function () { modal = { kind: "plog", back: modal }; plogLoad(); render(); } }) : null])];
       wide = true;
@@ -1655,6 +1736,59 @@ window.HanetteOrders = function (app, DATA, API) {
             m.busy = true; m.sure = false; render();
             API.parseLogClear().then(function () { plogLoad(); }, function (e) { m.busy = false; m.err = fail(e); render(); }); } }),
           el("button", { type: "button", id: "plog-back", class: "primary", text: "돌아가기", onclick: back })])];
+    }
+    else if (m.kind === "rep") {
+      var rq = norm(m.q).toLowerCase(), rd = rq.replace(/\D/g, "");
+      var rl = (rep.rows || []).filter(function (c) { return !rq || c.name.toLowerCase().indexOf(rq) >= 0 || c.addr.toLowerCase().indexOf(rq) >= 0 || (rd.length >= 3 && String(c.phone || "").replace(/\D/g, "").indexOf(rd) >= 0); });
+      var rqIn = el("input", { type: "search", id: "rep-q", placeholder: "이름 · 전화 · 주소로 찾기", "aria-label": "반복주문 고객 찾기", value: m.q || "" });
+      rqIn.addEventListener("input", function () { m.q = rqIn.value; var at = rqIn.selectionStart; render(); var x = document.getElementById("rep-q"); if (x) { x.focus(); try { x.setSelectionRange(at, at); } catch (e) {} } });
+      kids = [el("h2", { id: "modal-title", text: "반복주문 고객" }),
+        el("p", { class: "hint", text: "고객을 누르면 건별주문 입력 창이 그 분의 받는 분 · 전화 · 주소 · 메모 · 늘 사는 품목으로 채워지고, 지난 주문 목록이 함께 뜹니다." }),
+        !rep.has ? el("p", { class: "warn", id: "rep-no30", text: "서버에 반복주문 고객 표가 아직 없습니다. 관리자가 서버 준비를 마친 뒤에 쓸 수 있습니다." }) : null,
+        rep.err ? el("p", { class: "warn", text: "불러오지 못했습니다: " + rep.err }) : null,
+        rep.has ? el("div", { class: "row" }, [rqIn, el("button", { type: "button", id: "rep-new", class: "primary", text: "새 고객", onclick: function () { modal = repForm(null, m); render(); } })]) : null,
+        rep.busy && !rep.rows ? el("p", { class: "hint", role: "status", text: "불러오는 중입니다." }) :
+        rep.has && !rl.length ? el("p", { class: "hint", id: "rep-none", text: (rep.rows || []).length ? "찾는 고객이 없습니다." : "아직 등록한 고객이 없습니다. 「새 고객」으로 넣거나, 건별주문 입력 창에서 「반복 고객으로 저장」을 눌러 주세요." }) :
+        rep.has ? el("ul", { class: "past-list", id: "rep-list" }, rl.map(function (c) {
+          var tail = c.phone ? " · ···" + String(c.phone).replace(/\D/g, "").slice(-4) : "", items = (c.lines || []).map(function (l) { return l.label + " " + l.qty; }).join(", ");
+          return el("li", { class: "row" }, [el("button", { type: "button", class: "quiet", id: "rep-pick-" + c.id, text: c.name + tail + " · " + c.addr + (items ? " · " + items : ""), onclick: function () { repPick(c); } }),
+            el("button", { type: "button", class: "quiet", id: "rep-edit-" + c.id, text: "고치기", onclick: function () { modal = repForm(c, m); render(); } })]); })) : null,
+        el("div", { class: "row" }, [close()])];
+      wide = true;
+    }
+    else if (m.kind === "repedit") {
+      var rf = m.f, rin = function (k, label, need, ph) {
+        var x = el("input", { type: "text", id: "rep-f-" + k, value: rf[k], placeholder: ph || "" }); x.addEventListener("input", function () { rf[k] = x.value; });
+        return UI.field(label, x, need && m.tried && !norm(rf[k]) ? "miss" : "");
+      };
+      var rla = el("textarea", { id: "rep-f-lines", rows: "4", "aria-label": "늘 사는 품목", placeholder: "한 줄에 「제품 이름 수량」 · 예: 딸기 2" }); rla.value = rf.lines;
+      rla.addEventListener("input", function () { rf.lines = rla.value; });
+      var repBack = function () { modal = m.back; if (modal && modal.kind === "rep") repLoad(); render(); };
+      kids = [el("h2", { id: "modal-title", text: m.id ? "반복주문 고객 고치기" : "반복주문 고객 넣기" }),
+        rin("name", "받는 분", true), rin("phone", "전화", false, "010-0000-0000"), rin("zip", "우편번호", false), rin("addr", "주소", true), rin("memo", "배송 메모", false),
+        UI.field("늘 사는 품목 (한 줄에 「제품 이름 수량」)", rla, ""),
+        m.msg ? el("p", { id: "rep-msg", class: m.bad ? "warn" : "hint", role: "status", text: m.msg }) : null,
+        m.sure ? el("p", { class: "warn", text: rf.name + " 님을 반복주문 고객에서 지웁니다. 저장한 주문은 그대로 남습니다. 한 번 더 누르면 지워집니다." }) : null,
+        el("div", { class: "row" }, [
+          el("button", { type: "button", id: "rep-save", class: "primary", disabled: m.busy, text: "저장", onclick: function () {
+            m.tried = true; var pl = repLinesParse(rf.lines);
+            if (!norm(rf.name) || !norm(rf.addr)) { m.msg = "받는 분과 주소를 적어 주세요."; m.bad = true; render(); return; }
+            if (pl.errs.length) { m.msg = "품목: " + pl.errs.join(" / "); m.bad = true; render(); return; }
+            var rec = { name: norm(rf.name).slice(0, 40), phone: norm(rf.phone).slice(0, 20), zip: norm(rf.zip).slice(0, 10), addr: norm(rf.addr).slice(0, 200), memo: norm(rf.memo).slice(0, 200), lines: pl.lines };
+            m.busy = true; m.msg = ""; render();
+            API.repSave(m.id, rec).then(function (rows) {
+              m.busy = false; var saved = rows && rows[0];
+              if (!saved) { m.msg = "저장되지 않았습니다(이 계정으로는 할 수 없습니다)."; m.bad = true; render(); return; }
+              if (m.back && m.back.kind === "phone") { curRep = saved.id; modal = m.back; pastNote = saved.name + " 님을 반복주문 고객으로 저장했습니다."; pastBad = false; }
+              else { modal = m.back; repLoad(); }
+              render();
+            }, function (e) { m.busy = false; m.msg = "저장하지 못했습니다: " + fail(e); m.bad = true; render(); }); } }),
+          m.id && isOwner ? el("button", { type: "button", id: "rep-del", class: m.sure ? "danger" : "", disabled: m.busy, text: m.sure ? "정말 지우기" : "지우기", onclick: function () {
+            if (!m.sure) { m.sure = true; render(); return; }
+            m.busy = true; m.sure = false; render();
+            API.repDel(m.id).then(function () { if (curRep === m.id) curRep = null; m.busy = false; modal = m.back && m.back.kind === "rep" ? m.back : { kind: "rep", q: "" }; repLoad(); },
+              function (e) { m.busy = false; m.msg = "지우지 못했습니다: " + fail(e); m.bad = true; render(); }); } }) : null,
+          el("button", { type: "button", id: "rep-back", disabled: m.busy, text: "돌아가기", onclick: repBack })])];
     }
     else if (m.kind === "teach") {
       // 102장: 학습 일지(관리자) — 고친 기록 요약 · 가르치기 칸 · 지금 쓰는 가르침(기록에 몇 번 나왔는지)

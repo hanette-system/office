@@ -192,7 +192,7 @@
   function keepBar() {
     if (!member) return;
     var pgs = LINKS.map(function (l) { return l[0]; }).filter(canPage);
-    bar = { pages: pgs, own: ownPages(pgs), board: canPage("board"), dev: isDev(), v1: dev === true, who: member.name + " · " + roleName(), email: whoEmail, big: big };
+    bar = { pages: pgs, own: ownPages(pgs), board: can("board"), dev: isDev(), v1: dev === true, who: member.name + " · " + roleName(), email: whoEmail, big: big };
     try { sessionStorage.setItem(BAR_KEY, JSON.stringify(bar)); } catch (e) {}
   }
   function dropBar() { bar = null; try { sessionStorage.removeItem(BAR_KEY); } catch (e) {} }
@@ -248,7 +248,7 @@
   var memo = { open: false, text: "", busy: false, note: "", bad: false, ask: false }, memoNode = null;
   function drawMemo() {
     if (memoNode) { memoNode.remove(); memoNode = null; }
-    if (!(member ? canPage("board") : bar && bar.board)) { memo.open = false; return; }   // 게시판 화면에서도 둔다(화면마다 맨 위 줄이 같다)
+    if (!(member ? can("board") : bar && bar.board)) { memo.open = false; return; }   // 104장(회원님 «개선 메모는 두자»): 개선메모 단추는 v2 에서도 둔다(게시판 화면은 개발자만)   // 게시판 화면에서도 둔다(화면마다 맨 위 줄이 같다)
     var kids = [], host = document.querySelector("header > .row");
     if (!host) return;
     kids.push(el("button", { type: "button", class: "memo-fab", id: "memo-fab", "aria-expanded": memo.open ? "true" : "false", title: "개선사항 메모", "aria-label": "개선메모", onclick: function () { if (memo.open) { closeMemo(); return; } memo.open = true; memo.note = ""; drawMemo(); var t = document.getElementById("memo-text"); if (t) t.focus(); } }, [el("span", { text: "✎" }), el("span", { class: "lbl", text: " 개선메모" })]));

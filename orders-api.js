@@ -34,6 +34,8 @@ window.HanetteUI.screen("orders", "orders", function (box, ctx) {
     });
   }
   // 주문을 서버에 남기고 읽는 길. 쓰기는 서버 함수 둘(save_orders · save_tracking)로만 한다: 한 묶음이 통째로 들어가거나 통째로 안 들어간다.
+  // 서버에 그 표가 아직 없는가(SQL 적용 전): 102장 가르치기 · 104장 반복주문 고객이 쓴다
+  function noTable(r) { var e = r.error; return !!e && (e.code === "42P01" || e.code === "PGRST205" || /does not exist|schema cache/i.test(e.message || "")); }
   function ordersApi() {
     function ok(r) {
       if (r.error) {
@@ -153,11 +155,24 @@ window.HanetteUI.screen("orders", "orders", function (box, ctx) {
           db.from("channel_aliases").select("id, source_text, item_id").eq("channel", "phone").order("id"),
           db.from("items").select("id, label")
         ]).then(function (r) {
-          var none = r[0].error && (r[0].error.code === "42P01" || r[0].error.code === "PGRST205" || /does not exist|schema cache/i.test(r[0].error.message || ""));
+          var none = noTable(r[0]);
           var label = {}; ok(r[2]).forEach(function (i) { label[i.id] = i.label; });
           return { rules: none ? null : ok(r[0]), aliases: ok(r[1]).map(function (a) { return { id: a.id, src: a.source_text, label: label[a.item_id] || "" }; }) };
         });
       },
+      // 104장(회원님 12-22 「반복구매는 고객정보를 입력할 수 있고 그 사람을 누르면 그 설정이 송장입력을 위한 양식에 들어와야해」): 반복주문 고객(0030).
+      //   읽기 · 넣기 · 고치기 = 주문 취합을 쓰는 사람 · 지우기 = 관리자(서버 정책). 표가 아직 없으면 repList 가 null.
+      repList: function () {
+        return db.from("repeat_customers").select("id, name, phone, zip, addr, memo, lines, updated_at").order("name").then(function (r) {
+          if (noTable(r)) return null;
+          return ok(r);
+        });
+      },
+      repSave: function (id, rec) {
+        var q = id ? db.from("repeat_customers").update(Object.assign({}, rec, { updated_at: new Date().toISOString() })).eq("id", id) : db.from("repeat_customers").insert(rec);
+        return q.select("id, name, phone, zip, addr, memo, lines, updated_at").then(ok);
+      },
+      repDel: function (id) { return db.from("repeat_customers").delete().eq("id", id).then(ok); },
       teachAdd: function (kind, body) { return db.from("parse_teach").insert({ kind: kind, body: body }).select("id, kind, body, made_at").then(ok); },
       teachDel: function (id) { return db.from("parse_teach").delete().eq("id", id).then(ok); },
       aliasDel: function (id) { return db.from("channel_aliases").delete().eq("id", id).eq("channel", "phone").then(ok); },
