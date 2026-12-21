@@ -738,7 +738,15 @@ window.HanetteOrders = function (app, DATA, API) {
     API.logParse({ raw: curParsedRaw.slice(0, 4000), parsed: a, final: fin, changed: ch }).then(null, function () { /* 기록은 덧일 — 실패해도 담기는 그대로 */ });
   }
   function info(title, text) { modal = { kind: "info", title: title, text: text }; }
-  function tab() { var h = window.HanetteRoute.tab("orders"); return h === "post" || ((h === "find" || h === "prep" || h === "grade") && API) ? h : "pre"; }
+  function tab() { var h = window.HanetteRoute.tab("orders"); return h === "post" || ((h === "find" || h === "prep" || h === "grade") && API) || (h === "items" && hasItems()) ? h : "pre"; }
+  // 103장(회원님 12-21 「관련 기능은 제품 리스트만 있지? 그것만 탭중 하나로 넣어줘」): 제품 등록 화면을 이 탭 안에 한 번 올리고, 다른 탭에 다녀와도 그대로 둔다(적던 것이 남는다).
+  var prodBox = null, prodInst = null;
+  function hasItems() { return !!(API && API.ctx && UI.screens && UI.screens.products); }
+  function itemsView() {
+    if (!prodBox) { prodBox = el("div", { class: "products", id: "orders-items" }); prodInst = UI.screens.products.mount(prodBox, API.ctx) || {}; }
+    else if (prodInst.show) prodInst.show();
+    return prodBox;
+  }
   // 임시 탭(회원님 12-16 · 한 번 쓰고 뗄 것): 아이디어스 「고객등급」 파일을 넣는 곳을 주문 올리는 곳과 따로 둔다. 파일을 고르면 「지난 주문 수 넣기」 창이 그 내용으로 열린다 — 서버로는 그 창의 「서버에 넣기」를 눌러야 간다.
   var gradeNote = "", gradeBad = false;
   // 76장(회원님 12-16 「아이디어스 고객 등급 확인하기라는 탭을 만들어서 눈으로 볼 수 있고, 검색도 할 수 있게」): 보기 · 찾기. 읽기만 한다.
@@ -1794,9 +1802,9 @@ window.HanetteOrders = function (app, DATA, API) {
     app.textContent = "";
     pick = el("input", { type: "file", id: "file", multiple: true, hidden: true, accept: ".xlsx,.xls,.csv,.txt", "aria-label": "올릴 파일" });
     pick.addEventListener("change", function () { pickFiles(pick.files, pickExpect); });
-    var body = t === "post" ? postView() : t === "find" ? findView() : t === "prep" ? prepView() : t === "grade" ? gradeLook() : preView();
+    var body = t === "post" ? postView() : t === "find" ? findView() : t === "prep" ? prepView() : t === "grade" ? gradeLook() : t === "items" ? itemsView() : preView();
     app.appendChild(el("div", { class: "tabwrap" }, [
-      UI.tabs("orders", "주문 취합 화면", [["pre", "전처리"], ["post", "후처리"], API ? ["prep", "발송 준비표"] : null, API ? ["find", "저장된 주문"] : null, API ? ["grade", "아이디어스 고객등급", "tab-grade"] : null], t),
+      UI.tabs("orders", "주문 취합 화면", [["pre", "전처리"], ["post", "후처리"], API ? ["prep", "발송 준비표"] : null, API ? ["find", "저장된 주문"] : null, API ? ["grade", "아이디어스 고객등급", "tab-grade"] : null, hasItems() ? ["items", "제품 리스트", "tab-items"] : null], t),
       el("section", { class: "panel tabbody", ondragover: function (e) { if (t === "pre" || t === "post") e.preventDefault(); }, ondrop: function (e) { if (t !== "pre" && t !== "post") return; e.preventDefault(); if (e.dataTransfer) pickFiles(e.dataTransfer.files, t === "post" ? "post" : "all"); } }, [body, pick])
     ]));
     if (modal) app.appendChild(modalView());
@@ -1814,7 +1822,7 @@ window.HanetteOrders = function (app, DATA, API) {
   if (TEST) { window.__parse = parse; window.__calc = calc; window.__state = function () { return allOrders().map(function (o) { return { ch: o.channel, no: o.orderNo, name: o.name, lines: o.lines, p: problems(o), c: calc(o) }; }); }; }
   render();
   // 적던 것: 올린 파일 · 붙여 넣은 글 · 건별주문 · 송장 파일 · 열린 창 · 저장하는 중
-  function dirty() { return busy || fileBusy || !!modal || tables.length > 0 || singles.length > 0 || trackings.length > 0 || idusForms.length > 0 || !!curRaw.trim() || Object.keys(edits).length > 0; }
+  function dirty() { return busy || fileBusy || !!modal || tables.length > 0 || singles.length > 0 || trackings.length > 0 || idusForms.length > 0 || !!curRaw.trim() || Object.keys(edits).length > 0 || !!(prodInst && prodInst.busy && prodInst.busy()); }
   // refresh(새 제품 자료): 적던 것이 없을 때만 셸 쪽(orders-api.js)이 부른다. 같은 DATA 를 채워 넣고 찾기 표를 다시 짓는다.
   teachLoad();
   return { busy: dirty, refresh: function (d) { DATA.items = d.items; DATA.names = d.names; DATA.aliases = d.aliases; DATA.boxes = d.boxes; index(); render(); } };

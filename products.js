@@ -205,7 +205,7 @@ window.HanetteUI.screen("products", "products", function (box, ctx) {
         el("label", { class: "check" }, [act, el("span", { text: "지금 만드는 제품 (끄면 재고 세기의 제품 고르기에서 빠집니다)" })])]),
       el("div", { class: "inner" }, [el("h2", { text: "가격" }), el("div", { class: "pform" }, [
         field("pf-price", "판매가 (원)", "price", { mode: "numeric" }), field("pf-whole", "납품가 (원)", "whole", { mode: "numeric" })])]),
-      ingsView(), processView(),
+      ingsView(), opts.canPage && !opts.canPage("manual") ? null : processView(),   // 103장: 매뉴얼이 숨은 사람(v2)에게는 제조 과정 칸을 숨긴다
       el("div", { class: "inner" }, [el("h2", { text: "메모" }), field("pf-note", "그 밖에 적어 둘 것", "note", { area: true, wide: true })]),
       el("div", { class: "row savebar" }, [el("button", { type: "button", class: "primary big", id: "pf-save", disabled: busy, text: busy ? "저장하는 중…" : "저장", onclick: save }),
         el("span", { class: "hint", text: "「저장」을 눌러야 서버에 남습니다." })])]);

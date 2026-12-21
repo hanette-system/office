@@ -166,14 +166,22 @@
     document.title = PAGE === "home" ? SITE : p[0] + " · " + SITE;
   }
   var held = {}, inst = {}, member = null, userId = null;   // held = 올려 둔 화면(이름 → 담는 칸) · inst = 그 화면이 mount 에서 돌려준 { busy, show }
+  // 103장 · v2 시작(회원님 12-21 「주문 취합 외로는 사이트 기능을 모두 하이드 · 내 권한을 개발자로 · 개발자만 모두 볼수 있게 · 일반 직원 모드도 없고」):
+  //   v2 화면 = 주문 취합 하나(제품 리스트는 그 안의 탭). 그 밖은 v1 화면 — 개발자(서버 site_devs 에 제 줄이 있는 사람 · SQL 0029)에게만 보인다.
+  //   보이기만 가른다. 서버 권한(관리자 · 표 정책)은 그대로다. site_devs 표가 아직 없으면 dev = null → 전처럼 관리자에게 모두 보인다.
+  var V2 = { orders: true }, dev = null;
+  // v1 화면이 열리는가: 0029 전(dev = null)에는 누구에게나 전처럼 · 0029 뒤에는 개발자에게만
+  function isDev() { return !!member && (dev === null || (dev === true && member.role === "owner")); }
+  function roleName() { return !member ? "" : dev === true ? "개발자" : member.role === "owner" ? "관리자" : "직원"; }
   var rules = null;   // { key: 직원에게 열렸는가 }. null = 서버에 권한 표가 아직 없음(그때는 전처럼 구성원이면 다 쓴다)
   var NEED = { orders: ["orders"], manual: ["manual"], print: ["print"], stock: ["inv_count", "inv_day", "inv_soon", "inv_stats"], products: ["products"], board: ["board"], buy: ["buy"], gorders: ["gorders"], todo: ["todo"], attend: ["attend"], crm: ["crm"] };
   function can(key) { return !!member && (member.role === "owner" || (!rules && key !== "board") || (!!rules && rules[key] === true)); }
   // 관리자용 화면(docs/SHELL-DESIGN.md 19장): 직원에게는 열려 있지 않아 관리자만 보는 화면. 맨 위 줄과 홈에서 오른쪽에 따로 모은다.
   function staffOpen(key) { return rules ? rules[key] === true : key !== "board"; }
   function ownPage(page) { return page === "admin" || page === "crm" || page === "plan" || !(NEED[page] || []).some(staffOpen); }
-  function ownPages(keys) { return member && member.role === "owner" ? keys.filter(ownPage) : []; }
-  function canPage(page) { return page === "admin" || page === "crm" || page === "plan" ? !!member && member.role === "owner" : (NEED[page] || []).some(can); }
+  // 103장: 개발자에게는 오른쪽 묶음 = v1 화면(개발자만) · 표가 없을 때(dev = null)는 전처럼 관리자용 화면
+  function ownPages(keys) { return member && member.role === "owner" && dev !== false ? keys.filter(dev === true ? function (k) { return !V2[k]; } : ownPage) : []; }
+  function canPage(page) { return (V2[page] || isDev()) && (page === "admin" || page === "crm" || page === "plan" ? !!member && member.role === "owner" : (NEED[page] || []).some(can)); }
 
   // 맨 위 줄은 화면을 넘길 때마다 새로 그려지므로, 마지막으로 그린 모습(쓸 수 있는 화면 · 이름)을 이 창에 기억해 두었다가
   // 서버 답을 기다리지 않고 바로 그린다. 그래야 줄이 사라졌다 나타나며 흔들리지 않는다. 로그아웃하면 지운다.
@@ -184,7 +192,7 @@
   function keepBar() {
     if (!member) return;
     var pgs = LINKS.map(function (l) { return l[0]; }).filter(canPage);
-    bar = { pages: pgs, own: ownPages(pgs), board: can("board"), who: member.name + " · " + (member.role === "owner" ? "관리자" : "직원"), email: whoEmail, big: big };
+    bar = { pages: pgs, own: ownPages(pgs), board: canPage("board"), dev: isDev(), v1: dev === true, who: member.name + " · " + roleName(), email: whoEmail, big: big };
     try { sessionStorage.setItem(BAR_KEY, JSON.stringify(bar)); } catch (e) {}
   }
   function dropBar() { bar = null; try { sessionStorage.removeItem(BAR_KEY); } catch (e) {} }
@@ -221,7 +229,7 @@
   function drawNav() {
     if (member) keepBar();
     drawMemo();
-    if (window.HanetteNotes) window.HanetteNotes.mount(db, !!(member || bar), userId || (bar && bar.email) || "");   // 내 메모(memo.js): 「개선메모」 왼쪽 · 구성원 누구나
+    if (window.HanetteNotes) window.HanetteNotes.mount(db, member ? isDev() : !!(bar && bar.dev), userId || (bar && bar.email) || "");   // 내 메모(memo.js): 「개선메모」 왼쪽 · 구성원 누구나
     var keys = member ? LINKS.map(function (l) { return l[0]; }).filter(canPage) : bar ? bar.pages : null;
     var own = !keys ? [] : member ? ownPages(keys) : Array.isArray(bar.own) ? bar.own : [];
     nav.textContent = ""; nav.hidden = !keys; navOwn.textContent = ""; navOwn.hidden = !own.length; nav.classList.toggle("joined", own.length > 0);
@@ -240,7 +248,7 @@
   var memo = { open: false, text: "", busy: false, note: "", bad: false, ask: false }, memoNode = null;
   function drawMemo() {
     if (memoNode) { memoNode.remove(); memoNode = null; }
-    if (!(member ? can("board") : bar && bar.board)) { memo.open = false; return; }   // 게시판 화면에서도 둔다(화면마다 맨 위 줄이 같다)
+    if (!(member ? canPage("board") : bar && bar.board)) { memo.open = false; return; }   // 게시판 화면에서도 둔다(화면마다 맨 위 줄이 같다)
     var kids = [], host = document.querySelector("header > .row");
     if (!host) return;
     kids.push(el("button", { type: "button", class: "memo-fab", id: "memo-fab", "aria-expanded": memo.open ? "true" : "false", title: "개선사항 메모", "aria-label": "개선메모", onclick: function () { if (memo.open) { closeMemo(); return; } memo.open = true; memo.note = ""; drawMemo(); var t = document.getElementById("memo-text"); if (t) t.focus(); } }, [el("span", { text: "✎" }), el("span", { class: "lbl", text: " 개선메모" })]));
@@ -295,7 +303,7 @@
       ["crm", "crm/", "10", "고객", "주문한 고객과 주문 내역을 봅니다. 관리자만 봅니다."],
       ["plan", "plan/", "12", "주간 계획", "거래처마다 한 주에 필요한 물량을 적고, 정기 · 비정기를 합쳐 생산할 총 리터를 봅니다. 관리자만 봅니다."]
     ].filter(function (d) { return canPage(d[0]); });
-    if (member.role === "owner") doors.push(["admin", "admin/", "8", "사용자 · 권한 관리", "누가 들어오고 어떤 화면을 쓰는지 정합니다. 관리자만 봅니다."]);
+    if (canPage("admin")) doors.push(["admin", "admin/", "8", "사용자 · 권한 관리", "누가 들어오고 어떤 화면을 쓰는지 정합니다. 관리자만 봅니다."]);
     function door(d) {
       return el("a", { class: "door", href: pageHref(d[0]), id: d[0] === "admin" ? "to-admin" : "door-" + d[0] }, [el("span", { class: "door-name", text: d[3] }), el("span", { class: "hint", text: d[4] })]);
     }
@@ -311,8 +319,8 @@
     // 문 줄은 모두 같은 높이(가장 긴 설명에 맞춘다)
     show([right.length
       ? UI.el("div", { class: "doors two", style: "grid-template-rows: auto repeat(" + Math.max(left.length, right.length) + ", 1fr)" }, [
-        col("doorcol", "doors-all", "함께 쓰는 화면", left, "1"),
-        col("doorcol own", "doors-own", "관리자용", right, "2")])
+        col("doorcol", "doors-all", dev === true ? "v2 · 지금 쓰는 화면" : "함께 쓰는 화면", left, "1"),
+        col("doorcol own", "doors-own", dev === true ? "v1 · 개발자만 보임" : "관리자용", right, "2")])
       : el("div", { class: "doors" }, doors.map(door)),
     !doors.length ? el("section", { class: "panel center" }, [el("p", { class: "hint", text: "볼 수 있는 화면이 없습니다. 관리자에게 알려 주세요." })]) : null]);
   }
@@ -330,7 +338,7 @@
     var h = held[PAGE], sc = UI.screens[PAGE];
     if (!h) {
       h = held[PAGE] = el("div", { class: sc.cls });
-      inst[PAGE] = sc.mount(h, { db: db, name: member.name, isOwner: member.role === "owner", userId: userId, can: can, open: staffOpen,
+      inst[PAGE] = sc.mount(h, { db: db, name: member.name, isOwner: member.role === "owner", userId: userId, can: can, open: staffOpen, canPage: canPage,
         ruleChanged: function (key, v) { if (rules) { rules[key] = !!v; drawNav(); } } }) || {};
       show([h]);
     } else if (!h.isConnected) {
@@ -348,7 +356,7 @@
 
   function signedIn(session) {
     if (userId === session.user.id && member) return; // 토큰 갱신 때마다 화면을 다시 그리지 않는다
-    userId = session.user.id; member = null; rules = null; held = {}; inst = {}; stage = "";
+    userId = session.user.id; member = null; rules = null; dev = null; held = {}; inst = {}; stage = "";
     applyBig(!!session.user.user_metadata && session.user.user_metadata.big_text === true);
     if (!(bar && bar.email === session.user.email)) drawWho("", session.user.email); else whoEmail = session.user.email;
     show([el("section", { class: "panel" }, [el("p", { class: "hint", role: "status", text: "확인하는 중입니다." })])]);
@@ -366,9 +374,9 @@
       db.from("access_rules").select("key, staff").then(function (a) {
         rules = null;
         if (!a.error) { rules = {}; a.data.forEach(function (x) { rules[x.key] = !!x.staff; }); }
-        member = r.data;
-        drawWho(member.name + " · " + (member.role === "owner" ? "관리자" : "직원"), whoEmail);
-        draw();
+        // 103장: 개발자인지(제 줄만 읽힌다). 표가 없거나 못 읽으면 null = 전처럼.
+        function go(v) { dev = v; member = r.data; drawWho(member.name + " · " + roleName(), whoEmail); draw(); }
+        db.from("site_devs").select("user_id").eq("user_id", session.user.id).maybeSingle().then(UI.ok).then(function (x) { go(!!x); }, function () { go(null); });
       });
     });
   }

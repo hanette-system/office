@@ -257,7 +257,7 @@ window.HanetteUI.screen("orders", "orders", function (box, ctx) {
         el("p", { class: "hint", text: "제품과 무게, 사이트별 상품명을 서버에 한 번 넣어야 이 화면을 쓸 수 있습니다. 관리자에게 알려 주세요." })]));
       return;
     }
-    var api = ordersApi(); api.prep = prepApi(); api.isOwner = !!(ctx && ctx.isOwner);   // 90장: 「고친 기록」 단추는 관리자에게만(서버도 관리자만 읽게 막음)   // 발송 준비표는 주문 취합의 탭이다
+    var api = ordersApi(); api.prep = prepApi(); api.isOwner = !!(ctx && ctx.isOwner); api.ctx = ctx;   // 103장: 「제품 리스트」 탭이 제품 등록 화면을 같은 ctx 로 올린다   // 90장: 「고친 기록」 단추는 관리자에게만(서버도 관리자만 읽게 막음)   // 발송 준비표는 주문 취합의 탭이다
     inner = window.HanetteOrders(box, data, api);
   }, function (e) {
     box.textContent = "";
