@@ -144,6 +144,23 @@ window.HanetteUI.screen("orders", "orders", function (box, ctx) {
       logParse: function (rec) { return db.from("parse_log").insert(rec).then(ok); },
       parseLogs: function () { return db.from("parse_log").select("id, made_at, raw, parsed, final, changed").order("id", { ascending: false }).limit(500).then(ok); },
       parseLogClear: function () { return db.from("parse_log").delete().gte("id", 1).then(ok); },
+      // 102장(회원님 12-21 「학습을 위한 텍스트를 남기는 공간 · 실시간으로 학습」): 가르친 것 읽기 · 넣기 · 지우기.
+      //   무시 · 메모 말과 자유 메모 = parse_teach(0028 · 읽기 = 주문 취합을 쓰는 사람 · 넣기 / 지우기 = 관리자). 표가 아직 없으면 rules = null.
+      //   부르는 이름 = channel_aliases(channel = 'phone') · 제품 이름은 items 에서 붙인다.
+      teachList: function () {
+        return Promise.all([
+          db.from("parse_teach").select("id, kind, body, made_at").order("id"),
+          db.from("channel_aliases").select("id, source_text, item_id").eq("channel", "phone").order("id"),
+          db.from("items").select("id, label")
+        ]).then(function (r) {
+          var none = r[0].error && (r[0].error.code === "42P01" || r[0].error.code === "PGRST205" || /does not exist|schema cache/i.test(r[0].error.message || ""));
+          var label = {}; ok(r[2]).forEach(function (i) { label[i.id] = i.label; });
+          return { rules: none ? null : ok(r[0]), aliases: ok(r[1]).map(function (a) { return { id: a.id, src: a.source_text, label: label[a.item_id] || "" }; }) };
+        });
+      },
+      teachAdd: function (kind, body) { return db.from("parse_teach").insert({ kind: kind, body: body }).select("id, kind, body, made_at").then(ok); },
+      teachDel: function (id) { return db.from("parse_teach").delete().eq("id", id).then(ok); },
+      aliasDel: function (id) { return db.from("channel_aliases").delete().eq("id", id).eq("channel", "phone").then(ok); },
       // 저장하려는 주문 가운데 서버에 이미 있는 것을 품목 줄까지 읽는다(저장 전에 견주어 보려고). keys = [{channel, orderNo}]
       many: function (keys) {
         var want = {}, nos = [], chunks = [];

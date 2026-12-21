@@ -13,6 +13,7 @@ window.HanetteOrders = function (app, DATA, API) {
     "900000004\t800000003\t시험-마바\t지어낸 새 상품 이름\t\t1\t5000\t대전광역시 시험구 시험로 3\t010-0000-0000\t\t00000\t시험-마바\t40"].join("\n");
 
   var itemByLabel = {}, nameKeys = [];
+  var teach = { rules: [], aliases: [], has: false };   // 102장: 가르친 것(아래 teachLoad · 글 읽기 parse 가 쓴다)
   // 제품 자료에서 찾기 표를 짓는다(처음 한 번 · 돌아올 때 자료를 다시 읽은 뒤)
   function index() {
     itemByLabel = {};
@@ -36,6 +37,9 @@ window.HanetteOrders = function (app, DATA, API) {
   /* ---------- 한 건짜리 글 읽기 (전화·카톡) ---------- */
   function parse(text) {
     var out = { name: "", phone: "", zip: "", addr: "", memo: "", lines: [], left: [] };
+    // 102장: 가르친 「무시」 말은 지우고 읽는다 · 「메모」 말이 든 줄(아는 품목이 없는 줄)은 배송 메모로 본다
+    teachWords("ignore").forEach(function (w) { text = text.split(w).join(" "); });
+    var memoWords = teachWords("memo");
     var rows = text.split(/\r?\n/).map(function (r) { return r.trim(); }).filter(Boolean);
     rows.forEach(function (row) {
       var rest = row, used = false, m;
@@ -66,6 +70,7 @@ window.HanetteOrders = function (app, DATA, API) {
       if (m && !out.name) { out.name = m[2].trim(); return; }
       m = rest.match(/^(배송\s*메모|배송\s*메세지|배송\s*메시지|요청\s*사항|요청|메모)\s*[:：]?\s*(.+)$/);
       if (m) { out.memo = (out.memo ? out.memo + " " : "") + m[2].trim(); return; }
+      if (memoWords.some(function (w) { return rest.indexOf(w) >= 0; }) && !nameKeys.some(function (k) { return rest.indexOf(k) >= 0; })) { out.memo = (out.memo ? out.memo + " " : "") + norm(rest); return; }
       var found = false;
       nameKeys.forEach(function (key) {
         var re = new RegExp(esc(key) + "\\s*(?:[x×*]\\s*)?(\\d{1,3})?\\s*(?:개|병|통|팩|봉|세트)?", "g");
@@ -658,6 +663,68 @@ window.HanetteOrders = function (app, DATA, API) {
     var m = modal; m.busy = true; m.err = "";
     API.parseLogs().then(function (rows) { m.busy = false; m.rows = rows || []; render(); }, function (e) { m.busy = false; m.rows = []; m.err = fail(e); render(); });
   }
+  // 102장(회원님 12-21 「학습 일지를 관리자는 볼수 있게 · 학습을 위한 텍스트를 남기는 공간 · 실시간으로 학습」):
+  //   가르치기 칸에 쓴 줄을 꼴로 나눈다. 「A = B」 부르는 이름(channel_aliases · phone) · 「무시: 말」 · 「메모: 말」 = 규칙(parse_teach) · 그 밖의 줄 = 자유 메모(note).
+  //   규칙은 저장하는 즉시 이 기기의 글 읽기에 쓰이고, 다른 기기는 건별주문 창을 열 때 서버에서 다시 읽는다. 자유 메모는 사이트가 읽지 않는다(Claude 가 읽고 규칙을 고친다).
+  function teachWords(kind) { return teach.rules.filter(function (r) { return r.kind === kind; }).map(function (r) { return r.body; }).filter(Boolean); }
+  function teachLoad(after) {
+    if (!API || !API.teachList) return;
+    API.teachList().then(function (t) {
+      teach.has = !!t.rules; teach.rules = t.rules || []; teach.aliases = t.aliases || [];
+      teach.aliases.forEach(function (a) { if (a.label && itemByLabel[a.label] && DATA.names[a.src] !== a.label) { DATA.names[a.src] = a.label; index(); } });
+      if (after) after(); else if (modal && (modal.kind === "teach" || modal.kind === "phone")) render();
+    }, function () {});
+  }
+  function findLabel(b) {
+    b = norm(b); if (!b) return { err: "제품 이름이 비어 있습니다." };
+    if (itemByLabel[b]) return { label: b };
+    if (DATA.names[b]) return { label: DATA.names[b] };
+    var z = b.replace(/\s+/g, ""), hit = DATA.items.filter(function (i) { return !i.off && i.label.replace(/\s+/g, "").indexOf(z) >= 0; });
+    if (hit.length === 1) return { label: hit[0].label };
+    return { err: hit.length ? "「" + b + "」에 맞는 제품이 " + hit.length + "가지입니다. 제품 이름을 더 길게 적어 주세요." : "「" + b + "」 제품을 찾지 못했습니다." };
+  }
+  // 한 줄을 꼴로 나눈다 → { kind: alias|ignore|memo|note, src, label, body } 또는 { err }
+  function teachLine(line) {
+    var t = norm(line), m;
+    if (!t) return null;
+    m = t.match(/^(무시|메모)\s*[:：]\s*(.+)$/);
+    if (m) { var w = m[2].trim(); if (w.length > 40) return { err: "「" + m[1] + "」 말은 40자까지입니다." };
+      // 102장 덧(회원님 12-21): 무시 말은 글 전체에서 지우므로 짧으면 위험하다 — 2자 미만은 거절 · 2~3자는 저장하되 경고
+      if (m[1] === "무시" && w.length < 2) return { err: "「무시」 말은 2자 이상이어야 합니다(「" + w + "」)." };
+      return { kind: m[1] === "무시" ? "ignore" : "memo", body: w, warn: m[1] === "무시" && w.length <= 3 }; }
+    m = t.match(/^(.+?)\s*(?:=|→|->)\s*(.+)$/);
+    if (m) {
+      var a = norm(m[1]), f = findLabel(m[2]);
+      if (f.err) return { err: f.err };
+      if (a.length > 40) return { err: "부르는 이름은 40자까지입니다." };
+      if (itemByLabel[a]) return { err: "「" + a + "」은(는) 이미 제품 이름입니다." };
+      if (DATA.names[a] === f.label) return { err: "「" + a + " = " + f.label + "」은(는) 이미 가르친 것입니다." };
+      return { kind: "alias", src: a, label: f.label };
+    }
+    if (t.length > 500) return { err: "메모 한 줄은 500자까지입니다." };
+    return { kind: "note", body: t };
+  }
+  // 가르치기: 줄마다 저장한다. 된 줄은 칸에서 빼고, 안 된 줄은 까닭과 함께 칸에 남긴다.
+  function teachSave(m) {
+    var lines = String(m.text || "").split(/\r?\n/), left = [], errs = [], warns = [], jobs = [], done = { alias: 0, ignore: 0, memo: 0, note: 0 };
+    lines.forEach(function (ln) {
+      var x = teachLine(ln); if (!x) return;
+      if (x.err) { left.push(ln); errs.push(x.err); return; }
+      if (x.kind !== "alias" && !teach.has) { left.push(ln); errs.push("서버에 가르치기 표가 아직 없어 「" + norm(ln) + "」은(는) 남기지 못했습니다(부르는 이름만 됩니다)."); return; }
+      jobs.push(function () {
+        var p = x.kind === "alias" ? API.addAlias("phone", x.src, x.label).then(function () { DATA.names[x.src] = x.label; index(); }) : API.teachAdd(x.kind, x.body);
+        return p.then(function () { done[x.kind]++; if (x.warn) warns.push(x.body); }, function (e) { left.push(ln); errs.push(norm(ln) + ": " + fail(e)); });
+      });
+    });
+    if (!jobs.length && !errs.length) { m.msg = "가르칠 글을 적어 주세요."; m.bad = true; render(); return; }
+    m.busy = true; render();
+    jobs.reduce(function (p, j) { return p.then(j); }, Promise.resolve()).then(function () {
+      var got = [done.alias ? "부르는 이름 " + done.alias + "개" : "", done.ignore ? "무시 말 " + done.ignore + "개" : "", done.memo ? "메모 말 " + done.memo + "개" : "", done.note ? "메모 " + done.note + "줄" : ""].filter(Boolean);
+      m.text = left.join("\n"); m.bad = !!(errs.length || warns.length);
+      m.msg = (got.length ? got.join(" · ") + "을(를) 가르쳤습니다." + (done.alias + done.ignore + done.memo ? " 지금부터 글 읽기에 바로 쓰입니다." : "") + (done.note ? " 메모는 Claude 가 읽고 반영합니다." : "") : "") + (warns.length ? " 주의: 「" + warns.join("」, 「") + "」은(는) 짧은 말이라 이름·주소 안의 같은 글자도 지워집니다. 잘못 지워지면 아래 목록에서 지워 주세요." : "") + (errs.length ? " 남긴 줄: " + errs.join(" / ") : "");
+      teachLoad(function () { m.busy = false; render(); });
+    });
+  }
   function snap(o) {
     return { name: o.name || "", phone: o.phone || "", zip: o.zip || "", addr: o.addr || "", memo: o.memo || "",
       lines: (o.lines || []).map(function (l) { return [l.label || "", l.qty]; }), etc: o.etc ? o.etc.text || "" : "", left: (o.left || []).slice() };
@@ -1045,7 +1112,7 @@ window.HanetteOrders = function (app, DATA, API) {
         chanRow("idus", "아이디어스", count("idus"), [upButton("up-idus", "올리기", "idus"), getBtn("idus"), saveBtn("idus")]),
         chanRow("coupang", "쿠팡", count("coupang"), [upButton("up-coupang", "올리기", "coupang"), getBtn("coupang"), saveBtn("coupang")]),
         chanRow("repeat", "반복주문", "", [el("span", { class: "hint", text: "미정" })], true),
-        chanRow("phone", "건별주문", count("phone"), [el("button", { type: "button", id: "in-phone", text: "입력하기", onclick: function () { if (!guard(function () { modal = { kind: "phone" }; render(); })) { modal = { kind: "phone" }; render(); } } }), getBtn("phone"), saveBtn("phone")])
+        chanRow("phone", "건별주문", count("phone"), [el("button", { type: "button", id: "in-phone", text: "입력하기", onclick: function () { teachLoad(); if (!guard(function () { modal = { kind: "phone" }; render(); })) { modal = { kind: "phone" }; render(); } } }), getBtn("phone"), saveBtn("phone")])
       ]),
       fileBusy && !modal ? el("p", { class: "hint", role: "status", text: "파일을 읽는 중입니다." }) : null,
       notesView(),
@@ -1544,6 +1611,7 @@ window.HanetteOrders = function (app, DATA, API) {
           logParse(snap(cur)); curParsed = null; curParsedRaw = "";
           cur = parse(""); curRaw = ""; modal = null; sel = "phone"; notes = []; say("건별주문 " + n + "건을 담았습니다." + (n > 1 ? " 받는 분은 같고 택배는 " + n + "개로 따로 나갑니다. 상품이 다른 건은 목록의 「고치기」로 바꿔 주세요." : "")); render();
         } }), close(),
+          isOwner && API && API.teachList ? el("button", { type: "button", class: "quiet", id: "teach-open", text: "학습 일지", title: "글 읽기 학습 일지 · 가르치기(관리자)", onclick: function () { modal = { kind: "teach", back: modal, text: "" }; plogLoad(); teachLoad(); render(); } }) : null,
           isOwner && API && API.parseLogs ? el("button", { type: "button", class: "quiet", id: "plog-open", text: "고친 기록", title: "글 읽기 결과를 고친 기록(관리자)", onclick: function () { modal = { kind: "plog", back: modal }; plogLoad(); render(); } }) : null])];
       wide = true;
     }
@@ -1579,6 +1647,50 @@ window.HanetteOrders = function (app, DATA, API) {
             m.busy = true; m.sure = false; render();
             API.parseLogClear().then(function () { plogLoad(); }, function (e) { m.busy = false; m.err = fail(e); render(); }); } }),
           el("button", { type: "button", id: "plog-back", class: "primary", text: "돌아가기", onclick: back })])];
+    }
+    else if (m.kind === "teach") {
+      // 102장: 학습 일지(관리자) — 고친 기록 요약 · 가르치기 칸 · 지금 쓰는 가르침(기록에 몇 번 나왔는지)
+      var lr = m.rows || [], fc = {}, ok0 = 0;
+      lr.forEach(function (r) { (r.changed || []).forEach(function (k) { fc[k] = (fc[k] || 0) + 1; }); if (!(r.changed || []).length) ok0++; });
+      var top = PLOG_FIELDS.filter(function (f) { return fc[f[0]]; }).sort(function (a, b) { return fc[b[0]] - fc[a[0]]; }).slice(0, 3).map(function (f) { return f[1] + " " + fc[f[0]] + "건"; });
+      var seen = function (w) { return lr.filter(function (r) { return String(r.raw || "").indexOf(w) >= 0; }).length; };
+      var KIND = { alias: "부르는 이름", ignore: "무시할 말", memo: "메모로 볼 말" };
+      var rulesNow = teach.rules.filter(function (r) { return r.kind !== "note"; }).map(function (r) { return { k: r.kind, id: r.id, text: r.body, w: r.body }; })
+        .concat(teach.aliases.slice().reverse().map(function (a) { return { k: "alias", id: a.id, text: a.src + " → " + (a.label || "(없는 제품)"), w: a.src }; }));   // 무시 · 메모 말이 위, 부르는 이름은 새것부터
+      var notesNow = teach.rules.filter(function (r) { return r.kind === "note"; });
+      var delBtn = function (x) {
+        var key = x.k + "-" + x.id, sure = m.sure === key;
+        return el("button", { type: "button", class: sure ? "danger" : "quiet", id: "teach-del-" + key, disabled: m.busy, text: sure ? "정말 지우기" : "지우기", onclick: function () {
+          if (!sure) { m.sure = key; render(); return; }
+          m.sure = ""; m.busy = true; render();
+          (x.k === "alias" ? API.aliasDel(x.id).then(function () { if (DATA.names[x.w] && !itemByLabel[x.w]) { delete DATA.names[x.w]; index(); } }) : API.teachDel(x.id)).then(function () {
+            m.msg = "가르침 하나를 지웠습니다."; m.bad = false; teachLoad(function () { m.busy = false; render(); });
+          }, function (e) { m.busy = false; m.msg = "지우지 못했습니다: " + fail(e); m.bad = true; render(); }); } });
+      };
+      var tt = el("textarea", { id: "teach-text", rows: "5", "aria-label": "가르칠 글", placeholder: "딸잼 = 딸기잼\n무시: 감사합니다\n메모: 경비실\n그 밖의 줄은 메모로 남깁니다" }); tt.value = m.text || "";
+      tt.addEventListener("input", function () { m.text = tt.value; });
+      kids = [el("h2", { id: "modal-title", text: "글 읽기 학습 일지 (관리자)" }),
+        el("p", { id: "teach-sum", class: "hint", text: m.busy && !m.rows ? "기록을 불러오는 중입니다." : m.err ? "고친 기록을 불러오지 못했습니다: " + m.err :
+          "글 읽기 기록 " + lr.length + "건 · 고치지 않고 담음 " + ok0 + "건" + (top.length ? " · 많이 고친 칸: " + top.join(", ") : "") + " · 가르침 " + rulesNow.length + "개 · 메모 " + notesNow.length + "줄" }),
+        el("h3", { text: "가르치기" }),
+        el("p", { class: "hint", text: "한 줄에 하나씩 적어 주세요. 「딸잼 = 딸기잼」은 부르는 이름, 「무시: 말」은 지우고 읽을 말, 「메모: 말」은 배송 메모로 볼 말입니다. 이 셋은 저장하는 즉시 모든 기기의 글 읽기에 쓰입니다. 그 밖의 줄은 메모로 남고, Claude 가 읽고 글 읽기 규칙을 고칩니다." }),
+        el("p", { class: "hint", text: "받는 분 이름 · 전화 · 주소는 적지 마세요." }),
+        tt,
+        !teach.has ? el("p", { class: "warn", id: "teach-no28", text: "서버에 가르치기 표가 아직 없습니다. 지금은 부르는 이름만 가르칠 수 있습니다." }) : null,
+        m.msg ? el("p", { id: "teach-msg", class: m.bad ? "warn" : "hint", role: "status", text: m.msg }) : null,
+        el("div", { class: "row" }, [el("button", { type: "button", id: "teach-save", class: "primary", disabled: m.busy, text: "가르치기", onclick: function () { teachSave(m); } })]),
+        el("h3", { text: "지금 쓰는 가르침" }),
+        rulesNow.length ? el("div", { class: "tablewrap" }, [el("table", { class: "holds", id: "teach-table" }, [
+          el("thead", {}, [el("tr", {}, [el("th", { text: "종류" }), el("th", { text: "내용" }), el("th", { text: "기록에 나온 수" }), el("th", { text: "" })])]),
+          el("tbody", {}, rulesNow.map(function (x) { return el("tr", { id: "teach-row-" + x.k + "-" + x.id }, [el("td", { text: KIND[x.k] }), el("td", { text: x.text }), el("td", { text: seen(x.w) + "건" }), el("td", {}, [delBtn(x)])]); }))])])
+          : el("p", { class: "hint", id: "teach-none", text: "아직 가르친 것이 없습니다." }),
+        notesNow.length ? el("h3", { text: "남긴 메모" }) : null,
+        notesNow.length ? el("ul", { class: "teach-notes", id: "teach-notes" }, notesNow.map(function (r) {
+          return el("li", { id: "teach-row-note-" + r.id }, [el("span", { class: "hint", text: String(r.made_at || "").slice(0, 10) + " " }), el("span", { text: r.body + " " }), delBtn({ k: "note", id: r.id, w: r.body })]); })) : null,
+        el("div", { class: "row" }, [
+          API.parseLogs ? el("button", { type: "button", id: "teach-plog", text: "고친 기록 자세히", onclick: function () { modal = { kind: "plog", back: m }; plogLoad(); render(); } }) : null,
+          el("button", { type: "button", id: "teach-back", text: "돌아가기", onclick: function () { modal = m.back; render(); } })])];
+      wide = true;
     }
     else if (m.kind === "preedit") {
       var po = m.o, pc = calc(po), pmiss = [];
@@ -1704,6 +1816,7 @@ window.HanetteOrders = function (app, DATA, API) {
   // 적던 것: 올린 파일 · 붙여 넣은 글 · 건별주문 · 송장 파일 · 열린 창 · 저장하는 중
   function dirty() { return busy || fileBusy || !!modal || tables.length > 0 || singles.length > 0 || trackings.length > 0 || idusForms.length > 0 || !!curRaw.trim() || Object.keys(edits).length > 0; }
   // refresh(새 제품 자료): 적던 것이 없을 때만 셸 쪽(orders-api.js)이 부른다. 같은 DATA 를 채워 넣고 찾기 표를 다시 짓는다.
+  teachLoad();
   return { busy: dirty, refresh: function (d) { DATA.items = d.items; DATA.names = d.names; DATA.aliases = d.aliases; DATA.boxes = d.boxes; index(); render(); } };
 };
 })();
