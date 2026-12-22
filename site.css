@@ -1242,3 +1242,5 @@ label.check.needck input { width: 22px; height: 22px; min-height: 0; margin: 0; 
 /* 105장: 고객 리스트(작마클 결과 18칸) — 줄바꿈 없이 옆으로 밀기 · 숫자는 보통 글자로 오른쪽 */
 table.cust th, table.cust td { white-space: nowrap; }
 table.cust td.num { font-size: inherit; font-weight: inherit; text-align: right; }
+/* 106장: 개발자가 관리자 계정으로 보는 중임을 늘 보이게 */
+.as-pill { min-height: 40px; margin-right: var(--sp-2); white-space: nowrap; background: var(--warn-soft-2); border: 1px solid var(--accent); border-radius: var(--r-pill); font-weight: var(--fw-bold); }

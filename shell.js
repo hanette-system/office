@@ -170,9 +170,19 @@
   //   v2 화면 = 주문 취합 하나(제품 리스트는 그 안의 탭). 그 밖은 v1 화면 — 개발자(서버 site_devs 에 제 줄이 있는 사람 · SQL 0029)에게만 보인다.
   //   보이기만 가른다. 서버 권한(관리자 · 표 정책)은 그대로다. site_devs 표가 아직 없으면 dev = null → 전처럼 관리자에게 모두 보인다.
   var V2 = { orders: true }, dev = null;
+  // 106장: 개발자가 «관리자로 보기»를 켜면 이 탭에서만 dev = false(개발자 아닌 관리자와 같은 화면)로 본다. 서버 권한은 그대로.
+  var AS_KEY = "hanette.asOwner", realDev = null;
+  function asOwner() { try { return sessionStorage.getItem(AS_KEY) === "1"; } catch (e) { return false; } }
+  function setDev(v) { realDev = v; dev = v === true && asOwner() ? false : v; }
+  function toggleAs() {
+    try { if (asOwner()) sessionStorage.removeItem(AS_KEY); else sessionStorage.setItem(AS_KEY, "1"); } catch (e) { UI.toast("이 브라우저에서는 바꿀 수 없습니다.", true); return; }
+    setDev(realDev); keepBar();
+    if (PAGE !== "home" && !canPage(PAGE)) history.replaceState(null, "", location.pathname + location.search + pageHref("home"));
+    location.reload();
+  }
   // v1 화면이 열리는가: 0029 전(dev = null)에는 누구에게나 전처럼 · 0029 뒤에는 개발자에게만
   function isDev() { return !!member && (dev === null || (dev === true && member.role === "owner")); }
-  function roleName() { return !member ? "" : dev === true ? "개발자" : member.role === "owner" ? "관리자" : "직원"; }
+  function roleName() { return !member ? "" : dev === true ? "개발자" : realDev === true ? "관리자로 보는 중(개발자)" : member.role === "owner" ? "관리자" : "직원"; }
   var rules = null;   // { key: 직원에게 열렸는가 }. null = 서버에 권한 표가 아직 없음(그때는 전처럼 구성원이면 다 쓴다)
   var NEED = { orders: ["orders"], manual: ["manual"], print: ["print"], stock: ["inv_count", "inv_day", "inv_soon", "inv_stats"], products: ["products"], board: ["board"], buy: ["buy"], gorders: ["gorders"], todo: ["todo"], attend: ["attend"], crm: ["crm"] };
   function can(key) { return !!member && (member.role === "owner" || (!rules && key !== "board") || (!!rules && rules[key] === true)); }
@@ -192,7 +202,7 @@
   function keepBar() {
     if (!member) return;
     var pgs = LINKS.map(function (l) { return l[0]; }).filter(canPage);
-    bar = { pages: pgs, own: ownPages(pgs), board: can("board"), dev: isDev(), v1: dev === true, who: member.name + " · " + roleName(), email: whoEmail, big: big };
+    bar = { pages: pgs, own: ownPages(pgs), board: can("board"), dev: isDev(), v1: dev === true, as: realDev === true && dev === false, who: member.name + " · " + roleName(), email: whoEmail, big: big };
     try { sessionStorage.setItem(BAR_KEY, JSON.stringify(bar)); } catch (e) {}
   }
   function dropBar() { bar = null; try { sessionStorage.removeItem(BAR_KEY); } catch (e) {} }
@@ -219,10 +229,14 @@
     bigIn.addEventListener("change", function () { setBig(bigIn.checked); });
     var name = role ? role.split(" · ")[0] : email;
     who.textContent = ""; if (!name) return;
+    var asNow = member ? realDev === true && dev === false : !!(bar && bar.as), devReal = member ? realDev === true : !!(bar && (bar.v1 || bar.as));
+    if (asNow) who.appendChild(el("button", { type: "button", class: "as-pill", id: "as-pill", title: "개발자 화면으로 돌아가기", text: "관리자 보기 중 · 돌아가기", onclick: toggleAs }));
     who.appendChild(el("button", { type: "button", id: "who-btn", "aria-expanded": whoOpen ? "true" : "false", text: name + " ▾", onclick: function () { whoOpen = !whoOpen; drawWho(role, email); } }));
     who.appendChild(el("div", { class: "who-box", id: "who-box", hidden: !whoOpen }, [
       role ? el("strong", { id: "who-role", text: role }) : null, el("span", { class: "hint", text: email }),
       role ? el("label", { class: "check", id: "big-row" }, [bigIn, el("span", { text: "큰 글씨" })]) : null,
+      role && devReal ? el("button", { type: "button", id: "who-as", text: asNow ? "개발자 화면으로 돌아가기" : "관리자 계정으로 보기", onclick: toggleAs }) : null,
+      role && devReal && !asNow ? el("span", { class: "hint", text: "개발자 아닌 관리자에게 보이는 화면으로 바뀝니다(이 탭만)." }) : null,
       el("button", { type: "button", id: "who-out", text: "로그아웃", onclick: function () { db.auth.signOut(); } })]));
   }
   document.addEventListener("pointerdown", function (e) { if (whoOpen && !who.contains(e.target)) { whoOpen = false; var b = document.getElementById("who-box"), t = document.getElementById("who-btn"); if (b) b.hidden = true; if (t) t.setAttribute("aria-expanded", "false"); } });
@@ -356,7 +370,7 @@
 
   function signedIn(session) {
     if (userId === session.user.id && member) return; // 토큰 갱신 때마다 화면을 다시 그리지 않는다
-    userId = session.user.id; member = null; rules = null; dev = null; held = {}; inst = {}; stage = "";
+    userId = session.user.id; member = null; rules = null; dev = null; realDev = null; held = {}; inst = {}; stage = "";
     applyBig(!!session.user.user_metadata && session.user.user_metadata.big_text === true);
     if (!(bar && bar.email === session.user.email)) drawWho("", session.user.email); else whoEmail = session.user.email;
     show([el("section", { class: "panel" }, [el("p", { class: "hint", role: "status", text: "확인하는 중입니다." })])]);
@@ -375,13 +389,14 @@
         rules = null;
         if (!a.error) { rules = {}; a.data.forEach(function (x) { rules[x.key] = !!x.staff; }); }
         // 103장: 개발자인지(제 줄만 읽힌다). 표가 없거나 못 읽으면 null = 전처럼.
-        function go(v) { dev = v; member = r.data; drawWho(member.name + " · " + roleName(), whoEmail); draw(); }
+        function go(v) { setDev(v); member = r.data; drawWho(member.name + " · " + roleName(), whoEmail); draw(); }
         db.from("site_devs").select("user_id").eq("user_id", session.user.id).maybeSingle().then(UI.ok).then(function (x) { go(!!x); }, function () { go(null); });
       });
     });
   }
   // 로그아웃하면 문서를 다시 읽는다: 올려 둔 화면 · 적던 내용 · 올린 주문이 메모리에서 모두 사라진다(공용 태블릿).
   function signedOut() {
+    try { sessionStorage.removeItem(AS_KEY); } catch (e) {}
     if (userId) { dropBar(); location.reload(); return; }
     dropBar(); userId = null; member = null; rules = null; held = {}; inst = {}; stage = ""; drawNav(); loginView();
   }
