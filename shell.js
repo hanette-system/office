@@ -199,10 +199,12 @@
   try { bar = JSON.parse(sessionStorage.getItem(BAR_KEY) || "null"); if (!bar || !Array.isArray(bar.pages)) bar = null; } catch (e) { bar = null; }
   // 맨 위 메뉴: PAGES 의 화면은 모두 여기 있어야 한다(tools/check-ui.sh 가 견준다 — 매뉴얼 인쇄가 빠져 있던 구멍을 막음)
   var LINKS = [["orders", "주문"], ["manual", "매뉴얼"], ["print", "인쇄"], ["stock", "재고"], ["products", "제품"], ["board", "개선사항"], ["buy", "구매"], ["gorders", "일반주문"], ["todo", "할 일"], ["attend", "출퇴근"], ["crm", "고객"], ["plan", "주간 계획"], ["admin", "관리"]];
+  // 107장(회원님 «관리자 계정에서는 주문취합 들어가는 과정도 없애고 바로 첫 화면»): 개발자가 아니고 열리는 화면이 하나뿐이면 홈 없이 그 화면이 첫 화면
+  function soloPage() { if (!member || isDev()) return ""; var k = LINKS.map(function (l) { return l[0]; }).filter(canPage); return k.length === 1 ? k[0] : ""; }
   function keepBar() {
     if (!member) return;
     var pgs = LINKS.map(function (l) { return l[0]; }).filter(canPage);
-    bar = { pages: pgs, own: ownPages(pgs), board: can("board"), dev: isDev(), v1: dev === true, as: realDev === true && dev === false, who: member.name + " · " + roleName(), email: whoEmail, big: big };
+    bar = { pages: pgs, own: ownPages(pgs), board: can("board"), dev: isDev(), v1: dev === true, solo: soloPage(), as: realDev === true && dev === false, who: member.name + " · " + roleName(), email: whoEmail, big: big };
     try { sessionStorage.setItem(BAR_KEY, JSON.stringify(bar)); } catch (e) {}
   }
   function dropBar() { bar = null; try { sessionStorage.removeItem(BAR_KEY); } catch (e) {} }
@@ -249,7 +251,7 @@
     nav.textContent = ""; nav.hidden = !keys; navOwn.textContent = ""; navOwn.hidden = !own.length; nav.classList.toggle("joined", own.length > 0);
     if (nav.hidden) return;
     // 머리 줄의 화면 이동: 홈 + 이 사람이 쓸 수 있는 화면들(지금 화면은 색으로 표시)
-    nav.appendChild(el("a", { href: pageHref("home"), id: "nav-home", text: "홈", "aria-current": PAGE === "home" ? "page" : null }));
+    if (!(member ? soloPage() : bar && bar.solo)) nav.appendChild(el("a", { href: pageHref("home"), id: "nav-home", text: "홈", "aria-current": PAGE === "home" ? "page" : null }));
     LINKS.forEach(function (l) {
       if (keys.indexOf(l[0]) >= 0) (own.indexOf(l[0]) >= 0 ? navOwn : nav).appendChild(el("a", { href: pageHref(l[0]), id: "nav-" + l[0], text: l[1], "aria-current": PAGE === l[0] ? "page" : null }));
     });
@@ -340,12 +342,15 @@
   }
   drawTitle(); preBar();
   function draw() {
-    PAGE = route().page; drawTitle();
+    PAGE = route().page;
+    var solo = member ? soloPage() : (bar && typeof bar.solo === "string" && PAGES[bar.solo] ? bar.solo : "");
+    if (solo && PAGE === "home") { history.replaceState(null, "", location.pathname + location.search + pageHref(solo)); PAGE = solo; }
+    drawTitle();
     if (!member) return;
     drawNav();
     if (PAGE === "home") { if (!document.querySelector(".doors")) homeView(); return; }
     if (!canPage(PAGE)) {
-      show([el("section", { class: "panel center" }, [el("h2", { text: "이 화면을 볼 권한이 없습니다" }), el("p", { class: "hint", text: "필요하면 관리자에게 알려 주세요." }), el("div", { class: "row" }, [el("a", { class: "button", href: pageHref("home"), text: "홈으로" })])])]);
+      show([el("section", { class: "panel center" }, [el("h2", { text: "이 화면을 볼 권한이 없습니다" }), el("p", { class: "hint", text: "필요하면 관리자에게 알려 주세요." }), el("div", { class: "row" }, [el("a", { class: "button", href: pageHref("home"), text: soloPage() ? PAGES[soloPage()][0] + "(으)로" : "홈으로" })])])]);
       return;
     }
     // 화면은 처음 열 때 한 번 올리고, 다른 화면에 다녀와도 그대로 둔다(적던 내용 · 올린 파일이 남는다)
