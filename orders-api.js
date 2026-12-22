@@ -172,6 +172,33 @@ window.HanetteUI.screen("orders", "orders", function (box, ctx) {
         var q = id ? db.from("repeat_customers").update(Object.assign({}, rec, { updated_at: new Date().toISOString() })).eq("id", id) : db.from("repeat_customers").insert(rec);
         return q.select("id, name, phone, zip, addr, memo, lines, updated_at").then(ok);
       },
+      // 105장(회원님 12-22 고객 통합 리스트 = 작마클 양식 · «결과도 일단 넣자»): 기간의 저장된 주문을 한 주문 = 한 줄로 읽는다(품목 · 금액 포함).
+      custOrders: function (from, to) {
+        return db.from("batches").select("id, ship_date").gte("ship_date", from).lte("ship_date", to).order("ship_date", { ascending: false }).limit(400).then(ok).then(function (bs) {
+          if (!bs.length) return [];
+          var dateOf = {}; bs.forEach(function (b) { dateOf[b.id] = b.ship_date; });
+          return db.from("orders").select("id, batch_id, channel, channel_order_no, buyer_name, recipient_name, phone, message, order_amount, grade, gift")
+            .in("batch_id", bs.map(function (b) { return b.id; })).order("id", { ascending: false }).limit(3000).then(ok).then(function (os) {
+              var ids = os.map(function (o) { return o.id; }), parts = [];
+              for (var i = 0; i < ids.length; i += 200) parts.push(ids.slice(i, i + 200));
+              return Promise.all([db.from("items").select("id, label").then(ok)].concat(parts.map(function (c) { return db.from("order_lines").select("order_id, source_product, item_id, qty").in("order_id", c).order("id").limit(10000).then(ok); }))).then(function (r) {
+                var label = {}, lines = {}; r[0].forEach(function (x) { label[x.id] = x.label; });
+                [].concat.apply([], r.slice(1)).forEach(function (l) { (lines[l.order_id] = lines[l.order_id] || []).push({ label: label[l.item_id] || l.source_product || "", qty: l.qty }); });
+                var out = os.map(function (o) { return { date: dateOf[o.batch_id], channel: o.channel, orderNo: o.channel_order_no, name: o.buyer_name || o.recipient_name || "", phone: o.phone || "",
+                  memo: o.message || "", amount: o.order_amount, grade: o.grade || "", gift: o.gift || "", lines: lines[o.id] || [] }; });
+                out.cut = bs.length >= 400 || os.length >= 3000; return out;
+              });
+            });
+        });
+      },
+      // 고객 속성 8칸(0032). 표가 없으면 null.
+      custProfiles: function () {
+        return db.from("cust_profiles").select("id, name, phone_key, per, end_date, m_join, package, first_source, referrer, cust_note, email").limit(20000).then(function (r) { return noTable(r) ? null : ok(r); });
+      },
+      custSave: function (id, key, rec) {
+        var q = id ? db.from("cust_profiles").update(Object.assign({}, rec, { updated_at: new Date().toISOString() })).eq("id", id) : db.from("cust_profiles").insert(Object.assign({ name: key.name, phone_key: key.phone }, rec));
+        return q.select("id, name, phone_key, per, end_date, m_join, package, first_source, referrer, cust_note, email").then(ok);
+      },
       repDel: function (id) { return db.from("repeat_customers").delete().eq("id", id).then(ok); },
       teachAdd: function (kind, body) { return db.from("parse_teach").insert({ kind: kind, body: body }).select("id, kind, body, made_at").then(ok); },
       teachDel: function (id) { return db.from("parse_teach").delete().eq("id", id).then(ok); },

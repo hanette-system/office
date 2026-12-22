@@ -815,7 +815,77 @@ window.HanetteOrders = function (app, DATA, API) {
     API.logParse({ raw: curParsedRaw.slice(0, 4000), parsed: a, final: fin, changed: ch }).then(null, function () { /* 기록은 덧일 — 실패해도 담기는 그대로 */ });
   }
   function info(title, text) { modal = { kind: "info", title: title, text: text }; }
-  function tab() { var h = window.HanetteRoute.tab("orders"); return h === "post" || ((h === "find" || h === "prep" || h === "grade") && API) || (h === "items" && hasItems()) ? h : "pre"; }
+  function tab() { var h = window.HanetteRoute.tab("orders"); return h === "post" || ((h === "find" || h === "prep" || h === "grade") && API) || (h === "items" && hasItems()) || (h === "cust" && API && API.custOrders) ? h : "pre"; }
+  // 105장(회원님 12-22 고객 통합 리스트 = 작마클 양식 기준 · «결과도 일단 넣자»): 저장된 주문을 작마클 결과 양식 18칸으로 보인다(한 주문 = 한 줄).
+  //   주문에서 채우는 칸: 거래일 · 고객명(주문자 · 없으면 받는 분) · 내역 · 금액 · 수량 · 구매장소 · 전화번호 · 비고(사은품) · 메모(배송 메모) · 등급.
+  //   고객마다 적어 두는 칸(cust_profiles · 0032): per · 종료일 · M 가입 · 패키지 · 최초 유입경로 · 소개자 · 고객 비고 · 이메일. 고객 = 이름 + 전화 숫자.
+  //   내려받기: 결과 18칸 · 입력 14칸 엑셀(이 기기로만).
+  var CUST_RES = [["date", "거래일"], ["per", "per"], ["end_date", "종료일"], ["name", "고객명"], ["items", "내역"], ["amount", "금액"], ["qty", "수량"], ["place", "구매장소"], ["phone", "전화번호"], ["note", "비고"], ["memo", "메모"], ["m_join", "M 가입"], ["package", "패키지"], ["first_source", "최초 유입경로"], ["referrer", "소개자"], ["cust_note", "고객 비고"], ["grade", "등급"], ["email", "이메일"]];
+  var CUST_IN = ["date", "name", "items", "amount", "qty", "place", "phone", "note", "memo", "m_join", "first_source", "referrer", "cust_note", "grade"];
+  var CUST_PROF = [["per", "per", 40], ["end_date", "종료일", 20], ["m_join", "M 가입", 40], ["package", "패키지", 80], ["first_source", "최초 유입경로", 80], ["referrer", "소개자", 40], ["cust_note", "고객 비고", 300], ["email", "이메일", 120]];
+  var cu = { from: "", to: "", q: "", ch: "", rows: null, prof: {}, has: true, busy: false, err: "" };
+  function custKey(name, phone) { return norm(name) + "|" + String(phone || "").replace(/\D/g, "").slice(0, 15); }
+  function custLoad() {
+    if (!cu.from) { cu.to = today(0); cu.from = cu.to.slice(0, 8) + "01"; }
+    cu.busy = true; cu.err = ""; render();
+    Promise.all([API.custOrders(cu.from, cu.to), API.custProfiles()]).then(function (r) {
+      cu.busy = false; cu.rows = r[0]; cu.has = r[1] !== null; cu.prof = {};
+      (r[1] || []).forEach(function (p) { cu.prof[norm(p.name) + "|" + p.phone_key] = p; });
+      render();
+    }, function (e) { cu.busy = false; cu.err = fail(e); render(); });
+  }
+  function custLine(o) {
+    var p = cu.prof[custKey(o.name, o.phone)] || {}, qty = 0;
+    o.lines.forEach(function (l) { qty += l.qty || 0; });
+    var v = { date: o.date, name: o.name, items: o.lines.map(function (l) { return l.label + " " + l.qty; }).join(", "), amount: o.amount == null ? "" : String(o.amount), qty: qty ? String(qty) : "",
+      place: CH[o.channel] || o.channel, phone: o.phone, note: o.gift ? "사은품 " + o.gift : "", memo: o.memo, grade: o.grade };
+    CUST_PROF.forEach(function (f) { v[f[0]] = p[f[0]] || ""; });
+    return v;
+  }
+  function custShown() {
+    var q = norm(cu.q).toLowerCase(), d = q.replace(/\D/g, "");
+    return (cu.rows || []).filter(function (o) { return (!cu.ch || o.channel === cu.ch) && (!q || o.name.toLowerCase().indexOf(q) >= 0 || (d.length >= 3 && String(o.phone).replace(/\D/g, "").indexOf(d) >= 0)); });
+  }
+  function custView() {
+    if (cu.rows === null && !cu.busy && !cu.err) { setTimeout(custLoad, 0); }
+    var fi = el("input", { type: "date", id: "cust-from", value: cu.from, "aria-label": "시작일" }), ti = el("input", { type: "date", id: "cust-to", value: cu.to, "aria-label": "끝날" });
+    fi.addEventListener("change", function () { cu.from = fi.value; }); ti.addEventListener("change", function () { cu.to = ti.value; });
+    var qi = el("input", { type: "search", id: "cust-q", placeholder: "고객명 · 전화로 거르기", "aria-label": "고객 거르기", value: cu.q });
+    qi.addEventListener("input", function () { cu.q = qi.value; var at = qi.selectionStart; render(); var x = document.getElementById("cust-q"); if (x) { x.focus(); try { x.setSelectionRange(at, at); } catch (e) {} } });
+    var cs = el("select", { id: "cust-ch", "aria-label": "구매장소", onchange: function () { cu.ch = cs.value; render(); } }, [el("option", { value: "", text: "모든 곳" })].concat(Object.keys(CH).map(function (k) { return el("option", { value: k, text: CH[k] }); })));
+    cs.value = cu.ch;
+    var shown = custShown(), people = {};
+    shown.forEach(function (o) { people[custKey(o.name, o.phone)] = 1; });
+    function down(cols, label) {
+      var hdr = cols.map(function (k) { return CUST_RES.filter(function (c) { return c[0] === k; })[0][1]; });
+      var rows = [hdr].concat(shown.map(function (o) { var v = custLine(o); return cols.map(function (k) { return plain(v[k]); }); }));
+      download("고객리스트-" + label + "-" + cu.from + "~" + cu.to + ".xlsx", rows, label);
+    }
+    var all = CUST_RES.map(function (c) { return c[0]; });
+    return el("div", {}, [
+      el("div", { class: "row" }, [el("span", { text: "기간" }), fi, el("span", { text: "~" }), ti, el("button", { type: "button", id: "cust-go", class: "primary", disabled: cu.busy, text: "불러오기", onclick: custLoad }), cs, qi]),
+      el("p", { class: "hint", text: "저장된 주문을 작마클 결과 양식(18칸)으로 보입니다. 한 주문이 한 줄입니다. 고객명을 누르면 per · 종료일 · M 가입 · 패키지 · 최초 유입경로 · 소개자 · 고객 비고 · 이메일을 적어 둘 수 있습니다(같은 고객의 모든 줄에 들어갑니다). 전화번호는 받는 분 전화입니다." }),
+      !cu.has ? el("p", { class: "warn", id: "cust-no32", text: "서버에 고객 속성 표가 아직 없습니다. 주문에서 오는 칸만 보입니다." }) : null,
+      cu.err ? el("p", { class: "warn", text: "불러오지 못했습니다: " + cu.err }) : null,
+      cu.busy ? el("p", { class: "hint", role: "status", text: "불러오는 중입니다." }) : null,
+      cu.rows ? el("p", { id: "cust-sum", text: "주문 " + shown.length + "건 · 고객 " + Object.keys(people).length + "명" + (shown.length < cu.rows.length ? " (전체 " + cu.rows.length + "건 가운데)" : "") }) : null,
+      cu.rows && cu.rows.cut ? el("p", { id: "cust-cut", "class": "warn", text: "기간이 길어 최근 주문 " + cu.rows.length + "건만 불러왔습니다(발송일 400번 · 주문 3000건 상한). 기간을 줄이면 빠짐없이 봅니다." }) : null,
+      cu.rows ? el("div", { class: "row" }, [
+        el("button", { type: "button", id: "cust-down18", disabled: !shown.length, text: "결과 양식(18칸) 받기", onclick: function () { down(all, "결과"); } }),
+        el("button", { type: "button", id: "cust-down14", disabled: !shown.length, text: "입력 양식(14칸) 받기", onclick: function () { down(CUST_IN, "입력"); } }),
+        el("span", { class: "hint", text: "받은 파일에는 고객 정보가 들어 있습니다." })]) : null,
+      cu.rows && shown.length ? el("div", { class: "tablewrap" }, [el("table", { class: "holds cust", id: "cust-table" }, [
+        el("thead", {}, [el("tr", {}, CUST_RES.map(function (c) { return el("th", { text: c[1] }); }))]),
+        el("tbody", {}, shown.slice(0, 500).map(function (o, i) {
+          var v = custLine(o);
+          return el("tr", {}, CUST_RES.map(function (c) {
+            if (c[0] === "name") return el("td", {}, [el("button", { type: "button", class: "quiet", id: "cust-n-" + i, disabled: !cu.has, text: v.name || "(이름 없음)", onclick: function () { modal = { kind: "custedit", key: { name: norm(o.name), phone: String(o.phone || "").replace(/\D/g, "").slice(0, 15) }, f: (function () { var p = cu.prof[custKey(o.name, o.phone)] || {}, f = {}; CUST_PROF.forEach(function (x) { f[x[0]] = p[x[0]] || ""; }); return f; })() }; render(); } })]);
+            return el("td", { class: c[0] === "amount" || c[0] === "qty" ? "num" : "", text: v[c[0]] });
+          }));
+        }))])]) : null,
+      shown.length > 500 ? el("p", { class: "hint", text: "화면에는 앞 500건만 보입니다. 받는 파일에는 " + shown.length + "건이 모두 들어갑니다." }) : null,
+      cu.rows && !shown.length ? el("p", { class: "hint", id: "cust-none", text: "이 기간에 저장된 주문이 없습니다." }) : null]);
+  }
   // 103장(회원님 12-21 「관련 기능은 제품 리스트만 있지? 그것만 탭중 하나로 넣어줘」): 제품 등록 화면을 이 탭 안에 한 번 올리고, 다른 탭에 다녀와도 그대로 둔다(적던 것이 남는다).
   var prodBox = null, prodInst = null;
   function hasItems() { return !!(API && API.ctx && UI.screens && UI.screens.products); }
@@ -1737,6 +1807,24 @@ window.HanetteOrders = function (app, DATA, API) {
             API.parseLogClear().then(function () { plogLoad(); }, function (e) { m.busy = false; m.err = fail(e); render(); }); } }),
           el("button", { type: "button", id: "plog-back", class: "primary", text: "돌아가기", onclick: back })])];
     }
+    else if (m.kind === "custedit") {
+      var key = m.key, cp = cu.prof[key.name + "|" + key.phone];
+      kids = [el("h2", { id: "modal-title", text: "고객 속성 · " + key.name + (key.phone ? " · ···" + key.phone.slice(-4) : "") }),
+        el("p", { class: "hint", text: "이 고객(이름 + 전화)의 모든 줄에 들어갑니다." })].concat(CUST_PROF.map(function (x) {
+          var inp = el(x[0] === "cust_note" ? "textarea" : "input", { id: "cust-f-" + x[0], maxlength: String(x[2]), rows: x[0] === "cust_note" ? "3" : null, type: x[0] === "cust_note" ? null : "text" });
+          inp.value = m.f[x[0]]; inp.addEventListener("input", function () { m.f[x[0]] = inp.value; });
+          return UI.field(x[1], inp, "");
+        })).concat([
+        m.msg ? el("p", { id: "cust-msg", class: "warn", role: "status", text: m.msg }) : null,
+        el("div", { class: "row" }, [el("button", { type: "button", id: "cust-save", class: "primary", disabled: m.busy, text: "저장", onclick: function () {
+          var rec = {}; CUST_PROF.forEach(function (x) { rec[x[0]] = norm(m.f[x[0]]).slice(0, x[2]); });
+          m.busy = true; m.msg = ""; render();
+          API.custSave(cp ? cp.id : null, key, rec).then(function (rows) {
+            m.busy = false; var s = rows && rows[0];
+            if (!s) { m.msg = "저장되지 않았습니다(이 계정으로는 할 수 없습니다)."; render(); return; }
+            cu.prof[norm(s.name) + "|" + s.phone_key] = s; modal = null; render(); UI.toast(key.name + " 님 속성을 저장했습니다.");
+          }, function (e) { m.busy = false; m.msg = "저장하지 못했습니다: " + fail(e); render(); }); } }), close("돌아가기")])]);
+    }
     else if (m.kind === "rep") {
       var rq = norm(m.q).toLowerCase(), rd = rq.replace(/\D/g, "");
       var rl = (rep.rows || []).filter(function (c) { return !rq || c.name.toLowerCase().indexOf(rq) >= 0 || c.addr.toLowerCase().indexOf(rq) >= 0 || (rd.length >= 3 && String(c.phone || "").replace(/\D/g, "").indexOf(rd) >= 0); });
@@ -1936,9 +2024,9 @@ window.HanetteOrders = function (app, DATA, API) {
     app.textContent = "";
     pick = el("input", { type: "file", id: "file", multiple: true, hidden: true, accept: ".xlsx,.xls,.csv,.txt", "aria-label": "올릴 파일" });
     pick.addEventListener("change", function () { pickFiles(pick.files, pickExpect); });
-    var body = t === "post" ? postView() : t === "find" ? findView() : t === "prep" ? prepView() : t === "grade" ? gradeLook() : t === "items" ? itemsView() : preView();
+    var body = t === "post" ? postView() : t === "find" ? findView() : t === "prep" ? prepView() : t === "grade" ? gradeLook() : t === "items" ? itemsView() : t === "cust" ? custView() : preView();
     app.appendChild(el("div", { class: "tabwrap" }, [
-      UI.tabs("orders", "주문 취합 화면", [["pre", "전처리"], ["post", "후처리"], API ? ["prep", "발송 준비표"] : null, API ? ["find", "저장된 주문"] : null, API ? ["grade", "아이디어스 고객등급", "tab-grade"] : null, hasItems() ? ["items", "제품 리스트", "tab-items"] : null], t),
+      UI.tabs("orders", "주문 취합 화면", [["pre", "전처리"], ["post", "후처리"], API ? ["prep", "발송 준비표"] : null, API ? ["find", "저장된 주문"] : null, API ? ["grade", "아이디어스 고객등급", "tab-grade"] : null, API && API.custOrders ? ["cust", "고객 리스트", "tab-cust"] : null, hasItems() ? ["items", "제품 리스트", "tab-items"] : null], t),
       el("section", { class: "panel tabbody", ondragover: function (e) { if (t === "pre" || t === "post") e.preventDefault(); }, ondrop: function (e) { if (t !== "pre" && t !== "post") return; e.preventDefault(); if (e.dataTransfer) pickFiles(e.dataTransfer.files, t === "post" ? "post" : "all"); } }, [body, pick])
     ]));
     if (modal) app.appendChild(modalView());

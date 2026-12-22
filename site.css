@@ -1239,3 +1239,6 @@ label.check.needck input { width: 22px; height: 22px; min-height: 0; margin: 0; 
 .modal.calc .calc-act { justify-content: flex-end; flex-wrap: wrap; gap: var(--sp-2); }
 /* 104장 덧: 받는 분 칸 아래 자동으로 뜨는 목록 */
 .name-sug { border: 1px solid var(--line); border-radius: var(--r-1); }
+/* 105장: 고객 리스트(작마클 결과 18칸) — 줄바꿈 없이 옆으로 밀기 · 숫자는 보통 글자로 오른쪽 */
+table.cust th, table.cust td { white-space: nowrap; }
+table.cust td.num { font-size: inherit; font-weight: inherit; text-align: right; }
