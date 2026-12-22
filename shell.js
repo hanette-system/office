@@ -200,7 +200,9 @@
   // 맨 위 메뉴: PAGES 의 화면은 모두 여기 있어야 한다(tools/check-ui.sh 가 견준다 — 매뉴얼 인쇄가 빠져 있던 구멍을 막음)
   var LINKS = [["orders", "주문"], ["manual", "매뉴얼"], ["print", "인쇄"], ["stock", "재고"], ["products", "제품"], ["board", "개선사항"], ["buy", "구매"], ["gorders", "일반주문"], ["todo", "할 일"], ["attend", "출퇴근"], ["crm", "고객"], ["plan", "주간 계획"], ["admin", "관리"]];
   // 107장(회원님 «관리자 계정에서는 주문취합 들어가는 과정도 없애고 바로 첫 화면»): 개발자가 아니고 열리는 화면이 하나뿐이면 홈 없이 그 화면이 첫 화면
-  function soloPage() { if (!member || isDev()) return ""; var k = LINKS.map(function (l) { return l[0]; }).filter(canPage); return k.length === 1 ? k[0] : ""; }
+  // 108장(회원님 «홈 개념도 없는거야»): 홈은 없다 — 주문 취합이 열리면 누구에게나(개발자 포함) 첫 화면. 주문 취합이 닫힌 사람만 전처럼 홈.
+  function soloPage() { if (!member || dev === null) return "";   // dev = null(0029 전 · 못 읽음)은 전처럼 홈
+    if (canPage("orders")) return "orders"; var k = LINKS.map(function (l) { return l[0]; }).filter(canPage); return k.length === 1 ? k[0] : ""; }
   function keepBar() {
     if (!member) return;
     var pgs = LINKS.map(function (l) { return l[0]; }).filter(canPage);
