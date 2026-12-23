@@ -123,7 +123,7 @@ window.HanetteOrders = function (app, DATA, API) {
     var rows = parseTSV(text), h, i, ch = null;
     for (i = 0; i < Math.min(rows.length, 6); i++) {
       h = rows[i].map(norm);
-      if (h.indexOf("운송장번호") >= 0 && h.indexOf("받는분명") >= 0) { ch = "cjout"; break; }
+      if (h.indexOf("운송장번호") >= 0 && (h.indexOf("받는분명") >= 0 || h.indexOf("받는분성함") >= 0)) { ch = "cjout"; break; }   // 받는분성함 = 우리 접수 파일에 운송장번호 칸을 더해 채운 것
       if (h.indexOf("등기번호") >= 0 && h.indexOf("수취인명") >= 0) { ch = "postout"; break; }
       if (h.indexOf("운송장") >= 0 && h.indexOf("주문번호") >= 0 && h.indexOf("받는분") >= 0) { ch = "idusform"; break; }
       if (h.indexOf("상품주문번호") >= 0 && h.indexOf("수취인명") >= 0) { ch = "naver"; break; }
@@ -525,7 +525,7 @@ window.HanetteOrders = function (app, DATA, API) {
       var no = digits(cell(r, cj ? "운송장번호" : "등기번호")); if (!no) { empty++; return; }
       if (trackings.some(function (t) { return t.no === no; })) { dup++; return; }
       trackings.push({ carrier: cj ? "cj" : "post", no: no, key: cell(r, cj ? "고객주문번호" : "주문번호"),
-        name: cell(r, cj ? "받는분명" : "수취인명"), phone: digits(cell(r, "받는분전화번호")), day: cj ? cell(r, "접수일자").slice(0, 10) : "", mask: cell(r, "받는분전화번호").replace(/[^\d*]/g, "") });
+        name: cj ? cell(r, "받는분명") || cell(r, "받는분성함") : cell(r, "수취인명"), phone: digits(cell(r, "받는분전화번호")), day: cj ? cell(r, "접수일자").slice(0, 10) : "", mask: cell(r, "받는분전화번호").replace(/[^\d*]/g, "") });
       added++;
     });
     return (cj ? "CJ" : "우체국") + " 결과 표를 읽었습니다. 송장번호 " + added + "개를 담았습니다." + (dup ? " 이미 담긴 " + dup + "개는 건너뛰었습니다." : "") + (empty ? " 송장번호가 빈 줄 " + empty + "줄은 건너뛰었습니다." : "");
@@ -1008,6 +1008,11 @@ window.HanetteOrders = function (app, DATA, API) {
         say("주문 표가 아니라 아이디어스 고객등급 표입니다. 「지난 주문 수 넣기」 창을 열었습니다.");
         return;
       }
+    }
+    // 115장(회원님 12-23 「운송장 올리는게 잘 안되 · 받은 파일로 올린거야」): 전처리에서 받은 접수 파일을 그대로 올린 때 — 무엇이 빠졌고 다음에 무엇을 하는지 말한다
+    if (!tb && parseTSV(text).slice(0, 6).some(function (r) { var h = r.map(norm); return h.indexOf("받는분성함") >= 0 && h.indexOf("박스수량") + h.indexOf("부피") > -2; })) {
+      var isPost = /(^|\t)부피(\t|$)/m.test(text), co = isPost ? "우체국" : "CJ";
+      say("이 파일은 " + co + "에 접수할 때 쓰는 파일이라 " + (isPost ? "등기번호" : "운송장번호") + "가 아직 없습니다. 먼저 이 파일을 " + co + " 사이트에 올려 접수한 뒤, " + co + "에서 받은 " + (isPost ? "등기번호" : "운송장번호") + "가 들어 있는 파일을 여기에 올려 주세요.", true); return;
     }
     if (!tb) { say("어느 곳의 표인지 알아보지 못했습니다. 첫 줄(머리줄)까지 들어 있는지 확인해 주세요.", true); return; }
     if (tb.channel === "cjout" || tb.channel === "postout") { say(readCarrier(tb)); return; }
