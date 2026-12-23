@@ -143,6 +143,7 @@
     attend: ["직원 출퇴근", "출근 · 퇴근을 이름 줄의 단추로 남기고, 달마다 일한 시간을 봅니다."],
     crm: ["고객", "주문한 고객과 주문 내역을 봅니다. 관리자만 봅니다."],
     plan: ["주간 계획", "거래처마다 한 주에 필요한 물량을 적고, 정기 · 비정기를 합쳐 생산할 총 리터를 봅니다. 관리자만 봅니다."],
+    cost: ["제품 원가", "제품마다 재료 · 포장 · 인건비를 적어 개당 원가와 마진율을 봅니다. 관리자만 봅니다."],
     admin: ["사용자 · 권한 관리", "누가 들어오고, 직원에게 어느 화면을 열지 정합니다."]
   };
   // 주소 읽기: #화면/탭
@@ -167,9 +168,9 @@
   }
   var held = {}, inst = {}, member = null, userId = null;   // held = 올려 둔 화면(이름 → 담는 칸) · inst = 그 화면이 mount 에서 돌려준 { busy, show }
   // 103장 · v2 시작(회원님 12-21 「주문 취합 외로는 사이트 기능을 모두 하이드 · 내 권한을 개발자로 · 개발자만 모두 볼수 있게 · 일반 직원 모드도 없고」):
-  //   v2 화면 = 주문 취합 하나(제품 리스트는 그 안의 탭). 그 밖은 v1 화면 — 개발자(서버 site_devs 에 제 줄이 있는 사람 · SQL 0029)에게만 보인다.
+  //   v2 화면 = 주문 취합(제품 리스트는 그 안의 탭) · 제품 원가(113장 · 관리자만). 그 밖은 v1 화면 — 개발자(서버 site_devs 에 제 줄이 있는 사람 · SQL 0029)에게만 보인다.
   //   보이기만 가른다. 서버 권한(관리자 · 표 정책)은 그대로다. site_devs 표가 아직 없으면 dev = null → 전처럼 관리자에게 모두 보인다.
-  var V2 = { orders: true }, dev = null;
+  var V2 = { orders: true, cost: true }, dev = null;
   // 106장: 개발자가 «관리자로 보기»를 켜면 이 탭에서만 dev = false(개발자 아닌 관리자와 같은 화면)로 본다. 서버 권한은 그대로.
   var AS_KEY = "hanette.asOwner", realDev = null;
   function asOwner() { try { return sessionStorage.getItem(AS_KEY) === "1"; } catch (e) { return false; } }
@@ -189,17 +190,17 @@
   function can(key) { return !!member && (member.role === "owner" || (!rules && key !== "board") || (!!rules && rules[key] === true)); }
   // 관리자용 화면(docs/SHELL-DESIGN.md 19장): 직원에게는 열려 있지 않아 관리자만 보는 화면. 맨 위 줄과 홈에서 오른쪽에 따로 모은다.
   function staffOpen(key) { return rules ? rules[key] === true : key !== "board"; }
-  function ownPage(page) { return page === "admin" || page === "crm" || page === "plan" || !(NEED[page] || []).some(staffOpen); }
+  function ownPage(page) { return page === "admin" || page === "crm" || page === "plan" || page === "cost" || !(NEED[page] || []).some(staffOpen); }
   // 103장: 개발자에게는 오른쪽 묶음 = v1 화면(개발자만) · 표가 없을 때(dev = null)는 전처럼 관리자용 화면
   function ownPages(keys) { return member && member.role === "owner" ? keys.filter(ownPage) : []; }
-  function canPage(page) { return (V2[page] || seesAll()) && (page === "admin" || page === "crm" || page === "plan" ? !!member && member.role === "owner" : (NEED[page] || []).some(can)); }
+  function canPage(page) { return (V2[page] || seesAll()) && (page === "admin" || page === "crm" || page === "plan" || page === "cost" ? !!member && member.role === "owner" : (NEED[page] || []).some(can)); }
 
   // 맨 위 줄은 화면을 넘길 때마다 새로 그려지므로, 마지막으로 그린 모습(쓸 수 있는 화면 · 이름)을 이 창에 기억해 두었다가
   // 서버 답을 기다리지 않고 바로 그린다. 그래야 줄이 사라졌다 나타나며 흔들리지 않는다. 로그아웃하면 지운다.
   var BAR_KEY = "hanette.bar", bar = null;
   try { bar = JSON.parse(sessionStorage.getItem(BAR_KEY) || "null"); if (!bar || !Array.isArray(bar.pages)) bar = null; } catch (e) { bar = null; }
   // 맨 위 메뉴: PAGES 의 화면은 모두 여기 있어야 한다(tools/check-ui.sh 가 견준다 — 매뉴얼 인쇄가 빠져 있던 구멍을 막음)
-  var LINKS = [["orders", "주문"], ["manual", "매뉴얼"], ["print", "인쇄"], ["stock", "재고"], ["products", "제품"], ["board", "개선사항"], ["buy", "구매"], ["gorders", "일반주문"], ["todo", "할 일"], ["attend", "출퇴근"], ["crm", "고객"], ["plan", "주간 계획"], ["admin", "관리"]];
+  var LINKS = [["orders", "주문"], ["manual", "매뉴얼"], ["print", "인쇄"], ["stock", "재고"], ["products", "제품"], ["board", "개선사항"], ["buy", "구매"], ["gorders", "일반주문"], ["todo", "할 일"], ["attend", "출퇴근"], ["crm", "고객"], ["plan", "주간 계획"], ["cost", "제품 원가"], ["admin", "관리"]];
   // 112장(회원님 12-23 「홈화면 복구」): 홈을 되살린다. 열리는 화면이 둘 이상이면 홈이 첫 화면, 하나뿐인 사람(직원)만 그 화면이 바로 뜬다.
   function soloPage() { if (!member || dev === null) return ""; var k = LINKS.map(function (l) { return l[0]; }).filter(canPage); return k.length === 1 ? k[0] : ""; }
   function keepBar() {
@@ -318,7 +319,8 @@
       ["todo", "todo/", "9", "할 일 · 달력", "오늘 할 일과 주문에서 나온 포장 · 전달을 한곳에서 봅니다."],
       ["attend", "attend/", "11", "직원 출퇴근", "출근 · 퇴근을 이름 줄의 단추로 남기고, 달마다 일한 시간을 봅니다."],
       ["crm", "crm/", "10", "고객", "주문한 고객과 주문 내역을 봅니다. 관리자만 봅니다."],
-      ["plan", "plan/", "12", "주간 계획", "거래처마다 한 주에 필요한 물량을 적고, 정기 · 비정기를 합쳐 생산할 총 리터를 봅니다. 관리자만 봅니다."]
+      ["plan", "plan/", "12", "주간 계획", "거래처마다 한 주에 필요한 물량을 적고, 정기 · 비정기를 합쳐 생산할 총 리터를 봅니다. 관리자만 봅니다."],
+      ["cost", "cost/", "13", "제품 원가", "제품마다 재료 · 포장 · 인건비를 적어 개당 원가와 마진율을 봅니다. 관리자만 봅니다."]
     ].filter(function (d) { return canPage(d[0]); });
     if (canPage("admin")) doors.push(["admin", "admin/", "8", "사용자 · 권한 관리", "누가 들어오고 어떤 화면을 쓰는지 정합니다. 관리자만 봅니다."]);
     function door(d) {
