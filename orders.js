@@ -1500,6 +1500,8 @@ window.HanetteOrders = function (app, DATA, API) {
         if (dk.length && dk[0] !== shipDate) kids.push(el("div", { class: "row", id: "day-mismatch" }, [
           el("span", { class: "warn", text: "올린 송장 파일의 접수일은 " + dk[0] + " 인데 발송일이 " + shipDate + " 입니다. 건별주문은 발송일로 서버에서 찾습니다." }),
           el("button", { type: "button", id: "use-cj-day", text: "발송일을 " + dk[0] + " 로", onclick: function () { shipDate = dk[0]; shipAuto = false; day = null; render(); } })]));
+        // 110장(회원님 12-23 「송장 30개가 입력됐는데 아래에는 아무것도 안 잡혀」): 그 발송일에 저장된 주문이 0건이면 그 까닭을 먼저 말한다
+        if (day && day.date === shipDate && !day.err && !day.rows.length && !fn && !fi && !fc) kids.push(el("p", { class: "warn", id: "day-empty", text: "송장 " + nt + "개는 읽었지만 맞춰 볼 주문이 없습니다. 서버에 발송일 " + shipDate + " 로 저장된 주문이 0건입니다. 그날 네이버 · 아이디어스 · 쿠팡에서 받은 주문 파일을 「송장입력된 파일 올리기」로 함께 올리면 송장번호를 맞춥니다." }));
         var t = el("table", { class: "holds" }, [el("thead", {}, [el("tr", {}, ["곳", "주문", "번호로 맞춤", "이름으로 맞춤", "송장 없음", "못 정함"].map(function (h) { return el("th", { text: h }); }))])]), tb = el("tbody");
         // 87장(회원님 12-17 사진 「이렇게 뜨는데 잘못된 거 같아」): 쿠팡 줄도 보이고, 파일이 없으면 무엇을 올려야 하는지 적는다.
         [["네이버", fn], ["아이디어스", fi], ["쿠팡", fc], ["건별주문", ph]].forEach(function (p) {
