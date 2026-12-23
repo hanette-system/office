@@ -1244,3 +1244,11 @@ table.cust th, table.cust td { white-space: nowrap; }
 table.cust td.num { font-size: inherit; font-weight: inherit; text-align: right; }
 /* 106장: 개발자가 관리자 계정으로 보는 중임을 늘 보이게 */
 .as-pill { min-height: 40px; margin-right: var(--sp-2); white-space: nowrap; background: var(--warn-soft-2); border: 1px solid var(--accent); border-radius: var(--r-pill); font-weight: var(--fw-bold); }
+/* 109장(회원님 휴대폰 사진): 좁은 화면 — 맨 위 메뉴가 0 폭으로 눌리지 않게 · 관리자 보기 표지는 짧게 · 송장 맞춤 현황 표는 칸 이름을 접어 화면 안에 */
+@media (max-width: 700px) {
+  header > .row > .navs { min-width: 72px; flex-shrink: 0; }
+  .as-pill { padding-left: 10px; padding-right: 10px; font-size: var(--fs-note); }
+  .as-pill .long { display: none; }
+  table.holds th { white-space: normal; }
+  table.holds td.wide { min-width: 0; white-space: normal; }
+}

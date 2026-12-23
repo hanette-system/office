@@ -234,7 +234,7 @@
     var name = role ? role.split(" · ")[0] : email;
     who.textContent = ""; if (!name) return;
     var asNow = member ? realDev === true && dev === false : !!(bar && bar.as), devReal = member ? realDev === true : !!(bar && (bar.v1 || bar.as));
-    if (asNow) who.appendChild(el("button", { type: "button", class: "as-pill", id: "as-pill", title: "개발자 화면으로 돌아가기", text: "관리자 보기 중 · 돌아가기", onclick: toggleAs }));
+    if (asNow) who.appendChild(el("button", { type: "button", class: "as-pill", id: "as-pill", title: "개발자 화면으로 돌아가기", "aria-label": "관리자 보기 중 · 개발자 화면으로 돌아가기", onclick: toggleAs }, [el("span", { text: "관리자 보기" }), el("span", { class: "long", text: " 중 · 돌아가기" })]));
     who.appendChild(el("button", { type: "button", id: "who-btn", "aria-expanded": whoOpen ? "true" : "false", text: name + " ▾", onclick: function () { whoOpen = !whoOpen; drawWho(role, email); } }));
     who.appendChild(el("div", { class: "who-box", id: "who-box", hidden: !whoOpen }, [
       role ? el("strong", { id: "who-role", text: role }) : null, el("span", { class: "hint", text: email }),
