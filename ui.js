@@ -107,7 +107,15 @@ window.HanetteUI = (function () {
   // 색 값은 서버가 '#rrggbb' 만 받는다. 화면도 그 꼴일 때만 바탕으로 쓴다(그 밖의 글자는 style 에 넣지 않는다).
   // 색은 css 변수(--face)로만 넘긴다: 바탕을 입히는 일은 css 의 .pface · .pcolor 가 한다(휴대폰 카드 표가 칸 바탕을 지우는 규칙보다 뒤에 서야 해서다).
   function face(color) { return /^#[0-9a-f]{6}$/.test(color || "") ? "--face:" + color : null; }
+  // 원가표 셈 한 벌(제품 원가 · 제품 등록이 함께 쓴다): 줄 = 수량 × 단가 · 개당 = 합계 ÷ 생산 수량 · 마진율 = (판매가 − 개당) ÷ 판매가
+  function costNum(v) { var s = String(v == null ? "" : v).replace(/[,\s원]/g, ""); if (s === "") return 0; var n = Number(s); return isFinite(n) && n >= 0 ? n : NaN; }
+  function costCalc(s) {
+    var by = {}, total = 0, out = costNum(s.output), price = costNum(s.price);
+    (s.lines || []).forEach(function (l) { var v = costNum(l.qty) * costNum(l.price); total += v; by[l.cat] = (by[l.cat] || 0) + v; });
+    var unit = out > 0 ? total / out : NaN;
+    return { by: by, total: total, out: out, unit: unit, price: price, gain: price > 0 ? price - unit : NaN, margin: price > 0 ? (price - unit) / price * 100 : null };
+  }
   var screens = {};
   function screen(key, cls, mount) { screens[key] = { cls: cls, mount: mount }; }
-  return { PRODUCT_COLORS: PRODUCT_COLORS, face: face, screen: screen, screens: screens, section: section, field: field, tabs: tabs, confirmButton: confirmButton, latest: latest, note: note, toastAttrs: toastAttrs, el: el, ok: ok, okAll: okAll, why: why, notReadyPanel: notReadyPanel, fail: fail, notReady: notReady, rls: rls, won: won, token: token, toast: toast };
+  return { costNum: costNum, costCalc: costCalc, PRODUCT_COLORS: PRODUCT_COLORS, face: face, screen: screen, screens: screens, section: section, field: field, tabs: tabs, confirmButton: confirmButton, latest: latest, note: note, toastAttrs: toastAttrs, el: el, ok: ok, okAll: okAll, why: why, notReadyPanel: notReadyPanel, fail: fail, notReady: notReady, rls: rls, won: won, token: token, toast: toast };
 })();

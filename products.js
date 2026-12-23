@@ -33,14 +33,17 @@ window.HanetteUI.screen("products", "products", function (box, ctx) {
       db.from("manual_steps").select("product_id, task_id, sort_order, note, parallel, hours").order("sort_order").then(ok),
       db.from("manual_tasks").select("id, name").then(ok),
       // 0024 뒤: 택배 물품이 제품을 따른다(items.product_id 칸이 있으면). 없으면 안내만 숨는다.
-      db.from("items").select("product_id").limit(1).then(ok).then(function () { return true; }, function () { return false; })
+      db.from("items").select("product_id").limit(1).then(ok).then(function () { return true; }, function () { return false; }),
+      // 114장: 이은 원가표(관리자만 · 0033 · 0034). 못 읽으면 원가 칸만 숨는다.
+      opts.isOwner ? Promise.all([db.from("cost_links").select("product_id, sheet_id").then(ok), db.from("cost_sheets").select("id, name, price, output, lines").then(ok)]).then(null, function () { return null; }) : null
     ]).then(function (r) {
       if (!mine()) return;
       var det = {}, ing = {}, task = {};
       r[1].forEach(function (d) { det[d.product_id] = d; });
       r[2].forEach(function (g) { (ing[g.product_id] = ing[g.product_id] || []).push(g); });
       r[5].forEach(function (t) { task[t.id] = t.name; });
-      data = { products: hasOrder ? r[0].slice().sort(bySort) : r[0], det: det, ing: ing, manuals: r[3], steps: r[4], task: task, linked: r[6] === true };
+      data = { products: hasOrder ? r[0].slice().sort(bySort) : r[0], det: det, ing: ing, manuals: r[3], steps: r[4], task: task, linked: r[6] === true, cost: null };
+      if (r[7]) { var sh = {}; r[7][1].forEach(function (s) { sh[s.id] = UI.costCalc(s); }); data.cost = {}; r[7][0].forEach(function (l) { data.cost[l.product_id] = sh[l.sheet_id]; }); }
       err = ""; missing = false;
     }, function (e) {
       if (!mine()) return;
@@ -50,7 +53,19 @@ window.HanetteUI.screen("products", "products", function (box, ctx) {
   function stepsOf(mid) { return data.steps.filter(function (s) { return s.product_id === mid; }); }
   function manualName(mid) { var m = data.manuals.filter(function (x) { return x.id === mid; })[0]; return m ? m.name : ""; }
 
+  // 제품별 원가 탭: 제품 원가 화면을 이 제품 것만 보이게 그대로 붙인다(셈 · 저장이 한 벌)
+  var costBox = null, costInst = null, dropCost = false;
+  function costDirty() { return !!(costInst && costInst.busy()); }
+  function costView() {
+    if (!costBox) { costBox = el("div", { class: "cost", id: "pf-cost" }); costInst = UI.screens.cost.mount(costBox, Object.assign({}, ctx, { product: { id: form.id, name: form.name } })); }
+    return costBox;
+  }
+  function closeForm() {
+    if (costDirty() && !dropCost) { dropCost = true; say("「제품별 원가」에 저장하지 않은 숫자가 있습니다. 버리려면 「목록으로」를 한 번 더 눌러 주세요.", true); render(); return; }
+    form = null; note = ""; render(); load().then(render);
+  }
   function open(p) {
+    costBox = costInst = null; dropCost = false;
     var d = p ? data.det[p.id] : null, mid = d ? d.manual_product_id : null;
     if (mid == null) { // 이름이 같은 매뉴얼 제품이 있으면 미리 골라 둔다(저장해야 이어진다)
       var same = p && data.manuals.filter(function (m) { return m.name === p.name; })[0];
@@ -60,7 +75,7 @@ window.HanetteUI.screen("products", "products", function (box, ctx) {
     var sz = sizeOf(d ? d.volume : ""), w = p && Number(p.weight_kg) > 0 ? Number(p.weight_kg) : null;
     if (!sz && !(d && d.volume) && w) sz = { v: String(w), u: "kg" };
     form = {
-      id: p ? p.id : null, hasDetail: !!d, oldKg: p && p.weight_kg != null ? Number(p.weight_kg) : 0, oldVolume: d ? d.volume || "" : "",
+      id: p ? p.id : null, tab: "attr", hasDetail: !!d, oldKg: p && p.weight_kg != null ? Number(p.weight_kg) : 0, oldVolume: d ? d.volume || "" : "",
       size: sz ? sz.v : "", unit: sz ? sz.u : "ml",
       name: p ? p.name : "", short: p && p.short_name ? p.short_name : "", box: p && p.box_qty != null ? String(p.box_qty) : "", shelf: p && p.shelf_days != null ? String(p.shelf_days) : "", active: p ? p.active !== false : true,
       category: d ? d.category : "", storage: d ? d.storage : "",
@@ -73,6 +88,7 @@ window.HanetteUI.screen("products", "products", function (box, ctx) {
 
   function save() {
     var f = form, name = f.name.trim(), size = num(f.size), shelf = num(f.shelf), boxq = hasShort ? num(f.box) : null, price = num(f.price), whole = num(f.whole);
+    if (costDirty()) { say("「제품별 원가」 탭에 저장하지 않은 숫자가 있습니다. 그 탭에서 먼저 저장해 주세요.", true); render(); return; }
     if (!name) { say("제품 이름을 넣어 주세요.", true); render(); return; }
     if (isNaN(size) || size === 0) { say("용량 · 무게는 0보다 큰 숫자로 넣어 주세요. 모르면 비워 두셔도 됩니다.", true); render(); return; }
     // 택배 계산용 무게 칸(kg): 단위가 g · kg 일 때만 맞춰 넣고, 그 밖에는 전 값을 그대로 둔다
@@ -198,8 +214,11 @@ window.HanetteUI.screen("products", "products", function (box, ctx) {
     var act = el("input", { type: "checkbox", id: "pf-active" }); act.checked = form.active;
     act.addEventListener("change", function () { form.active = act.checked; });
     return el("section", { class: "panel" }, [
-      el("div", { class: "row between" }, [el("h2", { text: form.id ? "제품 고치기" : "새 제품" }), el("button", { type: "button", id: "pf-close", text: "목록으로", onclick: function () { form = null; note = ""; render(); } })]),
+      el("div", { class: "row between" }, [el("h2", { text: form.id ? "제품 고치기 · " + form.name : "새 제품" }), el("button", { type: "button", id: "pf-close", text: "목록으로", onclick: closeForm })]),
       UI.note("prod-note", note, bad),
+      form.id && opts.isOwner ? el("div", { class: "seg", role: "tablist", "aria-label": "제품 고치기" }, [["attr", "제품 속성"], ["cost", "제품별 원가"]].map(function (t) {
+        return el("button", { type: "button", role: "tab", id: "pf-tab-" + t[0], "aria-selected": form.tab === t[0] ? "true" : "false", class: form.tab === t[0] ? "on" : "", text: t[1], onclick: function () { form.tab = t[0]; note = ""; render(); } });
+      })) : null].concat(form.tab === "cost" ? [costView()] : [
       el("div", { class: "inner" }, [el("h2", { text: "기본" }), el("div", { class: "pform" }, [
         field("pf-name", "제품 이름 (정식 명칭)", "name"), hasShort ? field("pf-short", "약식 명칭 (짧은 이름)", "short", { ph: "표에서 고를 때 보입니다" }) : null, field("pf-cat", "분류", "category", { ph: "예: 우유 · 요거트 · 치즈" }), sizeField(), field("pf-shelf", "소비기한 (만든 날부터 며칠)", "shelf", { mode: "numeric" }), hasShort ? field("pf-box", "1박스에 몇 개 (박스 단위)", "box", { mode: "numeric", ph: "예: 2 · 박스로 세지 않으면 비움" }) : null, field("pf-storage", "보관 방법", "storage", { ph: "예: 냉장 0~10℃" }), hasOrder ? colorField() : null]),
         el("label", { class: "check" }, [act, el("span", { text: "지금 만드는 제품 (끄면 재고 세기의 제품 고르기에서 빠집니다)" })])]),
@@ -208,7 +227,7 @@ window.HanetteUI.screen("products", "products", function (box, ctx) {
       ingsView(), opts.canPage && !opts.canPage("manual") ? null : processView(),   // 103장: 매뉴얼이 숨은 사람(v2)에게는 제조 과정 칸을 숨긴다
       el("div", { class: "inner" }, [el("h2", { text: "메모" }), field("pf-note", "그 밖에 적어 둘 것", "note", { area: true, wide: true })]),
       el("div", { class: "row savebar" }, [el("button", { type: "button", class: "primary big", id: "pf-save", disabled: busy, text: busy ? "저장하는 중…" : "저장", onclick: save }),
-        el("span", { class: "hint", text: "「저장」을 눌러야 서버에 남습니다." })])]);
+        el("span", { class: "hint", text: "「저장」을 눌러야 서버에 남습니다." })])]));
   }
   // 끌어 옮기기: 손잡이를 누른 채 위아래로 끌어 놓는다(마우스 · 터치 · 펜 모두 pointer 로)
   function grip(p, rows) {
@@ -325,6 +344,7 @@ window.HanetteUI.screen("products", "products", function (box, ctx) {
         hasOrder ? el("td", { class: "pmove" }, [grip(p, rows), mv(-1, "위로", "▲"), mv(1, "아래로", "▼")]) : null,
         el("td", { class: "pname" + (hasOrder && p.color ? " pface" : ""), style: hasOrder ? UI.face(p.color) : null }, [el("span", { text: p.name + (p.active === false ? " (안 만듦)" : "") })]), hasShort ? el("td", { class: "sname", text: p.short_name || "" }) : null, el("td", { text: d.category || "" }), el("td", { text: d.volume || "" }),
         el("td", { class: "num", text: won(d.price) }), el("td", { class: "num", text: won(d.price_wholesale) }),
+        data.cost ? el("td", { class: "num" + (data.cost[p.id] ? "" : " bad"), id: "prod-cost-" + p.id, text: data.cost[p.id] ? won(Math.round(data.cost[p.id].unit)) + (data.cost[p.id].margin == null ? "" : " · " + data.cost[p.id].margin.toFixed(1) + "%") : "원가 없음" }) : null,
         el("td", { class: "num", text: p.shelf_days != null ? p.shelf_days + "일" : "" }), hasShort ? el("td", { class: "num", text: p.box_qty ? p.box_qty + "개" : "" }) : null,
         el("td", { class: "num", text: n ? n + "가지" : "" }), el("td", { text: d.manual_product_id ? manualName(d.manual_product_id) || "이어짐" : "" })]);
       tb.appendChild(tr);
@@ -339,7 +359,7 @@ window.HanetteUI.screen("products", "products", function (box, ctx) {
       UI.note("prod-note", note, bad),
       el("p", { class: "hint", text: "제품 한 줄을 누르면 속성, 가격, 원재료를 고치고 제조 과정을 볼 수 있습니다." + (hasOrder ? " 「순서」의 ⠿ 를 끌거나 ▲ ▼ 로 줄을 옮기면 재고 세기와 날짜별 보기도 그 순서로 섭니다." : "") }),
       rows.length ? el("div", { class: "tablewrap" }, [el("table", { class: "plist list nocard", id: "prod-list" }, [
-        el("thead", {}, [el("tr", {}, [hasOrder ? ["순서"] : null, ["제품"], hasShort ? ["약식 명칭"] : null, ["분류"], ["규격"], ["판매가", 1], ["납품가", 1], ["소비기한", 1], hasShort ? ["1박스", 1] : null, ["원재료", 1], ["제조 과정"]].filter(Boolean).map(function (h) { return el("th", { class: h[1] ? "num" : "", text: h[0] }); }))]), tb])])
+        el("thead", {}, [el("tr", {}, [hasOrder ? ["순서"] : null, ["제품"], hasShort ? ["약식 명칭"] : null, ["분류"], ["규격"], ["판매가", 1], ["납품가", 1], data.cost ? ["개당 원가 · 마진율", 1] : null, ["소비기한", 1], hasShort ? ["1박스", 1] : null, ["원재료", 1], ["제조 과정"]].filter(Boolean).map(function (h) { return el("th", { class: h[1] ? "num" : "", text: h[0] }); }))]), tb])])
         : el("p", { class: "hint", text: "아직 제품이 없습니다. 「새 제품」으로 넣어 주세요." }),
       el("p", { class: "hint", text: "여기의 제품은 재고 세기와 발송 준비표가 쓰는 제품 목록입니다. 주문 취합의 판매 단위(묶음)와 사이트별 상품명 연결은 따로 관리됩니다." })]);
   }

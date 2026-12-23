@@ -1263,5 +1263,7 @@ table.cust td.num { font-size: inherit; font-weight: inherit; text-align: right;
 .cost-sum { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: var(--sp-3); margin: var(--sp-3) 0; }
 .cost-sum > div { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: var(--r-1); padding: var(--sp-3); }
 .cost-sum b { font-size: var(--fs-strong); }
+/* 114장: 제품 고치기의 「제품 속성 | 제품별 원가」 — 판 안에서 옆으로 늘어지지 않게 */
+.products .panel > .seg { display: flex; width: fit-content; margin-bottom: var(--sp-3); }
 /* 115장: 「관리자 보기 중」 표지와 이름 단추가 두 줄로 밀리지 않게(태블릿) */
 #who { display: flex; flex: 0 0 auto; align-items: center; }
