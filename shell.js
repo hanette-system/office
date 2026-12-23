@@ -181,7 +181,8 @@
     location.reload();
   }
   // v1 화면이 열리는가: 0029 전(dev = null)에는 누구에게나 전처럼 · 0029 뒤에는 개발자에게만
-  function isDev() { return !!member && (dev === null || (dev === true && member.role === "owner")); }
+  // 112장(회원님 12-23 「홈 화면 복구 · 관리자용 · 하이드 했던걸 다 풀어줘」): 관리자에게는 숨기지 않는다(개발자 여부와 상관없음). 직원은 전처럼 V2 화면만.
+  function seesAll() { return !!member && (dev === null || member.role === "owner"); }
   function roleName() { return !member ? "" : dev === true ? "개발자" : realDev === true ? "관리자로 보는 중(개발자)" : member.role === "owner" ? "관리자" : "직원"; }
   var rules = null;   // { key: 직원에게 열렸는가 }. null = 서버에 권한 표가 아직 없음(그때는 전처럼 구성원이면 다 쓴다)
   var NEED = { orders: ["orders"], manual: ["manual"], print: ["print"], stock: ["inv_count", "inv_day", "inv_soon", "inv_stats"], products: ["products"], board: ["board"], buy: ["buy"], gorders: ["gorders"], todo: ["todo"], attend: ["attend"], crm: ["crm"] };
@@ -190,8 +191,8 @@
   function staffOpen(key) { return rules ? rules[key] === true : key !== "board"; }
   function ownPage(page) { return page === "admin" || page === "crm" || page === "plan" || !(NEED[page] || []).some(staffOpen); }
   // 103장: 개발자에게는 오른쪽 묶음 = v1 화면(개발자만) · 표가 없을 때(dev = null)는 전처럼 관리자용 화면
-  function ownPages(keys) { return member && member.role === "owner" && dev !== false ? keys.filter(dev === true ? function (k) { return !V2[k]; } : ownPage) : []; }
-  function canPage(page) { return (V2[page] || isDev()) && (page === "admin" || page === "crm" || page === "plan" ? !!member && member.role === "owner" : (NEED[page] || []).some(can)); }
+  function ownPages(keys) { return member && member.role === "owner" ? keys.filter(ownPage) : []; }
+  function canPage(page) { return (V2[page] || seesAll()) && (page === "admin" || page === "crm" || page === "plan" ? !!member && member.role === "owner" : (NEED[page] || []).some(can)); }
 
   // 맨 위 줄은 화면을 넘길 때마다 새로 그려지므로, 마지막으로 그린 모습(쓸 수 있는 화면 · 이름)을 이 창에 기억해 두었다가
   // 서버 답을 기다리지 않고 바로 그린다. 그래야 줄이 사라졌다 나타나며 흔들리지 않는다. 로그아웃하면 지운다.
@@ -199,14 +200,12 @@
   try { bar = JSON.parse(sessionStorage.getItem(BAR_KEY) || "null"); if (!bar || !Array.isArray(bar.pages)) bar = null; } catch (e) { bar = null; }
   // 맨 위 메뉴: PAGES 의 화면은 모두 여기 있어야 한다(tools/check-ui.sh 가 견준다 — 매뉴얼 인쇄가 빠져 있던 구멍을 막음)
   var LINKS = [["orders", "주문"], ["manual", "매뉴얼"], ["print", "인쇄"], ["stock", "재고"], ["products", "제품"], ["board", "개선사항"], ["buy", "구매"], ["gorders", "일반주문"], ["todo", "할 일"], ["attend", "출퇴근"], ["crm", "고객"], ["plan", "주간 계획"], ["admin", "관리"]];
-  // 107장(회원님 «관리자 계정은 주문취합이 바로 첫 화면») → 108장에서 넓힘(아래 줄)
-  // 108장(회원님 «홈 개념도 없는거야»): 홈은 없다 — 주문 취합이 열리면 누구에게나(개발자 포함) 첫 화면. 주문 취합이 닫힌 사람만 전처럼 홈.
-  function soloPage() { if (!member || dev === null) return "";   // dev = null(0029 전 · 못 읽음)은 전처럼 홈
-    if (canPage("orders")) return "orders"; var k = LINKS.map(function (l) { return l[0]; }).filter(canPage); return k.length === 1 ? k[0] : ""; }
+  // 112장(회원님 12-23 「홈화면 복구」): 홈을 되살린다. 열리는 화면이 둘 이상이면 홈이 첫 화면, 하나뿐인 사람(직원)만 그 화면이 바로 뜬다.
+  function soloPage() { if (!member || dev === null) return ""; var k = LINKS.map(function (l) { return l[0]; }).filter(canPage); return k.length === 1 ? k[0] : ""; }
   function keepBar() {
     if (!member) return;
     var pgs = LINKS.map(function (l) { return l[0]; }).filter(canPage);
-    bar = { pages: pgs, own: ownPages(pgs), board: can("board"), dev: isDev(), v1: dev === true, solo: soloPage(), as: realDev === true && dev === false, who: member.name + " · " + roleName(), email: whoEmail, big: big };
+    bar = { pages: pgs, own: ownPages(pgs), board: can("board"), dev: seesAll(), v1: dev === true, solo: soloPage(), as: realDev === true && dev === false, who: member.name + " · " + roleName(), email: whoEmail, big: big };
     try { sessionStorage.setItem(BAR_KEY, JSON.stringify(bar)); } catch (e) {}
   }
   function dropBar() { bar = null; try { sessionStorage.removeItem(BAR_KEY); } catch (e) {} }
@@ -247,7 +246,7 @@
   function drawNav() {
     if (member) keepBar();
     drawMemo();
-    if (window.HanetteNotes) window.HanetteNotes.mount(db, member ? isDev() : !!(bar && bar.dev), userId || (bar && bar.email) || "");   // 내 메모(memo.js): 「개선메모」 왼쪽 · 구성원 누구나
+    if (window.HanetteNotes) window.HanetteNotes.mount(db, member ? seesAll() : !!(bar && bar.dev), userId || (bar && bar.email) || "");   // 내 메모(memo.js): 「개선메모」 왼쪽 · 구성원 누구나
     var keys = member ? LINKS.map(function (l) { return l[0]; }).filter(canPage) : bar ? bar.pages : null;
     var own = !keys ? [] : member ? ownPages(keys) : Array.isArray(bar.own) ? bar.own : [];
     nav.textContent = ""; nav.hidden = !keys; navOwn.textContent = ""; navOwn.hidden = !own.length; nav.classList.toggle("joined", own.length > 0);
@@ -337,8 +336,8 @@
     // 문 줄은 모두 같은 높이(가장 긴 설명에 맞춘다)
     show([right.length
       ? UI.el("div", { class: "doors two", style: "grid-template-rows: auto repeat(" + Math.max(left.length, right.length) + ", 1fr)" }, [
-        col("doorcol", "doors-all", dev === true ? "v2 · 지금 쓰는 화면" : "함께 쓰는 화면", left, "1"),
-        col("doorcol own", "doors-own", dev === true ? "v1 · 개발자만 보임" : "관리자용", right, "2")])
+        col("doorcol", "doors-all", "함께 쓰는 화면", left, "1"),
+        col("doorcol own", "doors-own", "관리자용", right, "2")])
       : el("div", { class: "doors" }, doors.map(door)),
     !doors.length ? el("section", { class: "panel center" }, [el("p", { class: "hint", text: "볼 수 있는 화면이 없습니다. 관리자에게 알려 주세요." })]) : null]);
   }
