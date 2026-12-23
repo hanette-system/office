@@ -131,7 +131,7 @@
   var SITE = "하네뜨 - 온라인 오피스";
   var PAGES = {
     home: ["하네뜨 - 온라인 오피스", ""],
-    orders: ["주문 취합", "주문을 택배 양식 하나로 모으고, 송장번호를 나눠 주고, 발송 준비표를 만듭니다."],
+    orders: ["택배 취합", "주문을 택배 양식 하나로 모으고, 송장번호를 나눠 주고, 발송 준비표를 만듭니다."],
     manual: ["업무 매뉴얼", "테스크를 정의하고, 제품별 순서에 넣고, 누가 언제 하는지 판 위에 놓습니다."],
     print: ["매뉴얼 인쇄", "사진과 글을 컷으로 적어 A4 한 장으로 인쇄합니다."],
     stock: ["재고 관리", "하루의 시작과 끝에, 어디에 어떤 제품이 몇 개 있는지 세어 남깁니다."],
@@ -200,7 +200,7 @@
   var BAR_KEY = "hanette.bar", bar = null;
   try { bar = JSON.parse(sessionStorage.getItem(BAR_KEY) || "null"); if (!bar || !Array.isArray(bar.pages)) bar = null; } catch (e) { bar = null; }
   // 맨 위 메뉴: PAGES 의 화면은 모두 여기 있어야 한다(tools/check-ui.sh 가 견준다 — 매뉴얼 인쇄가 빠져 있던 구멍을 막음)
-  var LINKS = [["orders", "주문"], ["manual", "매뉴얼"], ["print", "인쇄"], ["stock", "재고"], ["products", "제품"], ["board", "개선사항"], ["buy", "구매"], ["gorders", "일반주문"], ["todo", "할 일"], ["attend", "출퇴근"], ["crm", "고객"], ["plan", "주간 계획"], ["cost", "제품 원가"], ["admin", "관리"]];
+  var LINKS = [["orders", "택배 취합"], ["manual", "매뉴얼"], ["print", "인쇄"], ["stock", "재고"], ["products", "제품"], ["board", "개선사항"], ["buy", "구매"], ["gorders", "일반주문"], ["todo", "할 일"], ["attend", "출퇴근"], ["crm", "고객"], ["plan", "주간 계획"], ["cost", "제품 원가"], ["admin", "관리"]];
   // 112장(회원님 12-23 「홈화면 복구」): 홈을 되살린다. 열리는 화면이 둘 이상이면 홈이 첫 화면, 하나뿐인 사람(직원)만 그 화면이 바로 뜬다.
   function soloPage() { if (!member || dev === null) return ""; var k = LINKS.map(function (l) { return l[0]; }).filter(canPage); return k.length === 1 ? k[0] : ""; }
   function keepBar() {
@@ -308,7 +308,7 @@
   }
   function homeView() {
     var doors = [
-      ["orders", "orders/", "1", "주문 취합", "주문을 택배 양식 하나로 모으고, 송장번호를 다시 나눠 줍니다. 발송 준비표도 여기에 있습니다."],
+      ["orders", "orders/", "1", "택배 취합", "주문을 택배 양식 하나로 모으고, 송장번호를 다시 나눠 줍니다. 발송 준비표도 여기에 있습니다."],
       ["manual", "manual/", "2", "업무 매뉴얼", "테스크, 제품별 순서, 누가 언제 하는지 놓는 배치판."],
       ["print", "print/", "3", "매뉴얼 인쇄", "사진과 글을 1~8컷으로 적어 A4 한 장으로 크게 인쇄합니다. 만든 장은 목록에 남습니다."],
       ["stock", "stock/", "4", "재고 관리", "하루의 시작과 끝에 어디에 어떤 제품이 몇 개 있는지 세어 남깁니다. 소비기한이 가까운 것도 여기서 봅니다."],

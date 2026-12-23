@@ -120,7 +120,7 @@ window.HanetteUI.screen("products", "products", function (box, ctx) {
         return db.from("product_ingredients").insert(ings.map(function (g, i) { return { product_id: pid, name: g.name, amount: g.amount, origin: g.origin, sort: i + 1 }; })).then(ok);
       });
     }).then(function () { return load(); }).then(function () {
-      busy = false; form = null; say("「" + name + "」 을(를) 저장했습니다." + (data && data.linked ? " 주문 취합의 택배 물품도 약식 명칭(없으면 이름) · 무게로 바뀌었습니다." : "")); render();
+      busy = false; form = null; say("「" + name + "」 을(를) 저장했습니다." + (data && data.linked ? " 택배 취합의 택배 물품도 약식 명칭(없으면 이름) · 무게로 바뀌었습니다." : "")); render();
     }, function (e) {
       busy = false; var m = fail(e);
       say("저장하지 못했습니다: " + (/duplicate|unique/i.test(m) ? "같은 이름의 제품이 이미 있습니다." : /row-level security/i.test(m) ? "이 계정은 제품을 고칠 수 없습니다." : m) + " 적은 내용은 그대로 있으니 고친 뒤 다시 저장해 주세요.", true); render();
@@ -168,7 +168,7 @@ window.HanetteUI.screen("products", "products", function (box, ctx) {
     sel.addEventListener("change", function () { form.unit = sel.value; });
     var old = form.oldVolume && !sizeOf(form.oldVolume) ? el("span", { class: "hint", text: "전에 적은 규격: " + form.oldVolume }) : null;
     // 0024 뒤: 제품 이름 · 택배 무게가 주문 취합의 택배 물품(품목명 · 박스 계산)에 그대로 쓰인다
-    var ship = data && data.linked ? el("span", { class: "hint", id: "pf-ship", text: "택배 무게 " + (form.oldKg > 0 ? form.oldKg.toFixed(2) + " kg" : "없음(주문 취합이 멈춰 세웁니다)") + " · g · kg 로 넣으면 바뀝니다. 약식 명칭(비었으면 제품 이름)이 택배 품목명으로, 이 무게가 박스 계산에 그대로 쓰입니다." }) : null;
+    var ship = data && data.linked ? el("span", { class: "hint", id: "pf-ship", text: "택배 무게 " + (form.oldKg > 0 ? form.oldKg.toFixed(2) + " kg" : "없음(택배 취합이 멈춰 세웁니다)") + " · g · kg 로 넣으면 바뀝니다. 약식 명칭(비었으면 제품 이름)이 택배 품목명으로, 이 무게가 박스 계산에 그대로 쓰입니다." }) : null;
     return UI.field("용량 · 무게 (숫자와 단위)", [el("div", { class: "sizerow" }, [input, sel]), old, ship], "", "pf-size");
   }
   function field(id, label, key, o) {
@@ -278,7 +278,7 @@ window.HanetteUI.screen("products", "products", function (box, ctx) {
     Promise.all(ch.map(function (p) { return db.from("products").update({ weight_kg: wparse(wv[p.id]) }).eq("id", p.id).then(ok); })).then(function () {
       busy = false; wv = {}; return load();
     }).then(function () {
-      say("무게 " + ch.length + "가지를 저장했습니다." + (data.linked ? " 주문 취합의 택배 물품 무게도 따라 바뀌었습니다." : "")); render();
+      say("무게 " + ch.length + "가지를 저장했습니다." + (data.linked ? " 택배 취합의 택배 물품 무게도 따라 바뀌었습니다." : "")); render();
     }, function (e) {
       var m = fail(e); busy = false;
       say("무게를 저장하지 못했습니다: " + (/row-level security/i.test(m) ? "이 계정은 제품을 고칠 수 없습니다." : m) + " 넣은 값은 칸에 그대로 있습니다.", true);
@@ -361,7 +361,7 @@ window.HanetteUI.screen("products", "products", function (box, ctx) {
       rows.length ? el("div", { class: "tablewrap" }, [el("table", { class: "plist list nocard", id: "prod-list" }, [
         el("thead", {}, [el("tr", {}, [hasOrder ? ["순서"] : null, ["제품"], hasShort ? ["약식 명칭"] : null, ["분류"], ["규격"], ["판매가", 1], ["납품가", 1], data.cost ? ["개당 원가 · 마진율", 1] : null, ["소비기한", 1], hasShort ? ["1박스", 1] : null, ["원재료", 1], ["제조 과정"]].filter(Boolean).map(function (h) { return el("th", { class: h[1] ? "num" : "", text: h[0] }); }))]), tb])])
         : el("p", { class: "hint", text: "아직 제품이 없습니다. 「새 제품」으로 넣어 주세요." }),
-      el("p", { class: "hint", text: "여기의 제품은 재고 세기와 발송 준비표가 쓰는 제품 목록입니다. 주문 취합의 판매 단위(묶음)와 사이트별 상품명 연결은 따로 관리됩니다." })]);
+      el("p", { class: "hint", text: "여기의 제품은 재고 세기와 발송 준비표가 쓰는 제품 목록입니다. 택배 취합의 판매 단위(묶음)와 사이트별 상품명 연결은 따로 관리됩니다." })]);
   }
   function render() {
     var keep = document.activeElement && document.activeElement.id;
