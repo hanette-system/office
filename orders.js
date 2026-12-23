@@ -73,9 +73,12 @@ window.HanetteOrders = function (app, DATA, API) {
       if (memoWords.some(function (w) { return rest.indexOf(w) >= 0; }) && !nameKeys.some(function (k) { return rest.indexOf(k) >= 0; })) { out.memo = (out.memo ? out.memo + " " : "") + norm(rest); return; }
       var found = false;
       nameKeys.forEach(function (key) {
-        var re = new RegExp(esc(key) + "\\s*(?:[x×*]\\s*)?(\\d{1,3})?\\s*(?:개|병|통|팩|봉|세트)?", "g");
-        rest = rest.replace(re, function (all, qty) {
+        // 118장: 제품 이름 뒤의 크기(330ml · 90g · 1.8kg)를 개수로 읽지 않는다(「딸기 330ml 2개」 가 330개로 들어가던 것). 이름에 없는 크기면 남은 글로 보여 확인하게 한다.
+        var unit = "(?:kg|g|ml|l|그램|그람|킬로|리터)(?![a-z가-힣])";
+        var re = new RegExp(esc(key) + "\\s*(?:\\(?(\\d+(?:\\.\\d+)?\\s*" + unit + ")\\)?)?\\s*(?:[x×*]\\s*)?(?:(\\d{1,3})(?!\\d|\\s*" + unit + "))?\\s*(?:개|병|통|팩|봉|세트)?", "gi");
+        rest = rest.replace(re, function (all, size, qty) {
           found = true;
+          if (size && (key + DATA.names[key]).replace(/\s/g, "").toLowerCase().indexOf(size.replace(/\s/g, "").toLowerCase()) < 0) out.left.push(key + " " + size + " (크기 확인)");
           out.lines.push({ label: DATA.names[key], src: key, qty: qty ? parseInt(qty, 10) : 1 });
           return " ";
         });
