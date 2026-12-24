@@ -515,6 +515,8 @@ window.HanetteOrders = function (app, DATA, API) {
   var srcDay = null, srcBusy = false;   // 90장: 그 발송일에 서버에 남긴 원래 주문 줄 { date, list, err }
   var day = null, dayBusy = false, found = null, findBusy = false, findNote = "", findBad = false, findQ = "", findDay = "", findFrom = today(-14), findTo = today(7);
   var CARRIER = { cj: "CJ대한통운", post: "우체국택배" };
+  // 119장(회원님 12-24): 아이디어스 발송 양식의 택배사 칸은 이름이 아니라 고유 코드를 받는다. CJ대한통운 = D01. 우체국 코드는 아직 모른다(전처럼 이름).
+  var IDUS_CARRIER = { cj: "D01", post: CARRIER.post };
   // 카톡·전화 주문의 우리 번호: 담은 때(연월일-시분초) + 차례. 날이 달라도, 창을 새로 열어도 겹치지 않는다.
   function stamp() { var d = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString(); return d.slice(2, 10).replace(/-/g, "") + "-" + d.slice(11, 19).replace(/:/g, ""); }
   var fileBusy = false, savedDate = "", busy = false, saveSkip = 0;
@@ -590,7 +592,7 @@ window.HanetteOrders = function (app, DATA, API) {
         var cd = Object.keys(col).filter(function (k) { return k.indexOf("발송일") === 0; })[0], cm = Object.keys(col).filter(function (k) { return k.indexOf("배송방법") === 0; })[0], cc = Object.keys(col).filter(function (k) { return k.indexOf("택배사") === 0; })[0];
         if (cd) r[col[cd]] = shipDate;
         if (cm) r[col[cm]] = "택배";
-        if (cc) r[col[cc]] = CARRIER[f.t.carrier];
+        if (cc) r[col[cc]] = IDUS_CARRIER[f.t.carrier];
         r[col["운송장"]] = f.t.no;
       }
       return r;
@@ -2091,7 +2093,7 @@ window.HanetteOrders = function (app, DATA, API) {
     pick.addEventListener("change", function () { pickFiles(pick.files, pickExpect); });
     var body = t === "post" ? postView() : t === "find" ? findView() : t === "prep" ? prepView() : t === "grade" ? gradeLook() : t === "items" ? itemsView() : t === "cust" ? custView() : preView();
     app.appendChild(el("div", { class: "tabwrap" }, [
-      UI.tabs("orders", "주문 취합 화면", [["pre", "전처리"], ["post", "후처리"], API ? ["prep", "발송 준비표"] : null, API ? ["find", "저장된 주문"] : null, API ? ["grade", "아이디어스 고객등급", "tab-grade"] : null, API && API.custOrders ? ["cust", "고객 리스트", "tab-cust"] : null, hasItems() ? ["items", "제품 리스트", "tab-items"] : null], t),
+      UI.tabs("orders", "택배 취합 화면", [["pre", "전처리"], ["post", "후처리"], API ? ["prep", "발송 준비표"] : null, API ? ["find", "저장된 주문"] : null, API ? ["grade", "아이디어스 고객등급", "tab-grade"] : null, API && API.custOrders ? ["cust", "고객 리스트", "tab-cust"] : null, hasItems() ? ["items", "제품 리스트", "tab-items"] : null], t),
       el("section", { class: "panel tabbody", ondragover: function (e) { if (t === "pre" || t === "post") e.preventDefault(); }, ondrop: function (e) { if (t !== "pre" && t !== "post") return; e.preventDefault(); if (e.dataTransfer) pickFiles(e.dataTransfer.files, t === "post" ? "post" : "all"); } }, [body, pick])
     ]));
     if (modal) app.appendChild(modalView());
