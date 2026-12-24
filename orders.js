@@ -572,11 +572,23 @@ window.HanetteOrders = function (app, DATA, API) {
     (kind === "naver" ? ["배송방법", "택배사", "송장번호", "발송일"] : kind === "coupang" ? ["택배사", "운송장번호"] : ["운송장"]).forEach(function (k) { if (!(k in col)) { col[k] = head.length; head.push(k); } });
     var cNo = col["주문번호"], cName = col[kind === "naver" ? "수취인명" : kind === "coupang" ? "수취인이름" : "받는분"], cPhone = col[kind === "naver" ? "수취인연락처1" : kind === "coupang" ? "수취인전화번호" : "받는분전화번호"];
     tb.rows.forEach(function (r) { var k = norm(r[cNo]); if (k && !seen[k]) { seen[k] = 1; var n = norm(r[cName]); names[n] = (names[n] || 0) + 1; } });
+    var otherPeople = kind === "coupang" ? allOrders().filter(function (o) { return o.channel !== kind; }) : [];
     seen = {};
     var out = tb.rows.map(function (r) {
       r = r.slice(); while (r.length < head.length) r.push("");
       var no = norm(r[cNo]); if (!no) return r;
       var f = findTracking(PREFIX[kind] + "-" + no, norm(r[cName]), cPhone != null ? r[cPhone] : "", names[norm(r[cName])], kind);
+      // 고객주문번호와 곳 문구가 빠진 택배 결과는 이름과 전화가 함께 맞을 때만 쿠팡에 연결한다.
+      if (!f.t && kind === "coupang" && names[norm(r[cName])] === 1 && cPhone != null) {
+        var nm = norm(r[cName]), ph = digits(r[cPhone]);
+        var other = otherPeople.some(function (o) { return o.channel !== kind && norm(o.name) === nm && digits(o.phone) === ph; });
+        var matches = trackings.filter(function (t) {
+          var m = t.mask || "";
+          return !t.key && t.at === "etc" && nm && t.name === nm && ph.length >= 9 && m.length === ph.length && m.replace(/\*/g, "").length >= 6 &&
+            m.split("").every(function (v, i) { return v === "*" || v === ph[i]; });
+        });
+        if (!other && matches.length === 1) f = { t: matches[0], how: "이름" };
+      }
       if (!seen[no]) { seen[no] = 1; st.orders++; if (!f.t) { if (f.how === "송장 없음") st.none++; else st.clash++; } else if (f.how === "번호") st.byKey++; else { st.byName++; st.named.push([no, norm(r[cName]), f.t.no]); } }
       if (!f.t) return r;
       if (kind === "naver") {
