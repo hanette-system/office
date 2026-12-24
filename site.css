@@ -1267,6 +1267,3 @@ table.cust td.num { font-size: inherit; font-weight: inherit; text-align: right;
 .products .panel > .seg { display: flex; width: fit-content; margin-bottom: var(--sp-3); }
 /* 115장: 「관리자 보기 중」 표지와 이름 단추가 두 줄로 밀리지 않게(태블릿) */
 #who { display: flex; flex: 0 0 auto; align-items: center; }
-
-/* 홈 화면의 바탕만 연한 노란색으로 표시한다. */
-body:has(#app .doors) { background: var(--mark); }
