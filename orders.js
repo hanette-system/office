@@ -513,6 +513,7 @@ window.HanetteOrders = function (app, DATA, API) {
   // 111장(회원님 12-23 「송장만 올렸어 · 왜 그것만 올리면 안되지? 되게해야해」): 발송일이 달라도 앞뒤 14일의 저장된 주문에서 찾는다 { from, to, rows, err }
   var near = null, nearBusy = false;
   var srcDay = null, srcBusy = false;   // 90장: 그 발송일에 서버에 남긴 원래 주문 줄 { date, list, err }
+  var rec = null, recBusy = "";   // 121장: 고른 발송일에 저장된 주문 { date, rows, err }
   var day = null, dayBusy = false, found = null, findBusy = false, findNote = "", findBad = false, findQ = "", findDay = "", findFrom = today(-14), findTo = today(7);
   var CARRIER = { cj: "CJ대한통운", post: "우체국택배" };
   // 119장(회원님 12-24): 아이디어스 발송 양식의 택배사 칸은 이름이 아니라 고유 코드를 받는다. CJ대한통운 = D01. 우체국 코드는 아직 모른다(전처럼 이름).
@@ -1289,7 +1290,7 @@ window.HanetteOrders = function (app, DATA, API) {
       newNo.forEach(function (x) { if (singles.indexOf(x[0]) >= 0) x[0].orderNo = x[1]; else renames[rawKey(x[0])] = x[1]; });
       var auto = autoNote; autoNote = "";
       sendSrc(fresh.concat(rep.map(function (x) { return x.o; })));
-      busy = false; savedDate = shipDate; day = null; near = null; srcDay = null; found = null; notes = [];
+      busy = false; savedDate = shipDate; day = null; near = null; srcDay = null; found = null; rec = null; notes = [];
       if (auto) say(auto);
       say(shipDate + " 묶음에 새로 " + r["new"] + "건을 저장했습니다." + (repN ? " 저장되어 있던 " + repN + "건은 지금 내용으로 바꿨습니다." : "") + (both.length ? " " + both.length + "건은 새 번호로 따로 저장했습니다(둘 다 남김)." : "") +
         (same + kept + r.dup ? " 이미 저장되어 있던 " + (same + kept + r.dup) + "건은 그대로 두었습니다." : "") + (holdN ? " 확인이 필요한 " + holdN + "건은 저장하지 않았습니다." : "") + (saveSkip ? " 쿠팡 " + saveSkip + "건은 아직 서버에 저장하지 못해 빼 두었습니다(받기 · 송장 채우기는 됩니다)." : ""));
@@ -1309,8 +1310,9 @@ window.HanetteOrders = function (app, DATA, API) {
   }
   function preView() {
     if (sel === "etc") sel = "phone";   // 후처리의 「그 외」에서 돌아온 때
+    recLoad();
     var g = gather(), good = g.good, hold = g.hold;
-    function count(ch) { var a = pool(ch, good).length, h = pool(ch, hold).length; return a + h ? (a + h) + "건" + (h ? " · 확인 " + h : "") : ""; }
+    function count(ch) { var a = pool(ch, good).length, h = pool(ch, hold).length, n = g.orders.length ? 0 : recOf(ch).length; return a + h ? (a + h) + "건" + (h ? " · 확인 " + h : "") : n ? "저장됨 " + n : ""; }
     function getBtn(ch) { return el("button", { type: "button", id: "get-" + ch, disabled: !pool(ch, good).length, text: "받기", title: "택배 접수 엑셀 받기", onclick: function () { if (guard(function () { askDownload(ch, gather().good); }, true)) return; askDownload(ch, good); } }); }
     function savable(ch) { return pool(ch, good).filter(function (o) { return SAVE_CH[o.channel]; }); }
     function saveBtn(ch) { return API ? el("button", { type: "button", id: "save-" + ch, disabled: busy || !savable(ch).length, text: "저장", title: "서버에 저장", onclick: function () { if (guard(function () { var g2 = gather(); doSave(ch, g2.good, pool(ch, g2.hold).length); }, true)) return; doSave(ch, good, pool(ch, hold).length); } }) : null; }
@@ -1335,8 +1337,8 @@ window.HanetteOrders = function (app, DATA, API) {
     ]);
     // 탭마다 맨 윗줄은 「발송일」 줄이다(자리가 탭마다 같아야 한다). 그 아래 일하는 칸, 맨 아래 안내.
     return el("div", { class: "find" }, [
-      dateInput("ship-date"),
-      el("div", { class: "work" }, [side, el("div", { class: "preview" }, prePreview(g))]),
+      dateInput("ship-date"), pastDay(),
+      el("div", { class: "work" }, [side, el("div", { class: "preview" }, prePreview(g).concat(sel === "repeat" ? [] : [recBox(sel, pool(sel, g.orders).length > 0)]))]),
       API ? el("div", { class: "notice" }, [el("span", { text: "올린 주문은 이 화면 안에서만 계산됩니다. 「받기」나 「저장」을 누르면 서버에 남고, 둘 다 누르지 않으면 창을 닫을 때 사라집니다." })]) : null]);
   }
   function prePreview(g) {
@@ -1466,7 +1468,7 @@ window.HanetteOrders = function (app, DATA, API) {
       if (!out.length) return { updated: 0, miss: miss };
       return API.saveTracking(out).then(function (res) { return { updated: res.updated, miss: miss }; });
     }).then(function (res) {
-      busy = false; day = null; near = null; found = null; notes = []; if (pre) say(pre);
+      busy = false; day = null; near = null; found = null; rec = null; notes = []; if (pre) say(pre);
       say("주문 " + res.updated + "건에 송장번호를 남겼습니다." + (res.miss ? " 맞는 송장번호를 찾지 못한 주문이 " + res.miss + "건 남아 있습니다." : " 송장번호가 없는 주문은 이제 없습니다."));
       render();
     }, function (e) { busy = false; notes = []; if (pre) say(pre); say((pre ? "송장번호는 서버에 남기지 못했습니다: " : "남기지 못했습니다: ") + fail(e) + (pre ? " 받은 파일은 그대로 쓰셔도 됩니다. 「서버에 저장하기」를 눌러 다시 해 주세요." : ""), true); render(); });
@@ -1636,11 +1638,56 @@ window.HanetteOrders = function (app, DATA, API) {
       }
       if (!x && nm && nm.by[sel]) kids.push(el("h3", { text: "저장된 주문에 맞은 송장" }), nearBox(nm, sel));
     }
+    if (!nt) { recLoad(); kids.push(recBox(sel, false)); }
     return el("div", { class: "find" }, [dateInput("ship-date"), el("div", { class: "work" }, [side, el("div", { class: "preview" }, kids)])]);
   }
 
   /* ---------- 저장된 주문: 서버에 남은 것을 찾아본다(읽기만) ---------- */
   var GRADE_TEXT = {}; IDUS_GRADES.forEach(function (g) { GRADE_TEXT[g[0]] = g[1]; });
+  // 저장된 주문 표(「저장된 주문」 탭 · 전처리와 후처리의 그날 기록이 같이 쓴다). dated: 발송일 칸을 보인다(없으면 송장번호를 앞에 둔다). note: 불러오기 실패를 알릴 곳
+  function savedTable(rows, dated, note) {
+    var tb = el("tbody");
+    rows.forEach(function (r) {
+      var no = el("td", { class: r.tracking_no ? "" : "bad", text: r.tracking_no ? (r.carrier === "post" ? "우체국 " : "CJ ") + r.tracking_no : "아직 없음" });
+      tb.appendChild(el("tr", {}, [
+        dated ? el("td", { text: r.ship_date }) : null, el("td", { text: CH[r.channel] || r.channel }), dated ? el("td", { text: r.order_no }) : null, el("td", { text: r.name + (r.buyer && r.buyer !== r.name ? " (주문 " + r.buyer + ")" : "") }), dated ? null : no, el("td", { text: r.phone || "" }),
+        el("td", { class: "wide", text: r.label || "" }), el("td", { text: r.box || "" }), el("td", { text: GRADE_TEXT[r.grade] || "" }), el("td", { text: r.gift || "" }),
+        dated ? no : null,
+        el("td", { class: "wide", text: r.address || "" }), dated ? null : el("td", { text: r.order_no }),
+        el("td", {}, [el("button", { type: "button", text: "고치기", "aria-label": r.name + " 주문 고치기", onclick: function () {
+          API.one(r.channel, r.order_no).then(function (o) {
+            o.gradeText = GRADE_TEXT[o.grade] || ""; o.gift = o.gift || (o.amount != null ? "" : null);   // 서버는 「사은품 없음」을 빈 칸으로 둔다
+            note(""); modal = { kind: "edit", o: o }; render();
+          }, function (e) { note("불러오지 못했습니다: " + fail(e)); render(); });
+        } })])
+      ]));
+    });
+    return el("table", { class: "found" }, [el("thead", {}, [el("tr", {}, (dated ? ["발송일", "곳", "주문번호", "받는 분", "전화", "품목", "박스", "등급", "사은품", "송장번호", "주소", ""] : ["곳", "받는 분", "송장번호", "전화", "품목", "박스", "등급", "사은품", "주소", "주문번호", ""]).map(function (h) { return el("th", { text: h }); }))]), tb]);
+  }
+  // 121장(회원님 12-29 「그 날짜를 고르면 그때 기록이 뜨는거지. 입력이 비어있는게 아니고」): 고른 발송일에 서버에 저장된 주문. 읽기만 한다.
+  function recLoad() {
+    if (!API || !dateOk() || (rec && rec.date === shipDate) || recBusy === shipDate) return;
+    var d = recBusy = shipDate;
+    function end(x) { if (recBusy !== d) return; recBusy = ""; rec = x; render(); }   // 읽는 사이 날짜가 바뀌었으면 버린다
+    API.range(d, d).then(function (rows) { end({ date: d, rows: rows }); }, function (e) { end({ date: d, rows: [], err: fail(e) }); });
+  }
+  function recOf(ch) { return rec && rec.date === shipDate && !rec.err ? pool(ch === "etc" ? "phone" : ch, rec.rows) : []; }
+  // fold: 화면에 담은 주문이 있으면 접어 둔다
+  function recBox(ch, fold) {
+    if (!API || !dateOk()) return null;
+    if (!rec || rec.date !== shipDate) return fold ? null : el("p", { class: "hint", id: "rec-wait", role: "status", text: shipDate + " 에 저장된 주문을 불러오는 중입니다." });
+    if (rec.err) return el("p", { class: "warn", id: "rec-err", text: shipDate + " 에 저장된 주문을 불러오지 못했습니다: " + rec.err });
+    var rows = recOf(ch), t = rows.filter(function (r) { return r.tracking_no; }).length, head = shipDate + " 에 저장된 주문 " + rows.length + "건" + (rows.length ? " · 송장번호 있음 " + t + " · 아직 없음 " + (rows.length - t) : "");
+    if (!rows.length) return fold ? null : el("p", { class: "hint", id: "rec-none", text: shipDate + " 에 저장된 " + (ch === "all" ? "" : (CH[ch === "etc" ? "phone" : ch] || "") + " ") + "주문이 없습니다." });
+    var body = [el("div", { class: "tablewrap" }, [savedTable(rows.slice(0, 300), false, function (text) { notes = []; if (text) say(text, true); })]), rows.length > 300 ? el("p", { class: "hint", text: "300건까지만 보여 줍니다. 나머지는 「저장된 주문」 탭에서 찾아 주세요." }) : null];
+    return fold ? el("details", { id: "rec-box" }, [el("summary", { text: head })].concat(body)) : el("div", { class: "inner", id: "rec-box" }, [el("h2", { id: "rec-head", text: head })].concat(body));
+  }
+  // 지난 날의 기록을 보다가 새 주문을 그 날짜로 저장하지 않게 알린다
+  function pastDay() {
+    if (!API || !dateOk() || shipDate >= today(0)) return null;
+    return el("div", { class: "row", id: "past-day" }, [el("span", { class: "warn", text: "지난 날짜(" + shipDate + ")를 보고 있습니다. 지금 새로 올려 저장하면 이 날짜로 저장됩니다." }),
+      el("button", { type: "button", id: "to-today", text: "오늘로", onclick: function () { shipDate = today(0); shipAuto = true; render(); } })]);
+  }
   function findView() {
     if (!found && !findBusy) {
       findBusy = true;
@@ -1666,22 +1713,7 @@ window.HanetteOrders = function (app, DATA, API) {
       });
       out.appendChild(el("h2", { id: "find-count", text: (findDay ? findDay + " · " : "") + "주문 " + rows.length + "건" + (word ? " (찾은 것)" : "") }));
       if (!rows.length) { out.appendChild(el("p", { class: "hint", text: found.length ? "맞는 주문이 없습니다." : "이 기간에 저장된 주문이 없습니다." })); return; }
-      var t = el("table", { class: "found" }, [el("thead", {}, [el("tr", {}, ["발송일", "곳", "주문번호", "받는 분", "전화", "품목", "박스", "등급", "사은품", "송장번호", "주소", ""].map(function (h) { return el("th", { text: h }); }))])]), tb = el("tbody");
-      rows.slice(0, 300).forEach(function (r) {
-        tb.appendChild(el("tr", {}, [
-          el("td", { text: r.ship_date }), el("td", { text: CH[r.channel] || r.channel }), el("td", { text: r.order_no }), el("td", { text: r.name + (r.buyer && r.buyer !== r.name ? " (주문 " + r.buyer + ")" : "") }), el("td", { text: r.phone || "" }),
-          el("td", { class: "wide", text: r.label || "" }), el("td", { text: r.box || "" }), el("td", { text: GRADE_TEXT[r.grade] || "" }), el("td", { text: r.gift || "" }),
-          el("td", { class: r.tracking_no ? "" : "bad", text: r.tracking_no ? (r.carrier === "post" ? "우체국 " : "CJ ") + r.tracking_no : "아직 없음" }),
-          el("td", { class: "wide", text: r.address || "" }),
-          el("td", {}, [el("button", { type: "button", text: "고치기", "aria-label": r.name + " 주문 고치기", onclick: function () {
-            API.one(r.channel, r.order_no).then(function (o) {
-              o.gradeText = GRADE_TEXT[o.grade] || ""; o.gift = o.gift || (o.amount != null ? "" : null);   // 서버는 「사은품 없음」을 빈 칸으로 둔다
-              findNote = ""; modal = { kind: "edit", o: o }; render();
-            }, function (e) { findNote = "불러오지 못했습니다: " + fail(e); findBad = true; render(); });
-          } })])
-        ]));
-      });
-      t.appendChild(tb);
+      var t = savedTable(rows.slice(0, 300), true, function (text) { findNote = text; findBad = !!text; });
       out.appendChild(el("div", { class: "tablewrap" }, [t]));
       if (rows.length > 300) out.appendChild(el("p", { class: "hint", text: "300건까지만 보여 줍니다. 찾을 말을 넣어 좁혀 주세요." }));
     }
@@ -2152,7 +2184,7 @@ window.HanetteOrders = function (app, DATA, API) {
       if (!o.name) miss.push("받는 분");
       if (!o.addr) miss.push("주소");
       if (!o.lines.length) miss.push("품목");
-      function done(text) { modal = null; found = null; day = null; near = null; findNote = text; findBad = false; render(); }
+      function done(text) { modal = null; found = null; day = null; near = null; rec = null; findNote = text; findBad = false; if (tab() !== "find") { findNote = ""; notes = []; say(text); } render(); }
       function oops(e) { m.busy = false; m.note = fail(e); render(); }
       kids = [el("h2", { id: "modal-title", text: "저장된 주문 고치기" }),
         el("p", { class: "hint", text: CH[o.channel] + " · " + PREFIX[o.channel] + "-" + o.orderNo + " · 금액·등급·사은품·송장번호는 바뀌지 않습니다." }),
@@ -2206,7 +2238,7 @@ window.HanetteOrders = function (app, DATA, API) {
   }
   window.addEventListener("hashchange", function () {
     if (window.HanetteRoute.page() !== "orders") return;   // 다른 화면에 가 있는 동안에는 그대로 둔다(올린 파일 · 알림이 남는다)
-    notes = []; render();
+    notes = []; rec = null; render();
     if (tab() === "prep" && prepCtl && (prepWant || !prepFresh)) prepCtl.open(prepWant);   // 탭에 들어올 때마다 서버에서 새로 읽는다
     prepWant = null; prepFresh = false;
   });
