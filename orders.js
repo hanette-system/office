@@ -565,31 +565,51 @@ window.HanetteOrders = function (app, DATA, API) {
     if (cand.length > 1 || (nameCount > 1 && !strong(cand[0]))) return { t: null, how: "이름이 겹쳐 정하지 못함" };
     return { t: cand[0], how: "이름" };
   }
-  function fillTable(tb, kind) {
-    var head = tb.head.slice(), col = {}, names = {}, st = { byKey: 0, byName: 0, none: 0, clash: 0, orders: 0, named: [] }, seen = {};
+  // 120장(PR 3 보완): 주문 하나에 맞는 송장. 받을 파일 · 서버에 저장 · 화면의 목록이 모두 이 하나를 쓴다.
+  //   고객주문번호와 곳 문구가 빠진 송장(at = etc)은 이름과 전화가 함께 맞으면 쿠팡에도 이어 준다(PR 3).
+  //   다만 같은 분의 다른 주문이 아직 송장을 기다리면 어느 것의 송장인지 알 수 없으므로 아무 데도 넣지 않는다(twin).
+  //   pool = 견줄 주문들(올린 것 + 서버에 저장된 앞뒤 14일). null = 아직 못 읽음 → 넣지 않는다.
+  function maskFits(t, phone) {
+    var m = t.mask || t.phone || "", p = digits(phone);
+    return p.length >= 9 && m.length === p.length && m.replace(/\*/g, "").length >= 6 && m.split("").every(function (c, i) { return c === "*" || c === p[i]; });
+  }
+  function matchPool(rows) {
+    return allOrders().map(function (o) { return { channel: o.channel, order_no: o.orderNo, name: o.name, phone: o.phone }; }).concat(rows || []);
+  }
+  function matchOrder(o, nameCount, pool) {
+    var f = findTracking(PREFIX[o.channel] + "-" + o.order_no, o.name, o.phone, nameCount, o.channel), nm = norm(o.name), t = null;
+    if (o.channel === "coupang" && !f.t && f.how === "송장 없음") {
+      var xs = trackings.filter(function (x) { return !x.key && x.at === "etc" && nm && x.name === nm && maskFits(x, o.phone); });
+      if (!xs.length) return f;
+      if (xs.length > 1) return { t: null, how: "이름이 겹쳐 정하지 못함" };
+      t = xs[0];
+    } else if (o.channel === "phone" && f.t && f.how === "이름" && f.t.at === "etc") t = f.t;
+    else return f;
+    if (!pool) return { t: null, how: "저장된 주문을 아직 확인하지 못함" };
+    var rivals = pool.filter(function (r) {
+      if (r.channel === o.channel && (r.order_no === o.order_no || o.channel === "phone")) return false;   // 건별주문끼리는 전부터의 이름 규칙(findTracking)이 가른다
+      if (o.channel === "phone" && r.channel !== "coupang") return false;
+      return norm(r.name) === nm && (maskFits(t, r.phone) || digits(r.phone).length < 9);
+    });
+    // 서버에 이미 그 송장이 남은 주문이 있으면 그 주문의 것이다. 자기 송장이 따로 있는 주문은 견주지 않는다(올린 사본도 함께 뺀다).
+    if (rivals.some(function (r) { return digits(r.tracking_no) === t.no; })) return { t: null, how: "송장 없음" };
+    var done = {}; rivals.forEach(function (r) { if (r.tracking_no) done[r.channel + "|" + r.order_no] = 1; });
+    if (rivals.some(function (r) { return !done[r.channel + "|" + r.order_no]; })) return { t: null, how: "같은 분의 다른 주문이 있어 정하지 못함", twin: t.no };
+    return { t: t, how: "이름" };
+  }
+  function fillTable(tb, kind, pool) {
+    var head = tb.head.slice(), col = {}, names = {}, st = { byKey: 0, byName: 0, none: 0, clash: 0, orders: 0, named: [], twins: [] }, seen = {};
     Object.keys(tb.col).forEach(function (k) { col[k] = tb.col[k]; });
     // 채울 칸이 표에 없으면 끝에 더한다
     (kind === "naver" ? ["배송방법", "택배사", "송장번호", "발송일"] : kind === "coupang" ? ["택배사", "운송장번호"] : ["운송장"]).forEach(function (k) { if (!(k in col)) { col[k] = head.length; head.push(k); } });
     var cNo = col["주문번호"], cName = col[kind === "naver" ? "수취인명" : kind === "coupang" ? "수취인이름" : "받는분"], cPhone = col[kind === "naver" ? "수취인연락처1" : kind === "coupang" ? "수취인전화번호" : "받는분전화번호"];
     tb.rows.forEach(function (r) { var k = norm(r[cNo]); if (k && !seen[k]) { seen[k] = 1; var n = norm(r[cName]); names[n] = (names[n] || 0) + 1; } });
-    var otherPeople = kind === "coupang" ? allOrders().filter(function (o) { return o.channel !== kind; }) : [];
     seen = {};
     var out = tb.rows.map(function (r) {
       r = r.slice(); while (r.length < head.length) r.push("");
       var no = norm(r[cNo]); if (!no) return r;
-      var f = findTracking(PREFIX[kind] + "-" + no, norm(r[cName]), cPhone != null ? r[cPhone] : "", names[norm(r[cName])], kind);
-      // 고객주문번호와 곳 문구가 빠진 택배 결과는 이름과 전화가 함께 맞을 때만 쿠팡에 연결한다.
-      if (!f.t && kind === "coupang" && names[norm(r[cName])] === 1 && cPhone != null) {
-        var nm = norm(r[cName]), ph = digits(r[cPhone]);
-        var other = otherPeople.some(function (o) { return o.channel !== kind && norm(o.name) === nm && digits(o.phone) === ph; });
-        var matches = trackings.filter(function (t) {
-          var m = t.mask || "";
-          return !t.key && t.at === "etc" && nm && t.name === nm && ph.length >= 9 && m.length === ph.length && m.replace(/\*/g, "").length >= 6 &&
-            m.split("").every(function (v, i) { return v === "*" || v === ph[i]; });
-        });
-        if (!other && matches.length === 1) f = { t: matches[0], how: "이름" };
-      }
-      if (!seen[no]) { seen[no] = 1; st.orders++; if (!f.t) { if (f.how === "송장 없음") st.none++; else st.clash++; } else if (f.how === "번호") st.byKey++; else { st.byName++; st.named.push([no, norm(r[cName]), f.t.no]); } }
+      var f = matchOrder({ channel: kind, order_no: no, name: norm(r[cName]), phone: cPhone != null ? r[cPhone] : "" }, names[norm(r[cName])], pool);
+      if (!seen[no]) { seen[no] = 1; st.orders++; if (!f.t) { if (f.how === "송장 없음") st.none++; else { st.clash++; if (f.twin) st.twins.push([no, norm(r[cName]), f.twin]); } } else if (f.how === "번호") st.byKey++; else { st.byName++; st.named.push([no, norm(r[cName]), f.t.no]); } }
       if (!f.t) return r;
       if (kind === "naver") {
         r[col["배송방법"]] = "택배,등기,소포";
@@ -1420,8 +1440,9 @@ window.HanetteOrders = function (app, DATA, API) {
     var line = el("div", { class: "stats" }, [
       el("span", { text: "주문 " + st.orders + "건 중 번호로 맞춤 " + st.byKey + " · 이름으로 맞춤 " + st.byName }),
       st.none ? el("span", { class: "bad", text: "송장 없음 " + st.none + "건" }) : null,
-      st.clash ? el("span", { class: "bad", text: "이름이 겹쳐 못 정함 " + st.clash + "건" }) : null
+      st.clash > st.twins.length ? el("span", { class: "bad", text: "못 정함 " + (st.clash - st.twins.length) + "건" }) : null
     ]);
+    if (st.twins.length) line = el("div", { class: "inner" }, [line, el("p", { class: "warn", id: "twin-note", text: "같은 분의 다른 주문이 있어 송장을 넣지 않은 주문이 " + st.twins.length + "건 있습니다. 어느 주문의 송장인지 확인한 뒤 받은 파일에 직접 적어 주세요: " + st.twins.map(function (x) { return "주문번호 " + x[0] + " · " + x[1] + " · 송장 " + x[2]; }).join(" / ") })]);
     if (!st.named.length) return line;
     // 이름으로 맞춘 줄은 눈으로 확인할 수 있게 따로 보여 준다(감사 12-09)
     var t = el("table", { class: "named" }, [el("thead", {}, [el("tr", {}, ["주문번호", "받는 분", "송장번호"].map(function (h) { return el("th", { text: h }); }))])]), tb = el("tbody");
@@ -1432,11 +1453,14 @@ window.HanetteOrders = function (app, DATA, API) {
   function saveTrackings(pre) {
     pre = typeof pre === "string" ? pre : "";
     busy = true; notes = []; if (pre) say(pre); say("맞추는 중입니다."); render();
-    API.pending().then(function (rows) {
-      var names = {}, out = [], miss = 0;
+    var win = nearWindow();
+    Promise.all([API.pending(), dateOk() ? API.range(win[0], win[1]).catch(function () { return null; }) : null]).then(function (got) {
+      var rows = got[0], pool = got[1] ? matchPool(got[1]) : null, inWin = {}, names = {}, out = [], miss = 0;
+      (got[1] || []).forEach(function (r) { inWin[r.channel + "|" + r.order_no] = 1; });
       rows.forEach(function (r) { names[r.name] = (names[r.name] || 0) + 1; });
       rows.forEach(function (r) {
-        var f = findTracking(PREFIX[r.channel] + "-" + r.order_no, r.name, r.phone, names[r.name], r.channel);
+        // 쿠팡의 이름 · 전화 맞춤은 앞뒤 14일 주문에만. 오래된 주문에 이번 송장이 붙지 않게.
+        var f = r.channel === "coupang" && pool && !inWin[r.channel + "|" + r.order_no] ? findTracking(PREFIX[r.channel] + "-" + r.order_no, r.name, r.phone, names[r.name], r.channel) : matchOrder(r, names[r.name], pool);
         if (f.t) out.push({ channel: r.channel, order_no: r.order_no, carrier: f.t.carrier, tracking_no: f.t.no }); else miss++;
       });
       if (!out.length) return { updated: 0, miss: miss };
@@ -1454,20 +1478,22 @@ window.HanetteOrders = function (app, DATA, API) {
   }
   // 올린 송장 하나하나가 저장된 어느 주문의 것인지. 이미 같은 송장번호가 남은 주문이 먼저이고, 그 송장은 다른 주문에 다시 붙이지 않는다. 읽기만 한다.
   function nearMatch(rows) {
-    var of = {}, names = {}, clash = {}, open = rows.filter(function (r) { return !r.tracking_no; });
+    var of = {}, names = {}, clash = {}, twin = {}, pool = matchPool(rows), open = rows.filter(function (r) { return !r.tracking_no; });
     function put(no, r, how) { (of[no] = of[no] || []).push({ r: r, how: how }); }
     rows.forEach(function (r) { var no = digits(r.tracking_no); if (no && trackings.some(function (t) { return t.no === no; })) put(no, r, "이미 저장됨"); });
     var used = Object.keys(of);
     open.forEach(function (r) { names[r.name] = (names[r.name] || 0) + 1; });
     open.forEach(function (r) {
-      var f = findTracking(PREFIX[r.channel] + "-" + r.order_no, r.name, r.phone, names[r.name], r.channel);
+      var f = matchOrder(r, names[r.name], pool);
+      if (f.twin) { twin[f.twin] = 1; return; }
       if (f.t && used.indexOf(f.t.no) < 0) put(f.t.no, r, "새로 맞음"); else if (!f.t && f.how !== "송장 없음") clash[r.channel + "|" + r.name] = clash["|" + r.name] = 1;
     });
     // 그 외(at = etc)는 후처리가 필요 없으므로 세지 않는다. 건별주문에 맞은 「모름」도 그 외로 본다.
-    var out = { list: [], etc: [], by: {}, dates: [], hit: 0, saved: 0, n: 0 };
+    var out = { list: [], etc: [], by: {}, dates: [], hit: 0, saved: 0, n: 0, twin: 0 };
     trackings.forEach(function (t) {
       var xs = of[t.no];
-      if (t.at === "etc" || (!t.at && xs && xs.every(function (x) { return x.r.channel === "phone"; }))) { out.etc.push({ t: t, r: xs ? xs[0].r : null, how: xs ? "저장된 건별주문" : "그 외" }); return; }
+      if (twin[t.no] && !xs) { out.n++; out.twin++; out.list.push({ t: t, r: null, ch: "coupang", how: "같은 분의 다른 주문이 있어 못 정함" }); return; }
+      if ((t.at === "etc" && !(xs && xs.some(function (x) { return x.r.channel === "coupang"; }))) || (!t.at && xs && xs.every(function (x) { return x.r.channel === "phone"; }))) { out.etc.push({ t: t, r: xs ? xs[0].r : null, how: xs ? "저장된 건별주문" : "그 외" }); return; }
       out.n++;
       if (!xs) { out.list.push({ t: t, r: null, how: clash[t.at + "|" + t.name] ? "이름이 겹쳐 못 정함" : "저장된 주문에 없음" }); return; }
       out.hit++; if (xs[0].how === "이미 저장됨") out.saved++;
@@ -1477,9 +1503,9 @@ window.HanetteOrders = function (app, DATA, API) {
   }
   // 올린 송장 목록(모두): 어느 주문의 것인지 · 못 맞춘 것은 이름과 송장번호라도 보인다
   function nearBox(nm, ch) {
-    var etc = ch === "etc", xs = etc ? nm.etc : nm.list.filter(function (x) { return !ch || (x.r ? x.r.channel : x.t.at) === ch; });
+    var etc = ch === "etc", xs = etc ? nm.etc : nm.list.filter(function (x) { return !ch || (x.r ? x.r.channel : x.ch || x.t.at) === ch; });
     var head = etc ? ["받는 분", "품목", "송장번호"] : ["상태", "곳", "발송일", "받는 분", "주문번호", "송장번호"];
-    var rows = xs.map(function (x) { return (etc ? [x.t.name, x.t.item || "", x.t.no] : [x.how, CH[x.r ? x.r.channel : x.t.at] || "", x.r ? x.r.ship_date : "", x.r ? x.r.name : x.t.name, x.r ? x.r.order_no : "", x.t.no]).map(plain); });
+    var rows = xs.map(function (x) { return (etc ? [x.t.name, x.t.item || "", x.t.no] : [x.how, CH[x.r ? x.r.channel : x.ch || x.t.at] || "", x.r ? x.r.ship_date : "", x.r ? x.r.name : x.t.name, x.r ? x.r.order_no : "", x.t.no]).map(plain); });
     var tb = el("tbody"), t = el("table", { class: "found", id: "near-table" }, [el("thead", {}, [el("tr", {}, head.map(function (h) { return el("th", { text: h }); }))]), tb]);
     rows.forEach(function (r) { tb.appendChild(el("tr", {}, r.map(function (v, i) { return el("td", { class: (!etc && i === 0 && /없음|못/.test(v) ? "bad" : "") + (etc && i === 1 ? "wide" : ""), text: v }); }))); });
     return el("div", { class: "inner", id: "near-box" }, [
@@ -1489,7 +1515,7 @@ window.HanetteOrders = function (app, DATA, API) {
   function postView() {
     if (sel === "phone" || sel === "repeat") sel = "etc";   // 전처리에서 고른 줄이 후처리에 없으면 그 외로
     var nt = trackings.length, fn = null, fi = null;
-    var nm = null, dates = [shipDate];
+    var nm = null, dates = [shipDate], pool = API ? null : matchPool([]);
     if (API && nt && dateOk()) {
       var win = nearWindow();
       if ((!near || near.from !== win[0] || near.to !== win[1]) && !nearBusy) {
@@ -1497,7 +1523,7 @@ window.HanetteOrders = function (app, DATA, API) {
         API.range(win[0], win[1]).then(function (rows) { nearBusy = false; near = { from: win[0], to: win[1], rows: rows }; render(); }, function (e) { nearBusy = false; near = { from: win[0], to: win[1], rows: [], err: fail(e) }; render(); });
       }
       if (near && near.from === win[0] && near.to === win[1]) {
-        nm = nearMatch(near.rows);
+        nm = nearMatch(near.rows); if (!near.err) pool = matchPool(near.rows);
         if (nm.dates.length) dates = nm.dates.concat(nm.dates.indexOf(shipDate) < 0 ? [shipDate] : []).sort();
         day = { date: shipDate, err: near.err, rows: near.rows.filter(function (r) { return dates.indexOf(r.ship_date) >= 0; }) };
       } else day = null;
@@ -1522,19 +1548,19 @@ window.HanetteOrders = function (app, DATA, API) {
       return { channel: ch, head: head, col: col, rows: rows };
     }
     var naverTables = tables.filter(function (t) { return t.channel === "naver"; });
-    if (nt && !naverTables.length) { var sn = srvTable("naver"); if (sn) fn = fillTable(sn, "naver"); }
+    if (nt && !naverTables.length) { var sn = srvTable("naver"); if (sn) fn = fillTable(sn, "naver", pool); }
     if (nt && naverTables.length) {
       var merged = { head: naverTables[0].head, col: naverTables[0].col, rows: [] };
       naverTables.forEach(function (t) { if (t.head.join("\t") === merged.head.join("\t")) merged.rows = merged.rows.concat(t.rows); });
-      fn = fillTable(merged, "naver");
+      fn = fillTable(merged, "naver", pool);
     }
-    if (nt && idusForms.length) fi = fillTable(idusForms[0], "idus");
+    if (nt && idusForms.length) fi = fillTable(idusForms[0], "idus", pool);
     var cpTables = tables.filter(function (t) { return t.channel === "coupang"; }), fc = null;
-    if (nt && !cpTables.length) { var sc = srvTable("coupang"); if (sc) fc = fillTable(sc, "coupang"); }
+    if (nt && !cpTables.length) { var sc = srvTable("coupang"); if (sc) fc = fillTable(sc, "coupang", pool); }
     if (nt && cpTables.length) {
       var cm = { head: cpTables[0].head, col: cpTables[0].col, rows: [] };
       cpTables.forEach(function (t) { if (t.head.join("\t") === cm.head.join("\t")) cm.rows = cm.rows.concat(t.rows); });
-      fc = fillTable(cm, "coupang");
+      fc = fillTable(cm, "coupang", pool);
     }
     function atN(ch) { return trackings.filter(function (t) { return t.at === ch; }).length; }
     var etcN = nm ? nm.etc.length : atN("etc"), known = trackings.some(function (t) { return t.at; });
@@ -1576,7 +1602,7 @@ window.HanetteOrders = function (app, DATA, API) {
           el("span", { class: "warn", text: "올린 송장 파일의 접수일은 " + dk[0] + " 인데 발송일이 " + shipDate + " 입니다. 네이버 발송 파일에는 이 발송일이 적힙니다." }),
           el("button", { type: "button", id: "use-cj-day", text: "발송일을 " + dk[0] + " 로", onclick: function () { shipDate = dk[0]; shipAuto = false; day = null; render(); } })]));
         if (near && near.err) kids.push(el("p", { class: "warn", text: "저장된 주문을 읽지 못했습니다: " + near.err }));
-        else if (nm && (nm.hit || !(fn || fi || fc))) {
+        else if (nm && (nm.hit || nm.twin || !(fn || fi || fc))) {
           var off = nm.dates.filter(function (d) { return d !== shipDate; });
           kids.push(el("p", { id: "near-sum", class: nm.hit ? "" : "warn", text: "네이버 · 아이디어스 · 쿠팡 송장 " + nm.n + "개 가운데 " + nm.hit + "개가 저장된 주문에 맞았습니다" + (nm.hit ? " (이미 저장됨 " + nm.saved + " · 새로 맞음 " + (nm.hit - nm.saved) + ")." : ". " + near.from + " ~ " + near.to + " 에 저장된 주문에서 찾았습니다.") + (nm.hit && nm.hit < nm.n ? " 나머지 " + (nm.n - nm.hit) + "개는 아래 목록에 까닭을 적었습니다." : "") + (off.length ? " 주문의 발송일은 " + nm.dates.join(", ") + " 입니다." : "") + (nm.etc.length ? " 그 외 " + nm.etc.length + "개는 후처리가 필요 없습니다." : "") }));
         } else if (nearBusy) need("저장된 주문에서 찾는 중입니다.");
@@ -1589,7 +1615,7 @@ window.HanetteOrders = function (app, DATA, API) {
         t.appendChild(tb);
         var srvNote = Object.keys(fromSrv).map(function (c) { return CH[c] + " " + fromSrv[c].n + "건" + (fromSrv[c].odd ? "(머리줄이 다른 " + fromSrv[c].odd + "건 뺌)" : ""); });
         if (srvNote.length) kids.push(el("p", { class: "hint", id: "src-note", text: "원래 파일 대신 서버에 남긴 원래 주문 줄로 만들었습니다: " + srvNote.join(" · ") + ". 저장할 때 원래 줄이 함께 남은 주문만 들어 있습니다(90장 전에 저장한 주문은 원래 파일을 올려 주세요)." }));
-        if (nm && (nm.hit || !(fn || fi || fc))) kids.push(el("h3", { text: "네이버 · 아이디어스 · 쿠팡 송장" }), nearBox(nm, ""));
+        if (nm && (nm.hit || nm.twin || !(fn || fi || fc))) kids.push(el("h3", { text: "네이버 · 아이디어스 · 쿠팡 송장" }), nearBox(nm, ""));
         if (srcDay && srcDay.err) kids.push(el("p", { class: "warn", text: "서버에 남긴 원래 주문 줄을 읽지 못했습니다: " + srcDay.err }));
         kids.push(el("div", { class: "inner" }, [el("div", { class: "tablewrap" }, [t])]),
           el("p", { class: "hint", text: "택배사 결과 파일의 고객주문번호로 주문을 찾습니다. 그 칸이 비어 있으면 받는 분 이름으로 찾되, 같은 이름이 둘 이상이면 넣지 않고 세어만 둡니다." }));
