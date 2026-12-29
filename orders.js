@@ -1913,7 +1913,7 @@ window.HanetteOrders = function (app, DATA, API) {
         el("p", { class: "hint", text: "고객을 누르면 건별주문 입력 창이 그 분의 받는 분 · 전화 · 주소 · 메모 · 늘 사는 품목으로 채워지고, 지난 주문 목록이 함께 뜹니다." }),
         !rep.has ? el("p", { class: "warn", id: "rep-no30", text: "서버에 반복주문 고객 표가 아직 없습니다. 관리자가 서버 준비를 마친 뒤에 쓸 수 있습니다." }) : null,
         rep.err ? el("p", { class: "warn", text: "불러오지 못했습니다: " + rep.err }) : null,
-        rep.has ? el("div", { class: "row" }, [rqIn, el("button", { type: "button", id: "rep-new", class: "primary", text: "새 고객", onclick: function () { modal = repForm(null, m); render(); } })]) : null,
+        rep.has ? el("div", { class: "row" }, [rqIn, el("button", { type: "button", id: "rep-import", disabled: rep.busy || !rep.rows || !!rep.err, text: "명단 일괄 넣기", onclick: function () { modal = { kind: "repimport", back: m, raw: "", cols: { name: 0, phone: 3, addr: 2, items: 4, memo: -1 } }; render(); } }), el("button", { type: "button", id: "rep-new", class: "primary", text: "새 고객", onclick: function () { modal = repForm(null, m); render(); } })]) : null,
         rep.busy && !rep.rows ? el("p", { class: "hint", role: "status", text: "불러오는 중입니다." }) :
         rep.has && !rl.length ? el("p", { class: "hint", id: "rep-none", text: (rep.rows || []).length ? "찾는 고객이 없습니다." : "아직 등록한 고객이 없습니다. 「새 고객」으로 넣거나, 건별주문 입력 창에서 「반복 고객으로 저장」을 눌러 주세요." }) :
         rep.has ? el("ul", { class: "past-list", id: "rep-list" }, rl.map(function (c) {
@@ -1921,6 +1921,71 @@ window.HanetteOrders = function (app, DATA, API) {
           return el("li", { class: "row" }, [el("button", { type: "button", class: "quiet", id: "rep-pick-" + c.id, text: c.name + tail + " · " + c.addr + (items ? " · " + items : ""), onclick: function () { repPick(c); } }),
             el("button", { type: "button", class: "quiet", id: "rep-edit-" + c.id, text: "고치기", onclick: function () { modal = repForm(c, m); render(); } })]); })) : null,
         el("div", { class: "row" }, [close()])];
+      wide = true;
+    }
+    else if (m.kind === "repimport") {
+      var backImport = function () { modal = m.back; repLoad(); render(); };
+      function colKey(c) { return norm(c.name).toLowerCase() + "|" + (digits(c.phone) || norm(c.addr)); }
+      function previewImport() {
+        var mapped = Object.keys(m.cols).map(function (k) { return Number(m.cols[k]); }).filter(function (v) { return v >= 0; });
+        if (m.cols.name < 0 || m.cols.addr < 0 || mapped.some(function (v, i) { return mapped.indexOf(v) !== i; })) { m.msg = "이름과 주소 열을 고르고 같은 열을 두 번 쓰지 마세요."; render(); return; }
+        var rows = parseTSV(m.raw).filter(function (r) { return r.some(function (v) { return norm(v); }); });
+        if (!rows.length || rows.length > 300) { m.msg = "한 번에 1~300줄을 붙여 주세요."; render(); return; }
+        var seen = {}, out = [];
+        (rep.rows || []).forEach(function (c) { seen[colKey(c)] = true; });
+        rows.forEach(function (r, i) {
+          function val(k) { var j = Number(m.cols[k]); return j < 0 ? "" : norm(r[j]); }
+          var c = { name: val("name"), phone: val("phone"), addr: val("addr"), zip: "", memo: val("memo"), lines: [] };
+          var itemCol = Number(m.cols.items), itemText = itemCol < 0 ? "" : String(r[itemCol] || "").trim();
+          var p = repLinesParse(itemText), why = "";
+          if (!c.name || !c.addr) why = "이름과 주소가 필요합니다.";
+          else if (c.name.length > 40 || c.phone.length > 20 || c.addr.length > 200 || c.memo.length > 200) why = "입력 칸의 글자 수를 넘었습니다.";
+          else if (p.errs.length) why = "품목을 확인해 주세요. " + p.errs.join(" / ");
+          else if (seen[colKey(c)]) why = "이미 있는 고객 또는 중복 줄입니다.";
+          else { c.lines = p.lines; seen[colKey(c)] = true; }
+          out.push({ line: i + 1, rec: c, why: why, status: why ? "제외" : "대기" });
+        });
+        m.rows = out; m.msg = ""; render();
+      }
+      function saveImport() {
+        if (m.busy) return;
+        m.busy = true; m.msg = ""; render();
+        var chain = Promise.resolve();
+        m.rows.forEach(function (r) {
+          if (r.status !== "대기") return;
+          chain = chain.then(function () { return API.repSave(null, r.rec).then(function (xs) {
+            r.status = xs && xs[0] ? "저장됨" : "저장 확인 필요";
+          }, function () { r.status = "저장 확인 필요"; }); });
+        });
+        chain.then(function () { m.busy = false; m.msg = "저장 " + m.rows.filter(function (r) { return r.status === "저장됨"; }).length + "건 · 저장 확인 필요 " + m.rows.filter(function (r) { return r.status === "저장 확인 필요"; }).length + "건"; repLoad(null, true); render(); });
+      }
+      if (!m.rows) {
+        var area = el("textarea", { id: "rep-import-text", rows: "7", placeholder: "머리글을 빼고 시트의 고객 줄을 복사해 붙여 주세요." });
+        area.value = m.raw || ""; area.addEventListener("input", function () { m.raw = area.value; });
+        function mapping(k, label) {
+          var s = el("select", { id: "rep-import-" + k });
+          s.appendChild(el("option", { value: "-1", text: "사용 안 함" }));
+          for (var i = 0; i < 12; i++) s.appendChild(el("option", { value: String(i), text: String.fromCharCode(65 + i) + "열" }));
+          s.value = String(m.cols[k]); s.addEventListener("change", function () { m.cols[k] = Number(s.value); });
+          return UI.field(label, s, "");
+        }
+        kids = [el("h2", { id: "modal-title", text: "반복 고객 일괄 넣기" }),
+          el("p", { class: "hint", text: "시트에서 머리글을 빼고 고객 줄을 복사하세요. 탭마다 열 위치를 맞춘 뒤 미리보기를 눌러 주세요." }),
+          UI.field("붙여넣기", area, ""), mapping("name", "받는 분"), mapping("phone", "전화"), mapping("addr", "주소"), mapping("items", "늘 사는 품목"), mapping("memo", "배송 메모"),
+          m.msg ? el("p", { class: "warn", text: m.msg }) : null,
+          el("div", { class: "row" }, [el("button", { type: "button", class: "primary", text: "미리보기", onclick: previewImport }), el("button", { type: "button", text: "돌아가기", onclick: backImport })])];
+      } else {
+        var body = el("tbody");
+        m.rows.forEach(function (r) { body.appendChild(el("tr", {}, [r.line, r.rec.name, r.rec.phone, r.rec.addr, repLinesText(r.rec.lines), r.why || r.status].map(function (v) { return el("td", { text: String(v) }); }))); });
+        var table = el("table", {}, [el("thead", {}, [el("tr", {}, ["줄", "받는 분", "전화", "주소", "품목", "상태"].map(function (v) { return el("th", { text: v }); }))]), body]);
+        var ready = m.rows.filter(function (r) { return r.status === "대기"; }).length;
+        kids = [el("h2", { id: "modal-title", text: "반복 고객 넣기 확인" }),
+          el("p", { class: "hint", text: "저장 가능한 " + ready + "건만 넣습니다. 중복과 입력 오류 줄은 건너뜁니다. 저장 전 이름과 열 선택을 확인해 주세요." }),
+          el("div", { class: "tablewrap" }, [table]), m.msg ? el("p", { role: "status", text: m.msg }) : null,
+          el("div", { class: "row" }, [el("button", { type: "button", class: "primary", disabled: m.busy || !ready, text: "확인한 고객 저장", onclick: saveImport }),
+            el("button", { type: "button", disabled: m.busy || m.rows.some(function (r) { return r.status === "저장됨" || r.status === "저장 확인 필요"; }), text: "입력으로 돌아가기", onclick: function () { m.rows = null; m.msg = ""; render(); } }),
+            el("button", { type: "button", disabled: m.busy, text: "닫기", onclick: backImport })])];
+      }
       wide = true;
     }
     else if (m.kind === "repedit") {
