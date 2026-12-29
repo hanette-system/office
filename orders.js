@@ -1452,18 +1452,41 @@ window.HanetteOrders = function (app, DATA, API) {
     t.appendChild(tb);
     return el("div", { class: "inner" }, [line, el("p", { class: "hint", text: "이름으로 맞춘 주문입니다. 받는 분과 송장번호가 맞는지 한 번 확인해 주세요." }), el("div", { class: "scroll" }, [t])]);
   }
+  // 123장(회원님 12-29 사진 「duplicate key … orders_carrier_tracking_no_key」): 송장 하나는 주문 하나에만. 저장과 목록이 같이 쓴다.
+  //   한 송장에 같은 분의 주문이 둘 이상 맞으면 ① 고객주문번호로 맞은 것 ② 고른 발송일의 것 ③ 송장 접수일의 것 하나로 정하고, 그래도 여럿이면 넣지 않는다.
+  //   rows = 저장된 주문(앞뒤 14일 · 송장 있는 것도 함께). 이미 저장된 송장은 다시 쓰지 않는다.
+  function assign(rows) {
+    var pool = matchPool(rows), names = {}, used = {}, by = {}, open = rows.filter(function (r) { return !r.tracking_no; });
+    rows.forEach(function (r) { var no = digits(r.tracking_no); if (no) used[no] = 1; });
+    open.forEach(function (r) { names[r.name] = (names[r.name] || 0) + 1; });
+    var res = open.map(function (r) {
+      var f = matchOrder(r, names[r.name], pool), x = { r: r, t: f.t, how: f.how, twin: f.twin };
+      if (x.t && used[x.t.no]) { x.t = null; x.how = "송장 없음"; }
+      if (x.t) (by[x.t.no] = by[x.t.no] || []).push(x);
+      return x;
+    });
+    Object.keys(by).forEach(function (no) {
+      var xs = by[no], t = xs[0].t, win = null; used[no] = 1;
+      if (xs.length === 1) return;
+      [function (x) { return x.how === "번호"; }, function (x) { return x.r.ship_date === shipDate; }, function (x) { return x.r.ship_date === t.day; }].forEach(function (ok) { var h = xs.filter(ok); if (!win && h.length === 1) win = h[0]; });
+      xs.forEach(function (x) { if (x !== win) { x.t = null; x.how = win ? "송장 없음" : "같은 분의 주문이 여럿이라 정하지 못함"; } });
+    });
+    return { rows: res, used: used };
+  }
   function saveTrackings(pre) {
     pre = typeof pre === "string" ? pre : "";
     busy = true; notes = []; if (pre) say(pre); say("맞추는 중입니다."); render();
+    if (!dateOk()) { busy = false; notes = []; if (pre) say(pre); say("발송일을 먼저 골라 주세요. 송장번호는 아직 서버에 남기지 않았습니다.", true); render(); return; }
     var win = nearWindow();
-    Promise.all([API.pending(), dateOk() ? API.range(win[0], win[1]).catch(function () { return null; }) : null]).then(function (got) {
-      var rows = got[0], pool = got[1] ? matchPool(got[1]) : null, inWin = {}, names = {}, out = [], miss = 0;
-      (got[1] || []).forEach(function (r) { inWin[r.channel + "|" + r.order_no] = 1; });
-      rows.forEach(function (r) { names[r.name] = (names[r.name] || 0) + 1; });
-      rows.forEach(function (r) {
-        // 쿠팡의 이름 · 전화 맞춤은 앞뒤 14일 주문에만. 오래된 주문에 이번 송장이 붙지 않게.
-        var f = r.channel === "coupang" && pool && !inWin[r.channel + "|" + r.order_no] ? findTracking(PREFIX[r.channel] + "-" + r.order_no, r.name, r.phone, names[r.name], r.channel) : matchOrder(r, names[r.name], pool);
-        if (f.t) out.push({ channel: r.channel, order_no: r.order_no, carrier: f.t.carrier, tracking_no: f.t.no }); else miss++;
+    Promise.all([API.pending(), API.range(win[0], win[1])]).then(function (got) {
+      var g = assign(got[1]), out = [], miss = 0, inWin = {};
+      got[1].forEach(function (r) { inWin[r.channel + "|" + r.order_no] = 1; });
+      g.rows.forEach(function (x) { if (x.t) out.push({ channel: x.r.channel, order_no: x.r.order_no, carrier: x.t.carrier, tracking_no: x.t.no }); else miss++; });
+      // 앞뒤 14일 밖의 오래된 주문에는 고객주문번호가 똑같을 때만 넣는다(이름으로는 넣지 않는다)
+      got[0].forEach(function (r) {
+        if (inWin[r.channel + "|" + r.order_no]) return;
+        var k = PREFIX[r.channel] + "-" + r.order_no, ts = trackings.filter(function (t) { return t.key === k; });
+        if (ts.length === 1 && !g.used[ts[0].no]) { g.used[ts[0].no] = 1; out.push({ channel: r.channel, order_no: r.order_no, carrier: ts[0].carrier, tracking_no: ts[0].no }); } else miss++;
       });
       if (!out.length) return { updated: 0, miss: miss };
       return API.saveTracking(out).then(function (res) { return { updated: res.updated, miss: miss }; });
@@ -1480,15 +1503,13 @@ window.HanetteOrders = function (app, DATA, API) {
   }
   // 올린 송장 하나하나가 저장된 어느 주문의 것인지. 이미 같은 송장번호가 남은 주문이 먼저이고, 그 송장은 다른 주문에 다시 붙이지 않는다. 읽기만 한다.
   function nearMatch(rows) {
-    var of = {}, names = {}, clash = {}, twin = {}, pool = matchPool(rows), open = rows.filter(function (r) { return !r.tracking_no; });
+    var of = {}, clash = {}, twin = {};
     function put(no, r, how) { (of[no] = of[no] || []).push({ r: r, how: how }); }
     rows.forEach(function (r) { var no = digits(r.tracking_no); if (no && trackings.some(function (t) { return t.no === no; })) put(no, r, "이미 저장됨"); });
-    var used = Object.keys(of);
-    open.forEach(function (r) { names[r.name] = (names[r.name] || 0) + 1; });
-    open.forEach(function (r) {
-      var f = matchOrder(r, names[r.name], pool);
-      if (f.twin) { twin[f.twin] = 1; return; }
-      if (f.t && used.indexOf(f.t.no) < 0) put(f.t.no, r, "새로 맞음"); else if (!f.t && f.how !== "송장 없음") clash[r.channel + "|" + r.name] = clash["|" + r.name] = 1;
+    assign(rows).rows.forEach(function (x) {
+      if (x.twin) twin[x.twin] = 1;
+      else if (x.t) put(x.t.no, x.r, "새로 맞음");
+      else if (x.how !== "송장 없음") clash[x.r.channel + "|" + x.r.name] = clash["|" + x.r.name] = 1;
     });
     // 그 외(at = etc)는 후처리가 필요 없으므로 세지 않는다. 건별주문에 맞은 「모름」도 그 외로 본다.
     var out = { list: [], etc: [], by: {}, dates: [], hit: 0, saved: 0, n: 0, twin: 0 };
