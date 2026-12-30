@@ -1237,8 +1237,9 @@ window.HanetteOrders = function (app, DATA, API) {
   function dropCust(rows) { var k = rows[0].length - 1; return rows.slice(1).some(function (r) { return r[k] !== ""; }) ? rows : rows.map(function (r) { return r.slice(0, k); }); }
   function cjRows(list) { return [CJ_HEAD].concat(list.filter(isCJ).map(function (o) { var am = cjAddrMemo(o.channel, o.addr, o.memo); return [o.name, o.zip, am[0], o.phone, o.c.box[3], "", itemText(o), 1, "", "", am[1], custNo(o.channel, o.orderNo)].map(plain); })); }
   function postRows(list) { return [POST_HEAD].concat(list.filter(function (o) { return !isCJ(o); }).map(function (o) { return [o.name, o.zip, o.addr, o.phone, o.c.box[0], o.c.box[2], itemText(o), custNo(o.channel, o.orderNo)].map(plain); })); }
+  function sortByBoxVolume(list) { return list.slice().sort(function (a, b) { return Number(b.c.box[2]) - Number(a.c.box[2]); }); }
   function give(ch, list) {
-    var cj = cjRows(list), post = postRows(list);
+    var sorted = sortByBoxVolume(list), cj = cjRows(sorted), post = postRows(sorted);
     if (cj.length > 1) download(fileName("CJ접수", ch), dropCust(cj));
     if (post.length > 1) download(fileName("우체국접수", ch), dropCust(post));
     list.forEach(function (o) { taken[key(o)] = 1; });
