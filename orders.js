@@ -504,7 +504,7 @@ window.HanetteOrders = function (app, DATA, API) {
   function stale() { return hasContent() && contentDay && contentDay !== today(0); }
   function guard(fn, act) { if (stale()) { modal = { kind: "stale", go: fn, act: !!act }; render(); return true; } return false; }   // act = 저장 · 받기(비우면 이어 하지 않는다)
   function clearAll() {
-    tables = []; singles = []; idusN = null; idusAsked = ""; idusWhy = ""; otherN = null; otherWhy = ""; extraAlias = loadAlias(); trackings = []; idusForms = []; taken = {}; edits = {}; renames = {};
+    tables = []; singles = []; idusN = null; idusAsked = ""; idusWhy = ""; otherN = null; otherWhy = ""; extraAlias = loadAlias(); trackings = []; idusForms = []; taken = {}; edits = {}; renames = {}; bulkNew();
     contentDay = ""; day = null; near = null; srcDay = null; notes = [];
   }
   // 왼쪽 줄: 주문이 들어오는 곳. 쿠팡·반복주문은 자리만 있다.
@@ -1809,6 +1809,159 @@ window.HanetteOrders = function (app, DATA, API) {
   }
 
   /* ---------- 안내창 ---------- */
+  /* ---------- 122장: 건별주문 여러 건 한 번에(회원님 12-29 「채팅 텍스트박스를 여러개 해서 하나하나 · 엑셀처럼 양식을 넣는 방식도 · 미리보기에 양식이 있으면 복붙」) ----------
+     두 방식 모두 같은 표(bulk.rows)에 모인다. 표의 칸은 바로 고칠 수 있고, 확인할 것이 없는 줄만 담긴다. 담은 뒤의 받기 · 저장은 하나씩 넣을 때와 같다. */
+  var BULK_COLS = [["name", "받는 분", "7em", /^(받는\s*분|받는분(명|성함)?|이름|성함|수령인|수취인(명|이름)?|고객명)$/], ["phone", "전화", "9em", /^(전화|전화번호|연락처|휴대폰|핸드폰|받는\s*분\s*전화(번호)?|수취인\s*(전화|연락처)\S*)$/], ["zip", "우편번호", "5.5em", /우편\s*번호/], ["addr", "주소", "17em", /주소|배송지/], ["memo", "배송 메모", "8em", /메모|메세지|메시지|요청/], ["items", "품목", "14em", /^(품목|품목명|제품|제품명|상품|상품명|주문\s*내용|주문)$/]];
+  var BULK_MAX = 100, bulk = null;
+  function bulkRow(from) { return Object.assign({ name: "", phone: "", zip: "", addr: "", memo: "", items: "", left: [], chat: null }, from || {}); }
+  function bulkNew() { bulk = { chats: [1, 2, 3].map(function () { return { raw: "", read: "" }; }), rows: [], sheet: [1, 2, 3, 4, 5].map(function () { return bulkRow(); }) }; }
+  bulkNew();
+  function bulkEmpty(x) { return !BULK_COLS.some(function (c) { return norm(x[c[0]]); }) && !x.left.length; }
+  function bulkHas() { return bulk.chats.some(function (c) { return c.raw.trim(); }) || bulk.rows.length > 0 || bulk.sheet.some(function (x) { return !bulkEmpty(x); }); }
+  // 엑셀은 전화 · 우편번호 맨 앞의 0 을 지운다 → 되살린다
+  function bulkPhone(v) {
+    var d = digits(v); if (/^1[016789]\d{7,8}$/.test(d)) d = "0" + d;
+    return d.length === 11 ? d.slice(0, 3) + "-" + d.slice(3, 7) + "-" + d.slice(7) : d.length === 10 && d.slice(0, 2) !== "02" ? d.slice(0, 3) + "-" + d.slice(3, 6) + "-" + d.slice(6) : norm(v);
+  }
+  function bulkZip(v) { v = norm(v); return /^\d{4}$/.test(v) ? "0" + v : v; }
+  // 품목 칸: 「딸기 2, 망고 1」 처럼 쉼표나 줄바꿈으로 나눈다. 수량을 빼면 1. 제품 이름이 숫자로 끝나면(그래놀라150) 그 숫자는 이름이다.
+  function bulkItems(text) {
+    var out = [], errs = [];
+    function one(t) {
+      if (!findLabel(t).err) return { lines: [{ label: findLabel(t).label, qty: 1 }], errs: [] };
+      return repLinesParse(t);
+    }
+    String(text || "").split(/\r?\n/).forEach(function (ln) {
+      ln = norm(ln); if (!ln) return;
+      var whole = one(ln), ps = whole.errs.length && /[,，]/.test(ln) ? ln.split(/[,，]/).map(norm).filter(Boolean).map(one) : [whole];
+      ps.forEach(function (x) { errs = errs.concat(x.errs); out = out.concat(x.lines); });
+    });
+    return { lines: mergeLines(out.map(function (l) { return { label: l.label, src: l.label, qty: l.qty }; })), errs: errs };
+  }
+  function bulkCheck(x) {
+    var it = bulkItems(x.items), o = { channel: "phone", name: norm(x.name), phone: bulkPhone(x.phone), zip: bulkZip(x.zip), addr: norm(x.addr), memo: norm(x.memo), lines: it.lines, left: [], etc: null };
+    var p = problems(o).filter(function (t) { return !(t === "품목 없음" && it.errs.length); }).concat(it.errs), d = digits(o.phone);
+    if (o.phone && (d.length < 9 || d.length > 12 || d[0] !== "0")) p.push("전화번호 확인");
+    if (o.zip && !/^\d{5}$/.test(o.zip)) p.push("우편번호 확인");
+    var c = calc(o); if (o.lines.length && !c.unknown.length && !c.box) p.push("맞는 박스 없음(" + c.kg.toFixed(2) + " kg)");
+    if (x.left.length) p.push("못 읽은 글: " + x.left.join(" / "));
+    return { o: o, p: p, c: c };
+  }
+  function bulkRead() {   // 읽은 뒤 바뀌지 않은 채팅은 다시 읽지 않는다(표에서 고친 것이 지워지지 않게)
+    bulk.chats.forEach(function (c) {
+      if (c.raw === c.read) return;
+      var old = bulk.rows.filter(function (x) { return x.chat === c; })[0], x = parse(c.raw);
+      c.read = c.raw;
+      if (!c.raw.trim()) { bulk.rows = bulk.rows.filter(function (y) { return y !== old; }); return; }
+      var nw = bulkRow({ name: x.name, phone: x.phone, zip: x.zip, addr: x.addr, memo: x.memo, items: x.lines.map(function (l) { return l.label + " " + l.qty; }).join(", "), left: x.left, chat: c });
+      if (old) bulk.rows[bulk.rows.indexOf(old)] = nw; else bulk.rows.push(nw);
+    });
+    bulk.rows.sort(function (a, b) { return bulk.chats.indexOf(a.chat) - bulk.chats.indexOf(b.chat); });
+  }
+  // 엑셀에서 복사한 것을 고른 칸부터 채운다. 첫 줄이 머리줄이면(받는 분 · 주소 …) 칸 순서가 달라도 이름으로 찾고, 「수량」 칸이 따로 있으면 품목 뒤에 붙인다.
+  function bulkPaste(text, ri, ci) {
+    var tb = parseTSV(text), map = {}, qty = -1, note = ""; if (!tb.length) return "";
+    tb[0].forEach(function (h, i) { h = norm(h); if (/^(수량|개수)$/.test(h)) qty = i; else BULK_COLS.forEach(function (c) { if (!(c[0] in map) && c[3].test(h) && Object.keys(map).every(function (k) { return map[k] !== i; })) map[c[0]] = i; }); });
+    var headed = "name" in map && "addr" in map;
+    if (headed) { tb = tb.slice(1); ci = 0; } else { map = {}; tb[0].forEach(function (_, i) { if (BULK_COLS[ci + i]) map[BULK_COLS[ci + i][0]] = i; }); tb.forEach(function (row) { if (row.length > BULK_COLS.length - ci && row.slice(BULK_COLS.length - ci).some(norm)) note = "표보다 칸이 많아 오른쪽에 남은 칸은 넣지 않았습니다. 머리줄까지 함께 복사하면 이름으로 찾아 넣습니다."; }); }
+    if (ri + tb.length > BULK_MAX) { note = "한 번에 " + BULK_MAX + "줄까지입니다. 넘는 " + (ri + tb.length - BULK_MAX) + "줄은 넣지 않았습니다."; tb = tb.slice(0, BULK_MAX - ri); }
+    tb.forEach(function (row, i) {
+      while (bulk.sheet.length <= ri + i) bulk.sheet.push(bulkRow());
+      var x = bulk.sheet[ri + i];
+      Object.keys(map).forEach(function (k) {
+        var v = String(row[map[k]] == null ? "" : row[map[k]]);
+        v = k === "items" ? v.split(/\r?\n/).map(norm).filter(Boolean).join(", ") : norm(v);
+        if (k === "items" && headed && qty >= 0 && v && /^\d+$/.test(norm(row[qty]))) v += " " + norm(row[qty]);
+        x[k] = k === "phone" ? bulkPhone(v) : k === "zip" ? bulkZip(v) : v;
+      });
+    });
+    return note || tb.length + "줄을 넣었습니다.";
+  }
+  function bulkTable(list, chat, after) {
+    var tb = el("tbody"), cells = [];
+    list.forEach(function (x, ri) {
+      var st = el("td", { class: "bst" }), tr = el("tr", {}, [el("td", { class: "rn", text: String(chat ? bulk.chats.indexOf(x.chat) + 1 : ri + 1) }), st]);
+      BULK_COLS.forEach(function (c, ci) {
+        var inp = el("input", { type: "text", id: "bk-" + ri + "-" + c[0], style: "width:" + c[2], "aria-label": (ri + 1) + "번째 " + c[1] }); inp.value = x[c[0]];
+        inp.addEventListener("input", function () { x[c[0]] = inp.value; paint(); });
+        inp.addEventListener("paste", function (e) {
+          var t = e.clipboardData ? e.clipboardData.getData("text/plain") : "";
+          if (chat || !/[\t\n\r]/.test(t.replace(/[\r\n]+$/, ""))) return;   // 한 칸짜리는 보통 붙여넣기
+          e.preventDefault(); modal.note = bulkPaste(t, ri, ci); render();
+        });
+        tr.appendChild(el("td", {}, [inp]));
+      });
+      tr.appendChild(el("td", {}, [el("button", { type: "button", class: "quiet", "aria-label": (ri + 1) + "번째 줄 빼기", text: "빼기", onclick: function () { list.splice(ri, 1); if (x.chat) { x.chat.raw = x.chat.read = ""; } render(); } })]));
+      cells.push([x, st, tr]); tb.appendChild(tr);
+    });
+    function paint() {
+      var seen = {}, ok = 0, bad = 0;
+      cells.forEach(function (k) {
+        var x = k[0], st = k[1]; st.textContent = ""; k[2].className = "";
+        if (bulkEmpty(x)) return;
+        var r = bulkCheck(x), sig = [r.o.name, digits(r.o.phone), r.o.addr, JSON.stringify(r.o.lines)].join("|");
+        if (r.p.length) { bad++; k[2].className = "hold"; st.appendChild(el("span", { class: "bad", text: r.p.join(", ") }));
+          if (x.left.length) st.appendChild(el("button", { type: "button", class: "quiet", text: "남은 글 지우기", onclick: function () { x.left = []; paint(); } })); }
+        else { ok++; st.appendChild(el("span", { class: seen[sig] ? "warn" : "", text: (seen[sig] ? "위와 같은 내용 · " : "") + r.c.box[0] + " · " + r.c.kg.toFixed(2) + " kg" })); }
+        seen[sig] = 1;
+      });
+      after(ok, bad);
+    }
+    var t = el("table", { class: "sheet", id: "bulk-table" }, [el("thead", {}, [el("tr", {}, ["", "확인"].concat(BULK_COLS.map(function (c) { return c[1]; }), [""]).map(function (h) { return el("th", { text: h }); }))]), tb]);
+    return { box: el("div", { class: "tablewrap" }, [t]), paint: paint };
+  }
+  function bulkAdd(list) {
+    var n = 0, left = list.filter(function (x) {
+      if (bulkEmpty(x)) return false;
+      var r = bulkCheck(x); if (r.p.length) return true;
+      seq++; n++; singles.push(Object.assign(r.o, { orderNo: stamp() + "-" + seq }));
+      if (x.chat) x.chat.done = true;
+      return false;
+    });
+    return { n: n, left: left };
+  }
+  function bulkModes(now) {
+    return el("div", { class: "seg", role: "group", "aria-label": "입력 방식" }, [["phone", "하나씩"], ["chats", "채팅 여러 개"], ["sheet", "엑셀처럼 붙여넣기"]].map(function (k) {
+      return el("button", { type: "button", id: "mode-" + k[0], class: now === k[0] ? "on" : "", "aria-pressed": now === k[0] ? "true" : "false", text: k[1], onclick: function () { if (now !== k[0]) { modal = { kind: k[0] }; render(); } } });
+    }));
+  }
+  function bulkView(m, close) {
+    var chat = m.kind === "chats", list = chat ? bulk.rows : bulk.sheet, kids = [el("h2", { id: "modal-title", text: "건별주문 입력 (전화·카톡)" }), bulkModes(m.kind)];
+    var add = el("button", { type: "button", id: "bulk-add", class: "primary", onclick: function () {
+      if (chat) bulkRead();
+      var r = bulkAdd(chat ? bulk.rows : bulk.sheet);
+      if (chat) { bulk.rows = r.left; bulk.chats = bulk.chats.filter(function (c) { return !c.done && c.raw.trim(); }); while (bulk.chats.length < 3) bulk.chats.push({ raw: "", read: "" }); }
+      else { bulk.sheet = r.left.slice(); while (bulk.sheet.length < 5) bulk.sheet.push(bulkRow()); }
+      if (!r.n) { m.note = "담을 수 있는 줄이 없습니다. 「확인」 칸을 봐 주세요."; render(); return; }
+      sel = "phone"; notes = []; say("건별주문 " + r.n + "건을 담았습니다. 「받기」나 「저장」을 눌러야 서버에 남습니다.");
+      if (r.left.length) m.note = r.n + "건을 담았습니다. 확인이 필요한 " + r.left.length + "건은 여기 남겨 두었습니다."; else modal = null;
+      render();
+    } });
+    var sum = el("span", { class: "hint", id: "bulk-sum" });
+    var t = bulkTable(list, chat, function (ok, bad) { add.textContent = ok + "건 담기"; add.disabled = !ok; sum.textContent = "담을 수 있음 " + ok + "건" + (bad ? " · 확인 필요 " + bad + "건" : ""); });
+    if (chat) {
+      kids.push(el("p", { class: "hint", text: "칸 하나에 한 분의 주문 글을 넣고 「모두 읽기」를 누르세요. 아래 표에서 틀린 곳을 바로 고칠 수 있습니다." }),
+        el("div", { class: "chats" }, bulk.chats.map(function (c, i) {
+          var tx = el("textarea", { id: "chat-" + i, rows: "4", "aria-label": "채팅 " + (i + 1), placeholder: "채팅 " + (i + 1) }); tx.value = c.raw;
+          tx.addEventListener("input", function () { c.raw = tx.value; });
+          return tx;
+        })),
+        el("div", { class: "row" }, [
+          el("button", { type: "button", id: "chats-read", class: list.length ? "" : "primary", text: "모두 읽기", onclick: function () { bulkRead(); m.note = bulk.rows.length ? "" : "읽을 글이 없습니다. 칸에 주문 글을 넣어 주세요."; render(); } }),
+          el("button", { type: "button", id: "chats-more", disabled: bulk.chats.length >= BULK_MAX, text: "칸 더하기", onclick: function () { bulk.chats.push({ raw: "", read: "" }); render(); var f = document.getElementById("chat-" + (bulk.chats.length - 1)); if (f) f.focus(); } })]));
+    } else {
+      kids.push(el("p", { class: "hint", text: "엑셀에서 줄들을 복사한 뒤, 아래 표의 첫 칸을 누르고 붙여 넣으세요(Ctrl+V). 머리줄까지 복사하면 칸 순서가 달라도 됩니다. 품목은 「딸기 2, 망고 1」처럼 적습니다." }),
+        el("div", { class: "row" }, [
+          el("button", { type: "button", id: "sheet-form", text: "빈 양식 엑셀 받기", onclick: function () { download("건별주문양식.xlsx", [BULK_COLS.map(function (c) { return c[1]; })], "건별주문"); } }),
+          el("button", { type: "button", id: "sheet-more", disabled: bulk.sheet.length >= BULK_MAX, text: "줄 5개 더하기", onclick: function () { for (var i = 0; i < 5 && bulk.sheet.length < BULK_MAX; i++) bulk.sheet.push(bulkRow()); render(); } }),
+          el("button", { type: "button", id: "sheet-clear", class: "quiet", text: "표 비우기", onclick: function () { bulk.sheet = [1, 2, 3, 4, 5].map(function () { return bulkRow(); }); m.note = ""; render(); } })]));
+    }
+    if (m.note) kids.push(el("p", { class: /^\d+줄을 넣었습니다|^\d+건을 담았습니다\.$/.test(m.note) ? "hint" : "warn", id: "bulk-note", role: "status", text: m.note }));
+    if (list.length) { kids.push(t.box); }
+    t.paint();
+    kids.push(el("div", { class: "row" }, [list.length ? add : null, close(), list.length ? sum : null]));
+    return kids;
+  }
   function modalView() {
     var m = modal, kids = [], wide = false;
     function close(text) { return el("button", { type: "button", id: "modal-close", disabled: !!m.busy, text: text || "닫기", onclick: closeModal }); }
@@ -1889,6 +2042,8 @@ window.HanetteOrders = function (app, DATA, API) {
         el("div", { class: "row" }, [el("button", { type: "button", id: "paste-read", class: "primary", text: "읽기", onclick: function () { go(ta.value); } }),
           el("button", { type: "button", text: "지어낸 네이버 표 넣기", onclick: function () { go(SAMPLE_NAVER); } }), close()])];
       wide = true;
+    } else if (m.kind === "chats" || m.kind === "sheet") {
+      kids = bulkView(m, close); wide = "xwide";
     } else if (m.kind === "phone") {
       var c = calc(cur), started = !!(cur.name || cur.phone || cur.addr || cur.lines.length || cur.left.length);
       var tx = el("textarea", { id: "raw", rows: "5", "aria-label": "카톡·전화 주문 글", placeholder: "카톡으로 받은 주문 글을 붙여 넣고 「글 읽기」를 누르면 아래 칸이 채워집니다. 직접 적어도 됩니다." });
@@ -1924,7 +2079,7 @@ window.HanetteOrders = function (app, DATA, API) {
             return el("li", {}, [el("button", { type: "button", class: "quiet", id: "past-" + i, disabled: pastBusy, text: p.name + tail + " · " + p.addr, onclick: function () { pastPick(p); } })]);
           })) : null]);
       }
-      kids = [el("h2", { id: "modal-title", text: "건별주문 입력 (전화·카톡)" }),
+      kids = [el("h2", { id: "modal-title", text: "건별주문 입력 (전화·카톡)" }), bulkModes("phone"),
         past,
         tx,
         el("div", { class: "row" }, [el("button", { type: "button", id: "phone-read", text: "글 읽기", onclick: function () { cur = parse(tx.value); curRaw = tx.value; curParsed = snap(cur); curParsedRaw = tx.value; render(); } }),
@@ -2261,7 +2416,7 @@ window.HanetteOrders = function (app, DATA, API) {
       wide = true;
     }
     return el("div", { class: "modal-back", onclick: function (e) { if (e.target === e.currentTarget && (m.kind === "info" || m.kind === "dupdl" || m.kind === "confirm")) closeModal(); } }, [
-      el("div", { class: "modal" + (wide ? " wide" : ""), role: "dialog", "aria-modal": "true", "aria-labelledby": "modal-title" }, kids)]);
+      el("div", { class: "modal" + (wide === "xwide" ? " xwide" : wide ? " wide" : ""), role: "dialog", "aria-modal": "true", "aria-labelledby": "modal-title" }, kids)]);
   }
 
   function render() {
@@ -2291,7 +2446,7 @@ window.HanetteOrders = function (app, DATA, API) {
   if (TEST) { window.__parse = parse; window.__calc = calc; window.__state = function () { return allOrders().map(function (o) { return { ch: o.channel, no: o.orderNo, name: o.name, lines: o.lines, p: problems(o), c: calc(o) }; }); }; }
   render();
   // 적던 것: 올린 파일 · 붙여 넣은 글 · 건별주문 · 송장 파일 · 열린 창 · 저장하는 중
-  function dirty() { return busy || fileBusy || !!modal || tables.length > 0 || singles.length > 0 || trackings.length > 0 || idusForms.length > 0 || !!curRaw.trim() || Object.keys(edits).length > 0 || !!(prodInst && prodInst.busy && prodInst.busy()); }
+  function dirty() { return busy || fileBusy || !!modal || tables.length > 0 || singles.length > 0 || trackings.length > 0 || idusForms.length > 0 || !!curRaw.trim() || bulkHas() || Object.keys(edits).length > 0 || !!(prodInst && prodInst.busy && prodInst.busy()); }
   // refresh(새 제품 자료): 적던 것이 없을 때만 셸 쪽(orders-api.js)이 부른다. 같은 DATA 를 채워 넣고 찾기 표를 다시 짓는다.
   teachLoad();
   return { busy: dirty, refresh: function (d) { DATA.items = d.items; DATA.names = d.names; DATA.aliases = d.aliases; DATA.boxes = d.boxes; index(); render(); } };

@@ -246,6 +246,12 @@ table.cmp td { vertical-align: top; }
 .modal-back { position: fixed; inset: 0; background: var(--veil); display: flex; align-items: flex-start; justify-content: center; padding: 6vh var(--sp-3); overflow: auto; z-index: 60; }
 .modal { background: var(--panel); color: var(--ink); border-radius: var(--r-3); padding: 18px; width: min(480px, 100%); display: flex; flex-direction: column; gap: 10px; box-shadow: 0 12px 40px var(--shadow-strong); }
 .modal.wide { width: min(640px, 100%); }
+.modal.xwide { width: min(1240px, 100%); }
+/* 122장: 채팅 칸 여러 개는 폭에 따라 나란히 */
+.chats { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr)); gap: var(--sp-2); }
+table.sheet td.bst { min-width: 11em; max-width: 14em; white-space: normal; overflow-wrap: anywhere; }
+table.sheet td.bst button { display: block; }
+.modal > .seg { align-self: flex-start; flex-wrap: wrap; }
 .modal h2 { margin: 0; font-size: var(--fs-strong); font-weight: var(--fw-bold); }
 .modal p { margin: 0; }
 .toast { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%); max-width: min(560px, calc(100% - 32px)); background: var(--ink); color: var(--bg); padding: 11px 18px; border-radius: var(--r-2); font-size: var(--fs-body); box-shadow: 0 8px 28px var(--shadow-strong); z-index: 30; }
